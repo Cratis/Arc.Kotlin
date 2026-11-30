@@ -7,7 +7,7 @@ plugins {
     id("com.vanniktech.maven.publish")
 }
 
-val kspVersion = "2.3.13"
+val kspVersion = "2.3.14"
 val springDataVersion = "4.1.2"
 
 dependencies {
