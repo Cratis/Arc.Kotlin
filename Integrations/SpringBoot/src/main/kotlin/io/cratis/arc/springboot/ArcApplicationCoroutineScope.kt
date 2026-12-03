@@ -13,6 +13,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -62,6 +63,7 @@ public class ArcApplicationCoroutineScope @JvmOverloads constructor(
      */
     internal fun tryLaunch(
         start: CoroutineStart = CoroutineStart.DEFAULT,
+        context: CoroutineContext = EmptyCoroutineContext,
         block: suspend CoroutineScope.() -> Unit
     ): Job? {
         if (!admission.tryAcquire()) return null
@@ -70,7 +72,7 @@ public class ArcApplicationCoroutineScope @JvmOverloads constructor(
             if (released.compareAndSet(false, true)) admission.release()
         }
         return try {
-            launch(start = start, block = block).also { launched ->
+            launch(context = context, start = start, block = block).also { launched ->
                 launched.invokeOnCompletion { release() }
                 if (launched.isCancelled) release()
             }

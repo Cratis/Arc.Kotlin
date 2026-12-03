@@ -3,6 +3,8 @@
 
 package io.cratis.arc.springboot
 
+import io.cratis.arc.springboot.localization.filterLocalizationParameters
+import kotlin.coroutines.EmptyCoroutineContext
 import io.cratis.arc.metadata.EndpointRouteHelper
 import io.cratis.arc.queries.ObservableQueryHubMessage
 import io.cratis.arc.queries.ObservableQueryHubMessageType
@@ -156,6 +158,13 @@ private class ArcObservableHandshakeInterceptor(
     }
 }
 
+private fun ArcObservableHandshake.withSocketParameters(session: WebSocketSession): ArcObservableHandshake {
+    val uriParameters = session.uri?.let(::parseUriParameters) ?: return this
+    val arguments = if (localizationContext == EmptyCoroutineContext) uriParameters
+        else uriParameters.filterLocalizationParameters(stream = true, queryProvider = queryProvider)
+    return copy(parameters = arguments)
+}
+
 internal class ArcDirectObservableWebSocketHandler(
     private val performer: QueryPerformer,
     private val transport: ArcObservableQueryTransport,
@@ -185,7 +194,7 @@ internal class ArcDirectObservableWebSocketHandler(
         )
         val captured = try {
             transport.createDirectRequest(
-                handshake.copy(parameters = session.uri?.let(::parseUriParameters) ?: handshake.parameters),
+                handshake.withSocketParameters(session),
                 performer
             )
         } catch (_: MalformedQueryRequestException) {
@@ -200,7 +209,7 @@ internal class ArcDirectObservableWebSocketHandler(
             transport.removeHealthConnection(connectionId)
         }
         writer.start()
-        val streamJob = scope.tryLaunch(start = CoroutineStart.LAZY) {
+        val streamJob = scope.tryLaunch(start = CoroutineStart.LAZY, context = handshake.localizationContext) {
             try {
                 when (val opened = transport.open(captured, ObservableQueryTransferMode.FULL)) {
                     is ObservableQueryOpenResult.Failure -> writer.send(

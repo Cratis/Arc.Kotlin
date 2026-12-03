@@ -238,7 +238,7 @@ internal class ConceptValidation(
                 }
             }
         }
-        return ValidationResult(severity, message, resolvedMembers, state, reason, reasonDetail)
+        return ValidationResult(severity, message, resolvedMembers, state, reason, reasonDetail, messageArguments)
     }
 
     private fun ValidationResult.atMember(owner: String): ValidationResult {
@@ -253,7 +253,7 @@ internal class ConceptValidation(
                 }
             }
         }
-        return ValidationResult(severity, message, resolvedMembers, state, reason, reasonDetail)
+        return ValidationResult(severity, message, resolvedMembers, state, reason, reasonDetail, messageArguments)
     }
 
     private fun child(owner: String, name: String): String = if (owner.isBlank()) name else "$owner.$name"

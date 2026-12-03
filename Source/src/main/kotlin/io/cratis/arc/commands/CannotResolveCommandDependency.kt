@@ -3,6 +3,10 @@
 
 package io.cratis.arc.commands
 
+import io.cratis.arc.localization.UiLanguage
+import io.cratis.arc.results.ValidationResult
+import io.cratis.arc.results.ValidationResultReasons
+
 /** Deterministic failure raised when a generated command method dependency cannot be resolved. */
 public class CannotResolveCommandDependency(
     public val commandType: Class<*>,
@@ -19,8 +23,20 @@ internal class CommandDependencyUnavailable(
     val commandType: Class<*>,
     val methodName: String,
     val parameterName: String,
-    val dependencyType: Class<*>
+    val dependencyType: Class<*>,
+    val missingKey: Boolean = false
 ) : IllegalStateException(
     "Cannot invoke '${commandType.name}.$methodName' because command-side read model '${dependencyType.name}' " +
         "for parameter '$parameterName' is unavailable."
-)
+) {
+    suspend fun finding(): ValidationResult = ValidationResult.error(
+        "The required command dependency '${dependencyType.name}' is unavailable.",
+        members = listOf(parameterName),
+        reason = ValidationResultReasons.DEPENDENCY_UNAVAILABLE,
+        reasonDetail = when {
+            !UiLanguage.frameworkDescriptorsEnabled() -> null
+            missingKey -> "Arc.TargetKeyMissing"
+            else -> "Arc.TargetMissing"
+        }
+    )
+}

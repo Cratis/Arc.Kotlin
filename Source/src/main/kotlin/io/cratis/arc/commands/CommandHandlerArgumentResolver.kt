@@ -94,7 +94,7 @@ public class CommandHandlerArgumentResolver(private val context: CommandContext)
 
     private fun requireCommandKey(type: Class<*>, methodName: String, parameterName: String) {
         if (context.commandKey == null) {
-            throw CommandDependencyUnavailable(context.commandType, methodName, parameterName, type)
+            throw CommandDependencyUnavailable(context.commandType, methodName, parameterName, type, missingKey = true)
         }
     }
 

@@ -3,6 +3,11 @@
 
 package io.cratis.arc.springboot
 
+import io.cratis.arc.springboot.localization.localizationContext
+import io.cratis.arc.springboot.localization.isLocalized
+import io.cratis.arc.results.ValidationResult
+
+import io.cratis.arc.results.ValidationResultReasons
 import tools.jackson.databind.ObjectMapper
 import io.cratis.arc.ExceptionDetailRedactor
 import io.cratis.arc.authentication.Authentication
@@ -514,7 +519,7 @@ private class ArcCommandHttpRequestHandler(
             remainingTimeout,
             HostedCommandResult(CommandResult.exception(correlationId, timeoutException), timeoutException)
         )
-        val job = coroutineScope.tryLaunch(start = CoroutineStart.LAZY) {
+        val job = coroutineScope.tryLaunch(start = CoroutineStart.LAZY, context = request.localizationContext()) {
             try {
                 deferredResult.setResult(process(capturedRequest))
             } catch (exception: CancellationException) {
@@ -574,7 +579,7 @@ private class ArcCommandHttpRequestHandler(
             objectMapper.readValue(
                 boundedRequestBody(request, properties.maximumRequestBodyBytes),
                 handler.commandType
-            ) ?: return CapturedCommandRequest.Completed(correlationId, CommandResult.malformed(correlationId))
+            ) ?: return CapturedCommandRequest.Completed(correlationId, malformed(request, correlationId))
         } catch (exception: Exception) {
             val status = if (exception.isArcRequestBodyTooLarge()) {
                 HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE
@@ -584,11 +589,21 @@ private class ArcCommandHttpRequestHandler(
             logger.debug("Arc command request body could not be read. correlationId={}", correlationId, exception)
             return CapturedCommandRequest.Completed(
                 correlationId,
-                CommandResult.malformed(correlationId),
+                malformed(request, correlationId),
                 statusOverride = status
             )
         }
         return CapturedCommandRequest.Ready(correlationId, principal, tenantId, allowedSeverity, command)
+    }
+
+    private fun malformed(request: HttpServletRequest, correlationId: UUID): CommandResult<Void> {
+        val original = CommandResult.malformed(correlationId)
+        if (!request.isLocalized()) return original
+        return CommandResult.invalid(correlationId, listOf(ValidationResult.error(
+            original.validationResults.single().message,
+            reason = ValidationResultReasons.MALFORMED_REQUEST,
+            reasonDetail = "Arc.CommandBody"
+        )))
     }
 
     private suspend fun process(request: CapturedCommandRequest): HostedCommandResult = when (request) {

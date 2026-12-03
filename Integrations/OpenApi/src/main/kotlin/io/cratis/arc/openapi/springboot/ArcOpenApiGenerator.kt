@@ -425,7 +425,12 @@ public class ArcOpenApiGenerator @JvmOverloads constructor(
             "members" to ArraySchema().items(stringSchema()),
             "state" to nullable(objectSchema()),
             "reason" to stringSchema(),
-            "reasonDetail" to nullable(stringSchema())
+            "reasonDetail" to nullable(stringSchema()),
+            "messageArguments" to objectSchema().also { schema ->
+                schema.additionalProperties = ComposedSchema().also { scalar ->
+                    scalar.oneOf = listOf(stringSchema(), booleanSchema(), Schema<Any>().type("number"))
+                }
+            }
         ),
         listOf("severity", "message", "members", "reason")
     )

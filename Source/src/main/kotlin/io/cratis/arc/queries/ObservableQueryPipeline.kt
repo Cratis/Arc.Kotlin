@@ -5,7 +5,6 @@ package io.cratis.arc.queries
 
 import io.cratis.arc.results.PagingInfo
 import io.cratis.arc.results.QueryResult
-import io.cratis.arc.results.ValidationResult
 import io.cratis.arc.results.ValidationResultSeverity
 import java.util.concurrent.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -215,10 +214,10 @@ public class DefaultObservableQueryPipeline @JvmOverloads constructor(
         }.copyCorrelation(context.correlationId)
     }
 
-    private fun argumentFailure(options: QueryExecutionOptions, exception: QueryArgumentException): QueryResult<Any?> =
+    private suspend fun argumentFailure(options: QueryExecutionOptions, exception: QueryArgumentException): QueryResult<Any?> =
         QueryResult.invalid(
             options.correlationId,
-            listOf(ValidationResult(ValidationResultSeverity.Error, requireNotNull(exception.message), listOf(exception.argumentName)))
+            listOf(exception.finding())
         )
 
     private fun QueryResult<*>.filterValidation(severity: ValidationResultSeverity?): QueryResult<Any?> {

@@ -1169,6 +1169,17 @@ public final class io/cratis/arc/json/ArcPropertyNamingStrategy : tools/jackson/
 	public fun <init> ()V
 }
 
+public final class io/cratis/arc/localization/UiLanguage {
+	public static final field INSTANCE Lio/cratis/arc/localization/UiLanguage;
+	public final fun current (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final synthetic fun forLocalizedRequest (Ljava/lang/String;)Lkotlin/coroutines/CoroutineContext;
+	public final synthetic fun frameworkDescriptorsEnabled (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static final fun get (Lkotlin/coroutines/CoroutineContext;)Ljava/lang/String;
+	public static final fun withLanguage (Ljava/lang/String;)Lkotlin/coroutines/CoroutineContext;
+	public static final fun withLanguage (Ljava/lang/String;Lkotlin/coroutines/CoroutineContext;)Lkotlin/coroutines/CoroutineContext;
+	public static synthetic fun withLanguage$default (Ljava/lang/String;Lkotlin/coroutines/CoroutineContext;ILjava/lang/Object;)Lkotlin/coroutines/CoroutineContext;
+}
+
 public final class io/cratis/arc/metadata/ApiEndpointOptions {
 	public fun <init> ()V
 	public fun <init> (Ljava/lang/String;)V
@@ -2517,6 +2528,8 @@ public final class io/cratis/arc/results/ValidationResult {
 	public fun <init> (Lio/cratis/arc/results/ValidationResultSeverity;Ljava/lang/String;Ljava/util/List;Ljava/lang/Object;Ljava/lang/String;)V
 	public fun <init> (Lio/cratis/arc/results/ValidationResultSeverity;Ljava/lang/String;Ljava/util/List;Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;)V
 	public synthetic fun <init> (Lio/cratis/arc/results/ValidationResultSeverity;Ljava/lang/String;Ljava/util/List;Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lio/cratis/arc/results/ValidationResultSeverity;Ljava/lang/String;Ljava/util/List;Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;Ljava/util/Map;)V
+	public synthetic fun <init> (Lio/cratis/arc/results/ValidationResultSeverity;Ljava/lang/String;Ljava/util/List;Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;Ljava/util/Map;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public static final fun error (Ljava/lang/String;)Lio/cratis/arc/results/ValidationResult;
 	public static final fun error (Ljava/lang/String;Ljava/util/List;)Lio/cratis/arc/results/ValidationResult;
 	public static final fun error (Ljava/lang/String;Ljava/util/List;Ljava/lang/Object;)Lio/cratis/arc/results/ValidationResult;
@@ -2524,6 +2537,7 @@ public final class io/cratis/arc/results/ValidationResult {
 	public static final fun error (Ljava/lang/String;Ljava/util/List;Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;)Lio/cratis/arc/results/ValidationResult;
 	public final fun getMembers ()Ljava/util/List;
 	public final fun getMessage ()Ljava/lang/String;
+	public final fun getMessageArguments ()Ljava/util/Map;
 	public final fun getReason ()Ljava/lang/String;
 	public final fun getReasonDetail ()Ljava/lang/String;
 	public final fun getSeverity ()Lio/cratis/arc/results/ValidationResultSeverity;
@@ -2538,6 +2552,7 @@ public final class io/cratis/arc/results/ValidationResult {
 	public static final fun warning (Ljava/lang/String;Ljava/util/List;Ljava/lang/Object;)Lio/cratis/arc/results/ValidationResult;
 	public static final fun warning (Ljava/lang/String;Ljava/util/List;Ljava/lang/Object;Ljava/lang/String;)Lio/cratis/arc/results/ValidationResult;
 	public static final fun warning (Ljava/lang/String;Ljava/util/List;Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;)Lio/cratis/arc/results/ValidationResult;
+	public final fun withMessageArguments (Ljava/util/Map;)Lio/cratis/arc/results/ValidationResult;
 }
 
 public final class io/cratis/arc/results/ValidationResult$Companion {
