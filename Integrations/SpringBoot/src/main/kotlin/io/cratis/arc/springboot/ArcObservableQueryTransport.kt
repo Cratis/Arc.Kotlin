@@ -3,6 +3,12 @@
 
 package io.cratis.arc.springboot
 
+import io.cratis.arc.springboot.localization.localizationContext
+import io.cratis.arc.springboot.localization.isLocalized
+import io.cratis.arc.springboot.localization.argumentParameters
+import io.cratis.arc.springboot.localization.usesQueryLocalization
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 import com.fasterxml.jackson.annotation.JsonInclude
 import tools.jackson.databind.ObjectMapper
 import tools.jackson.databind.json.JsonMapper
@@ -104,7 +110,7 @@ public class ArcObservableQueryTransport internal constructor(
 
     internal fun directHttpHandler(performer: QueryPerformer): HttpRequestHandler = HttpRequestHandler { request, response ->
         when {
-            request.method.equals("GET", ignoreCase = true) && acceptsSse(request) ->
+            isDirectSseRequest(request) ->
                 openDirectSse(request, response, performer)
             request.method.equals("GET", ignoreCase = true) || request.method.equals("QUERY", ignoreCase = true) ->
                 openSnapshot(request, response, performer)
@@ -139,10 +145,12 @@ public class ArcObservableQueryTransport internal constructor(
             principal,
             tenantId,
             correlationId,
-            request.parameterMap.mapValues { (_, value) -> value.toList() },
+            request.argumentParameters(),
             allowedSeverity(request),
             request.remoteAddr,
-            request.getHeader("User-Agent")
+            request.getHeader("User-Agent"),
+            request.localizationContext(),
+            request.usesQueryLocalization()
         )
     }
 
@@ -268,7 +276,7 @@ public class ArcObservableQueryTransport internal constructor(
             return HubSubscribeResult.UNAVAILABLE
         }
 
-        val job = applicationScope.tryLaunch(start = CoroutineStart.LAZY) {
+        val job = applicationScope.tryLaunch(start = CoroutineStart.LAZY, context = connection.handshake.localizationContext) {
             runSubscription(
                 connection, queryId, operation, request, performer, identity,
                 CallerValidationSeverity.forQuery(subscriptionHandshake.allowedValidationSeverity, performer, properties.command)
@@ -333,16 +341,16 @@ public class ArcObservableQueryTransport internal constructor(
             writeResult(response, QueryResult.unauthorized<Any?>(correlationId))
             return
         } catch (exception: ArcRequestBodyTooLargeException) {
-            writeResult(response, malformed(correlationId), HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE)
+            writeResult(response, malformedQueryResult(correlationId, request.isLocalized()), HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE)
             return
         } catch (exception: Exception) {
             logger.debug("Arc observable query request could not be bound. correlationId={}", correlationId, exception)
-            writeResult(response, malformed(correlationId))
+            writeResult(response, malformedQueryResult(correlationId, request.isLocalized(), exception as? MalformedQueryRequestException))
             return
         }
         val async = request.startAsync(request, response)
         async.timeout = properties.requestTimeout.toMillis()
-        val job = applicationScope.tryLaunch {
+        val job = applicationScope.tryLaunch(context = request.localizationContext()) {
             try {
                 when (val opened = pipeline.open(captured.request, captured.options)) {
                     is ObservableQueryOpenResult.Failure -> writeResult(response, opened.result)
@@ -447,7 +455,7 @@ public class ArcObservableQueryTransport internal constructor(
         }
         async.addListener(stream)
         stream.start()
-        val job = applicationScope.tryLaunch(start = CoroutineStart.LAZY) {
+        val job = applicationScope.tryLaunch(start = CoroutineStart.LAZY, context = request.localizationContext()) {
             try {
                 when (val opened = pipeline.open(captured.request, captured.options)) {
                     is ObservableQueryOpenResult.Failure -> stream.send(json(wire(opened.result)))
@@ -746,17 +754,6 @@ public class ArcObservableQueryTransport internal constructor(
         )
     )
 
-    private fun malformed(correlationId: UUID): QueryResult<Any?> = QueryResult.invalid(
-        correlationId,
-        listOf(
-            ValidationResult(
-                ValidationResultSeverity.Error,
-                "The request is malformed.",
-                reason = ValidationResultReasons.MALFORMED_REQUEST
-            )
-        )
-    )
-
     private fun registerSubscription(
         connectionId: String,
         subscriptionId: String,
@@ -838,8 +835,8 @@ public class ArcObservableQueryTransport internal constructor(
             response.setHeader(properties.correlationHeader, correlationId.toString())
         }
 
-    private fun acceptsSse(request: HttpServletRequest): Boolean = request.getHeader("Accept")
-        ?.contains(MediaType.TEXT_EVENT_STREAM_VALUE, ignoreCase = true) == true
+    private fun isDirectSseRequest(request: HttpServletRequest): Boolean =
+        request.method.equals("GET", ignoreCase = true) && request.acceptsSse()
 
     private fun cancelOnAsyncEnd(job: Job): AsyncListener = object : AsyncListener {
         override fun onComplete(event: AsyncEvent) = job.cancel()
@@ -891,7 +888,9 @@ internal data class ArcObservableHandshake(
     val parameters: Map<String, List<String>>,
     val allowedValidationSeverity: ValidationResultSeverity?,
     val remoteIpAddress: String? = null,
-    val userAgent: String? = null
+    val userAgent: String? = null,
+    val localizationContext: CoroutineContext = EmptyCoroutineContext,
+    val queryProvider: Boolean = false
 ) {
     fun sameCaller(other: ArcObservableHandshake): Boolean =
         principal.id == other.principal.id &&

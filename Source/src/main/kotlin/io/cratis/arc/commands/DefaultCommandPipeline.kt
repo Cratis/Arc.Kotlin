@@ -10,8 +10,6 @@ import io.cratis.arc.metadata.CommandEventMetadata
 import io.cratis.arc.metadata.CommandResponseValueDescriptor
 import io.cratis.arc.metadata.CommandResponseValueDisposition
 import io.cratis.arc.results.CommandResult
-import io.cratis.arc.results.ValidationResult
-import io.cratis.arc.results.ValidationResultReasons
 import io.cratis.arc.results.ValidationResultSeverity
 import io.cratis.arc.results.merge
 import io.cratis.arc.results.withResponse
@@ -132,14 +130,7 @@ public class DefaultCommandPipeline @JvmOverloads constructor(
             result = result.merge(
                 CommandResult.invalid(
                     options.correlationId,
-                    listOf(
-                        ValidationResult(
-                            ValidationResultSeverity.Error,
-                            "The required command dependency '${exception.dependencyType.name}' is unavailable.",
-                            members = listOf(exception.parameterName),
-                            reason = ValidationResultReasons.DEPENDENCY_UNAVAILABLE
-                        )
-                    )
+                    listOf(exception.finding())
                 )
             )
         } catch (exception: CancellationException) {

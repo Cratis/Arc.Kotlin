@@ -3,6 +3,9 @@
 
 package io.cratis.arc.springboot
 
+import io.cratis.arc.springboot.localization.localizationContext
+import io.cratis.arc.springboot.localization.isLocalized
+import io.cratis.arc.springboot.localization.argumentParameters
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ObjectMapper
 import tools.jackson.databind.node.StringNode
@@ -85,12 +88,12 @@ internal class ArcQueryHttpRequestHandler(
         } catch (exception: ArcRequestBodyTooLargeException) {
             CapturedQueryRequest.Completed(
                 correlationId,
-                malformed(correlationId),
+                malformedQueryResult(correlationId, request.isLocalized()),
                 statusOverride = HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE
             )
         } catch (exception: MalformedQueryRequestException) {
             logger.debug("Arc query request could not be bound. correlationId={}", correlationId, exception)
-            CapturedQueryRequest.Completed(correlationId, malformed(correlationId))
+            CapturedQueryRequest.Completed(correlationId, malformedQueryResult(correlationId, request.isLocalized(), exception))
         } catch (exception: Throwable) {
             CapturedQueryRequest.Completed(
                 correlationId,
@@ -113,7 +116,7 @@ internal class ArcQueryHttpRequestHandler(
             remainingTimeout,
             HostedQueryResult(QueryResult.exception<Any?>(correlationId, timeoutException), timeoutException)
         )
-        val job = coroutineScope.tryLaunch(start = CoroutineStart.LAZY) {
+        val job = coroutineScope.tryLaunch(start = CoroutineStart.LAZY, context = request.localizationContext()) {
             try {
                 deferredResult.setResult(process(capturedRequest))
             } catch (exception: CancellationException) {
@@ -168,7 +171,7 @@ internal class ArcQueryHttpRequestHandler(
         val allowedSeverityHeader = request.getHeader(ALLOWED_SEVERITY_HEADER)
         val parsedAllowedSeverity = CallerValidationSeverity.parse(allowedSeverityHeader)
         if (allowedSeverityHeader != null && parsedAllowedSeverity == null) {
-            return CapturedQueryRequest.Completed(correlationId, malformed(correlationId))
+            return CapturedQueryRequest.Completed(correlationId, malformedQueryResult(correlationId, request.isLocalized()))
         }
         val allowedSeverity = CallerValidationSeverity.forQuery(parsedAllowedSeverity, performer, properties.command)
         val queryRequest = when {
@@ -318,17 +321,6 @@ internal class ArcQueryHttpRequestHandler(
                 )
             )
         )
-
-        fun malformed(correlationId: UUID): QueryResult<Any?> = QueryResult.invalid(
-            correlationId,
-            listOf(
-                ValidationResult(
-                    ValidationResultSeverity.Error,
-                    "The request is malformed.",
-                    reason = ValidationResultReasons.MALFORMED_REQUEST
-                )
-            )
-        )
     }
 }
 
@@ -341,7 +333,7 @@ internal class ArcQueryRequestBinder(
     private val converter = ArcQueryArgumentConverter(objectMapper, conversionService, classLoader)
 
     fun fromGet(request: HttpServletRequest, performer: QueryPerformer): QueryRequest =
-        fromParameters(request.parameterMap.mapValues { (_, values) -> values.toList() }, performer)
+        fromParameters(request.argumentParameters(), performer)
 
     fun fromParameters(parameters: Map<String, List<String>>, performer: QueryPerformer): QueryRequest {
         val supplied = caseInsensitiveEntries(parameters.entries.map { entry -> entry.key to entry.value })
@@ -356,11 +348,11 @@ internal class ArcQueryRequestBinder(
         val arguments = linkedMapOf<String, Any?>()
         clientParameters.forEach { parameter ->
             val values = supplied[parameter.name.lowercase(Locale.ROOT)] ?: return@forEach
-            arguments[parameter.name] = converter.fromStrings(values, parameter)
+            arguments[parameter.name] = bindArgument(parameter) { converter.fromStrings(values, parameter) }
         }
 
-        val page = reservedValue(parameters, PAGE)?.let(::parseNonNegativeInt) ?: 0
-        val pageSize = reservedValue(parameters, PAGE_SIZE)?.let(::parseNonNegativeInt) ?: 0
+        val page = reservedValue(parameters, PAGE)?.let { pageValue(it.toIntOrNull(), PAGE) } ?: 0
+        val pageSize = reservedValue(parameters, PAGE_SIZE)?.let { pageValue(it.toIntOrNull(), PAGE_SIZE) } ?: 0
         val sortField = reservedValue(parameters, SORT_BY).orEmpty()
         val sortDirection = parseDirection(reservedValue(parameters, SORT_DIRECTION))
         return QueryRequest(
@@ -387,14 +379,14 @@ internal class ArcQueryRequestBinder(
             if (parameter.name.lowercase(Locale.ROOT) !in suppliedArguments) return@forEach
             val value = suppliedArguments[parameter.name.lowercase(Locale.ROOT)]
             if (value == null) {
-                if (!parameter.isNullable) throw MalformedQueryRequestException()
+                if (!parameter.isNullable) throw MalformedQueryRequestException(detail = "Required", field = parameter.name)
                 arguments[parameter.name] = null
             } else {
-                arguments[parameter.name] = converter.fromStrings(listOf(value), parameter)
+                arguments[parameter.name] = bindArgument(parameter) { converter.fromStrings(listOf(value), parameter) }
             }
         }
-        val page = request.page?.takeIf { it >= 0 } ?: if (request.page == null) 0 else throw MalformedQueryRequestException()
-        val pageSize = request.pageSize?.takeIf { it >= 0 } ?: if (request.pageSize == null) 0 else throw MalformedQueryRequestException()
+        val page = request.page?.takeIf { it >= 0 } ?: if (request.page == null) 0 else throw pagingMinimum(PAGE)
+        val pageSize = request.pageSize?.takeIf { it >= 0 } ?: if (request.pageSize == null) 0 else throw pagingMinimum(PAGE_SIZE)
         return QueryRequest(
             performer.fullyQualifiedName,
             arguments,
@@ -432,20 +424,20 @@ internal class ArcQueryRequestBinder(
         }
         clientParameters.forEach { parameter ->
             val value = suppliedArguments[parameter.name.lowercase(Locale.ROOT)] ?: return@forEach
-            arguments[parameter.name] = converter.fromJson(value, parameter)
+            arguments[parameter.name] = bindArgument(parameter) { converter.fromJson(value, parameter) }
         }
 
         val pagingNode = root.get(PAGING)
         validateSection(pagingNode, PAGING_FIELDS)
-        val page = pagingNode?.takeUnless(JsonNode::isNull)?.get(PAGE)?.let(::parseNonNegativeInt) ?: 0
-        val pageSize = pagingNode?.takeUnless(JsonNode::isNull)?.get(PAGE_SIZE)?.let(::parseNonNegativeInt) ?: 0
+        val page = pagingNode?.takeUnless(JsonNode::isNull)?.get(PAGE)?.let { parseNonNegativeInt(it, PAGE) } ?: 0
+        val pageSize = pagingNode?.takeUnless(JsonNode::isNull)?.get(PAGE_SIZE)?.let { parseNonNegativeInt(it, PAGE_SIZE) } ?: 0
 
         val sortingNode = root.get(SORTING)
         validateSection(sortingNode, SORTING_FIELDS)
         val fieldNode = sortingNode?.takeUnless(JsonNode::isNull)?.get(FIELD)
         if (fieldNode != null && !fieldNode.isString) throw MalformedQueryRequestException()
         val directionNode = sortingNode?.takeUnless(JsonNode::isNull)?.get(DIRECTION)
-        if (directionNode != null && !directionNode.isString) throw MalformedQueryRequestException()
+        if (directionNode != null && !directionNode.isString) throw MalformedQueryRequestException(detail = "Arc.SortDirection")
         val sortField = fieldNode?.stringValue().orEmpty()
         val sortDirection = parseDirection(directionNode?.stringValue())
 
@@ -478,13 +470,26 @@ internal class ArcQueryRequestBinder(
         return entry.value.single()
     }
 
-    private fun parseNonNegativeInt(value: String): Int = value.toIntOrNull()
-        ?.takeIf { it >= 0 }
-        ?: throw MalformedQueryRequestException()
-
-    private fun parseNonNegativeInt(value: JsonNode): Int {
+    private fun parseNonNegativeInt(value: JsonNode, field: String): Int {
         if (!value.isIntegralNumber || !value.canConvertToInt()) throw MalformedQueryRequestException()
-        return value.intValue().takeIf { it >= 0 } ?: throw MalformedQueryRequestException()
+        return pageValue(value.intValue(), field)
+    }
+
+    private fun pageValue(number: Int?, field: String): Int {
+        if (number == null) throw MalformedQueryRequestException()
+        if (number < 0) throw pagingMinimum(field)
+        return number
+    }
+
+    private fun pagingMinimum(field: String): MalformedQueryRequestException = MalformedQueryRequestException(
+        detail = if (field == PAGE) "Arc.PageMin" else "Arc.PageSizeMin",
+        minimum = 0
+    )
+
+    private inline fun bindArgument(parameter: ParameterDescriptor, convert: () -> Any?): Any? = try {
+        convert()
+    } catch (exception: MalformedQueryRequestException) {
+        throw MalformedQueryRequestException(exception, "Arc.ArgumentType", parameter.name)
     }
 
     private fun parseDirection(value: String?): QuerySortDirection = when {
@@ -492,7 +497,7 @@ internal class ArcQueryRequestBinder(
             QuerySortDirection.ASCENDING
         value.equals("desc", ignoreCase = true) || value.equals("descending", ignoreCase = true) ->
             QuerySortDirection.DESCENDING
-        else -> throw MalformedQueryRequestException()
+        else -> throw MalformedQueryRequestException(detail = "Arc.SortDirection")
     }
 
     private fun validateSection(section: JsonNode?, allowedFields: Set<String>) {
@@ -702,4 +707,27 @@ private class ArcQueryArgumentConverter(
  * The [cause] is kept for server-side debug logging only. The message stays null so no parser detail can reach a
  * client through an exception envelope; callers answer with the generic malformed request result.
  */
-internal class MalformedQueryRequestException(cause: Throwable? = null) : IllegalArgumentException(null as String?, cause)
+internal class MalformedQueryRequestException(
+    cause: Throwable? = null,
+    val detail: String? = null,
+    val field: String? = null,
+    val minimum: Int? = null
+) : IllegalArgumentException(null as String?, cause)
+
+internal fun malformedQueryResult(
+    correlationId: UUID,
+    localized: Boolean,
+    failure: MalformedQueryRequestException? = null
+): QueryResult<Any?> {
+    val descriptor = failure?.takeIf { localized }
+    val arguments = when {
+        descriptor?.field != null -> mapOf("field" to descriptor.field)
+        descriptor?.minimum != null -> mapOf("min" to descriptor.minimum)
+        else -> null
+    }
+    val reason = if (descriptor?.minimum != null || descriptor?.detail == "Required") ValidationResultReasons.RULE
+        else ValidationResultReasons.MALFORMED_REQUEST
+    return QueryResult.invalid(correlationId, listOf(ValidationResult.error(
+        "The request is malformed.", reason = reason, reasonDetail = descriptor?.detail
+    ).withMessageArguments(arguments)))
+}

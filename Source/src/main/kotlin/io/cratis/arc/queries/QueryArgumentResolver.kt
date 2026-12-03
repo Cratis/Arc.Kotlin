@@ -8,7 +8,7 @@ public object QueryArgumentResolver {
     /** Returns a required argument or raises a deterministic client-input failure. */
     @JvmStatic
     public fun required(arguments: Map<String, Any?>, name: String): Any =
-        arguments[name] ?: throw QueryArgumentException(name, "Query argument '$name' is required.")
+        arguments[name] ?: throw QueryArgumentException(name, "Query argument '$name' is required.", isMissing = true)
 
     /** Returns a nullable argument; an absent argument and an explicit `null` both resolve to `null`. */
     @JvmStatic

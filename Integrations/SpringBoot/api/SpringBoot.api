@@ -248,3 +248,31 @@ public final class io/cratis/arc/springboot/TenantResolverStrategy : java/lang/E
 	public static fun values ()[Lio/cratis/arc/springboot/TenantResolverStrategy;
 }
 
+public final class io/cratis/arc/springboot/localization/ArcLocalization {
+	public final fun language (Ljakarta/servlet/http/HttpServletRequest;)Ljava/lang/String;
+	public final fun message (Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+	public final fun message (Lkotlin/coroutines/CoroutineContext;Ljava/lang/String;)Ljava/lang/String;
+}
+
+public final class io/cratis/arc/springboot/localization/ArcLocalization$Builder {
+	public fun <init> (Ljava/util/List;Ljava/lang/String;)V
+	public fun <init> (Ljava/util/List;Ljava/lang/String;Ljava/util/List;)V
+	public fun <init> (Ljava/util/List;Ljava/lang/String;Ljava/util/List;Ljava/util/Map;)V
+	public synthetic fun <init> (Ljava/util/List;Ljava/lang/String;Ljava/util/List;Ljava/util/Map;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun addCatalog (Ljava/lang/String;Ljava/util/Map;)Lio/cratis/arc/springboot/localization/ArcLocalization$Builder;
+	public final fun build ()Lio/cratis/arc/springboot/localization/ArcLocalization;
+}
+
+public class io/cratis/arc/springboot/localization/ArcLocalizationAutoConfiguration {
+	public fun <init> ()V
+}
+
+public final class io/cratis/arc/springboot/localization/LocalizationProvider : java/lang/Enum {
+	public static final field AcceptLanguage Lio/cratis/arc/springboot/localization/LocalizationProvider;
+	public static final field Cookie Lio/cratis/arc/springboot/localization/LocalizationProvider;
+	public static final field QueryString Lio/cratis/arc/springboot/localization/LocalizationProvider;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/cratis/arc/springboot/localization/LocalizationProvider;
+	public static fun values ()[Lio/cratis/arc/springboot/localization/LocalizationProvider;
+}
+

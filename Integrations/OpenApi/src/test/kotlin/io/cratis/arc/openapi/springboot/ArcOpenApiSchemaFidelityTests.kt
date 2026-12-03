@@ -14,6 +14,7 @@ import io.cratis.arc.metadata.EnumMemberDescriptor
 import io.cratis.arc.metadata.InterfaceDescriptor
 import io.cratis.arc.metadata.PropertyDescriptor
 import io.cratis.arc.metadata.TypeDescriptor
+import io.swagger.v3.oas.models.media.Schema
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -21,6 +22,16 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 
 internal class ArcOpenApiSchemaFidelityTests {
+    @Test
+    fun `validation findings declare an optional map of portable message arguments`() {
+        val schema = ArcOpenApiGenerator().generate(emptyList()).openApi.components.schemas.getValue("ValidationResult")
+        val arguments = schema.properties.getValue("messageArguments")
+        val scalar = arguments.additionalProperties as Schema<*>
+        assertFalse("messageArguments" in schema.required.orEmpty())
+        assertEquals("object", arguments.type)
+        assertEquals(setOf("string", "boolean", "number"), scalar.oneOf.map { it.type }.toSet())
+    }
+
     @Test
     fun `model schema uses the default Arc wire names for both properties and required entries`() {
         val module = object : ArcArtifactModule(emptyList(), emptyList(), types = listOf(

@@ -6,6 +6,8 @@ package io.cratis.arc.springboot
 import io.cratis.arc.commands.CommandContext
 import io.cratis.arc.commands.CommandFilter
 import io.cratis.arc.commands.CommandHandlerRegistry
+import io.cratis.arc.localization.InternalArcLocalizationApi
+import io.cratis.arc.localization.UiLanguage
 import io.cratis.arc.metadata.QueryDescriptor
 import io.cratis.arc.metadata.QueryParameterSource
 import io.cratis.arc.queries.QueryContext
@@ -15,8 +17,6 @@ import io.cratis.arc.queries.QueryPerformerRegistry
 import io.cratis.arc.results.CommandResult
 import io.cratis.arc.results.QueryResult
 import io.cratis.arc.results.ValidationResult
-import io.cratis.arc.results.ValidationResultReasons
-import io.cratis.arc.results.ValidationResultSeverity
 import jakarta.validation.ConstraintViolation
 import jakarta.validation.ElementKind
 import jakarta.validation.Path
@@ -107,11 +107,11 @@ private class JakartaBeanValidationQueryFilter(
 private class JakartaModelGraphValidator(selected: Validator) {
     private val capability = JakartaValidationCapability(selected)
     private val validator = capability.validator
-    fun validate(instance: Any): List<ValidationResult> = validationResults(
+    suspend fun validate(instance: Any): List<ValidationResult> = validationResults(
         collectGraphViolations(instance, "", cascadeContainer = true)
     )
 
-    fun validateQuery(context: QueryContext, performer: QueryPerformer): List<ValidationResult> {
+    suspend fun validateQuery(context: QueryContext, performer: QueryPerformer): List<ValidationResult> {
         // Executable parameter constraints remain active; only member edges in cascaded values opt out.
         context.request.arguments.values.filterNotNull().forEach(capability::requireArgumentSupport)
         val violations = linkedSetOf<MappedViolation>()
@@ -280,16 +280,29 @@ private class JakartaModelGraphValidator(selected: Validator) {
         return result.toString()
     }
 
-    private fun validationResults(violations: Collection<MappedViolation>): List<ValidationResult> = violations
-        .sortedWith(compareBy(MappedViolation::member, MappedViolation::message, MappedViolation::constraintType))
-        .map { violation ->
-            ValidationResult(
-                severity = ValidationResultSeverity.Error,
-                message = violation.message,
-                members = violation.member.takeIf(String::isNotBlank)?.let(::listOf) ?: emptyList(),
-                reason = ValidationResultReasons.RULE
-            )
-        }
+    @OptIn(InternalArcLocalizationApi::class)
+    private suspend fun validationResults(violations: Collection<MappedViolation>): List<ValidationResult> {
+        val localized = UiLanguage.frameworkDescriptorsEnabled()
+        return violations.sortedWith(compareBy(MappedViolation::member, MappedViolation::message, MappedViolation::constraintType))
+            .map { violation ->
+                val required = localized && violation.constraintType in requiredConstraints
+                // Validation paths can include raw map keys; only use the declared part as a display argument.
+                val field = violation.member.substringBefore('[').takeIf { it.isNotBlank() }
+                ValidationResult.error(
+                    message = violation.message,
+                    members = violation.member.takeIf(String::isNotBlank)?.let(::listOf).orEmpty(),
+                    reasonDetail = "Required".takeIf { required }
+                ).withMessageArguments(if (required && field != null) mapOf("field" to field) else null)
+            }
+    }
+
+    private companion object {
+        val requiredConstraints = setOf(
+            "jakarta.validation.constraints.NotNull",
+            "jakarta.validation.constraints.NotBlank",
+            "jakarta.validation.constraints.NotEmpty"
+        )
+    }
 
     private fun safeMapKey(key: Any?, index: Int): String = when (key) {
         null -> "null"
