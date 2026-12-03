@@ -8,6 +8,7 @@ import io.cratis.arc.localization.UiLanguage
 import io.cratis.arc.springboot.OBSERVABLE_QUERY_SSE_ROUTE
 import io.cratis.arc.springboot.OBSERVABLE_QUERY_SSE_SUBSCRIBE_ROUTE
 import io.cratis.arc.springboot.OBSERVABLE_QUERY_SSE_UNSUBSCRIBE_ROUTE
+import io.cratis.arc.springboot.acceptsSse
 import jakarta.servlet.Filter
 import jakarta.servlet.FilterChain
 import jakarta.servlet.ServletRequest
@@ -17,7 +18,6 @@ import jakarta.servlet.http.HttpServletResponse
 import java.util.Collections
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
-import org.springframework.http.MediaType
 
 internal const val UI_LANGUAGE = "io.cratis.arc.uiLanguage"
 private const val HANDSHAKE_HINT = "_cratisUiCulture"
@@ -75,25 +75,17 @@ internal class ArcLocalizationFilter(private val localization: ArcLocalization) 
     }
 
     private fun isHandshake(request: HttpServletRequest): Boolean {
-        if (request.method != "GET") return false
+        if (!request.method.equals("GET", ignoreCase = true)) return false
         return when (request.requestURI.removePrefix(request.contextPath).lowercase()) {
             OBSERVABLE_QUERY_SSE_SUBSCRIBE_ROUTE, OBSERVABLE_QUERY_SSE_UNSUBSCRIBE_ROUTE -> false
             OBSERVABLE_QUERY_SSE_ROUTE -> true
-            else -> isWebSocket(request) || acceptsSse(request)
+            else -> isWebSocket(request) || request.acceptsSse()
         }
     }
 
     private fun isWebSocket(request: HttpServletRequest): Boolean =
         headers(request, "Upgrade").any { it.equals("websocket", ignoreCase = true) } &&
             headers(request, "Connection").any { line -> line.split(',').any { it.trim().equals("upgrade", ignoreCase = true) } }
-
-    private fun acceptsSse(request: HttpServletRequest): Boolean = headers(request, "Accept").any { line ->
-        line.split(',').any { item ->
-            val type = runCatching { MediaType.parseMediaType(item.trim()) }.getOrNull()
-            type?.type == "text" && type.subtype == "event-stream" &&
-                (type.getParameter("q")?.let { LanguagePreferences.quality("q=$it") > 0 } ?: true)
-        }
-    }
 
     private fun headers(request: HttpServletRequest, name: String): List<String> = Collections.list(request.getHeaders(name))
 }

@@ -21,6 +21,7 @@ import io.cratis.arc.queries.QueryContext
 import io.cratis.arc.queries.QueryExecutionOptions
 import io.cratis.arc.queries.QueryPipeline
 import io.cratis.arc.queries.QueryRequest
+import io.cratis.arc.queries.QueryTransportType
 import io.cratis.arc.results.CommandResult
 import io.cratis.arc.results.ValidationResult
 import jakarta.validation.constraints.NotBlank
@@ -37,11 +38,15 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.SpringBootConfiguration
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration
@@ -50,6 +55,7 @@ import org.springframework.boot.security.autoconfigure.web.servlet.ServletWebSec
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.web.server.LocalServerPort
 import org.springframework.context.annotation.Bean
+import org.springframework.http.MediaType
 import tools.jackson.databind.json.JsonMapper
 
 @SpringBootTest(
@@ -81,6 +87,30 @@ internal class LocalizationHostingTest : LocalizationHostingContract(true) {
             assertEquals(200, response.statusCode())
             assertEquals("fr", response.headers().firstValue("Content-Language").orElseThrow())
         }
+    }
+
+    @ParameterizedTest
+    @CsvSource("0, application/json, en, en:fr", "0.5, text/event-stream, fr, fr:absent")
+    fun `direct query only applies the handshake hint when it streams`(
+        quality: String,
+        mediaType: String,
+        language: String,
+        data: String,
+    ) {
+        val response = client.sendAsync(
+            request("/api/observed-language?_cratisUiCulture=fr&waitForFirstResult=true", "en")
+                .header("Accept", "text/event-stream;q=$quality").GET().build(),
+            HttpResponse.BodyHandlers.ofString(),
+        ).get(10, TimeUnit.SECONDS)
+        assertEquals(200, response.statusCode())
+        assertEquals(mediaType, MediaType.parseMediaType(response.headers().firstValue("Content-Type").orElseThrow()).let {
+            "${it.type}/${it.subtype}"
+        })
+        assertEquals(language, response.headers().firstValue("Content-Language").orElseThrow())
+        val body = if (mediaType == "text/event-stream") {
+            response.body().lineSequence().first { it.startsWith("data: ") }.removePrefix("data: ")
+        } else response.body()
+        assertEquals(data, JsonMapper.builder().build().readTree(body).get("data").asString())
     }
 
     @Test
@@ -220,7 +250,7 @@ internal abstract class LocalizationHostingContract(private val localized: Boole
 @EnableAutoConfiguration(exclude = [ServletWebSecurityAutoConfiguration::class, UserDetailsServiceAutoConfiguration::class])
 internal class LocalizationHostApplication {
     @Bean
-    fun localizationArtifacts(): ArcArtifactModule = object : ArcArtifactModule(listOf(ExampleHandler()), listOf(LanguageQuery())) {}
+    fun localizationArtifacts(): ArcArtifactModule = object : ArcArtifactModule(listOf(ExampleHandler()), listOf(LanguageQuery(), ObservedLanguage())) {}
 
     data class ExampleCommand(@field:NotBlank(message = "An example name is required.") val name: String)
 
@@ -236,6 +266,20 @@ internal class LocalizationHostApplication {
                 "English fallback", reasonDetail = "Example.Name"
             ).withMessageArguments(mapOf("min" to 2, "strict" to true, "discard" to listOf("not a scalar"))))
         )
+    }
+
+    private class ObservedLanguage : QueryPerformer {
+        override val descriptor = QueryDescriptor(
+            "observedLanguage", "Tests.UiLanguage", "kotlin.String",
+            parameters = listOf(ParameterDescriptor("_cratisUiCulture", "kotlin.String", isNullable = true)),
+            authorization = AuthorizationMetadata(allowAnonymous = true),
+            explicitPath = "/api/observed-language",
+            transport = QueryTransportType.OBSERVABLE,
+        )
+        override val fullyQualifiedName = FullyQualifiedQueryName(descriptor.fullyQualifiedName)
+
+        override suspend fun perform(context: QueryContext): Flow<String> =
+            flowOf("${UiLanguage.current()}:${context.request.arguments["_cratisUiCulture"] ?: "absent"}")
     }
 
     private class LanguageQuery : QueryPerformer {

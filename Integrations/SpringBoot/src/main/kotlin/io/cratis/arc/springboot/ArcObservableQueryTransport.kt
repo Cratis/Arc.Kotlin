@@ -110,7 +110,7 @@ public class ArcObservableQueryTransport internal constructor(
 
     internal fun directHttpHandler(performer: QueryPerformer): HttpRequestHandler = HttpRequestHandler { request, response ->
         when {
-            request.method.equals("GET", ignoreCase = true) && acceptsSse(request) ->
+            isDirectSseRequest(request) ->
                 openDirectSse(request, response, performer)
             request.method.equals("GET", ignoreCase = true) || request.method.equals("QUERY", ignoreCase = true) ->
                 openSnapshot(request, response, performer)
@@ -835,8 +835,8 @@ public class ArcObservableQueryTransport internal constructor(
             response.setHeader(properties.correlationHeader, correlationId.toString())
         }
 
-    private fun acceptsSse(request: HttpServletRequest): Boolean = request.getHeader("Accept")
-        ?.contains(MediaType.TEXT_EVENT_STREAM_VALUE, ignoreCase = true) == true
+    private fun isDirectSseRequest(request: HttpServletRequest): Boolean =
+        request.method.equals("GET", ignoreCase = true) && request.acceptsSse()
 
     private fun cancelOnAsyncEnd(job: Job): AsyncListener = object : AsyncListener {
         override fun onComplete(event: AsyncEvent) = job.cancel()
