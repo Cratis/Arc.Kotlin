@@ -3,6 +3,7 @@
 
 package io.cratis.arc.springboot.localization
 
+import io.cratis.arc.localization.InternalArcLocalizationApi
 import io.cratis.arc.localization.UiLanguage
 import io.cratis.arc.springboot.OBSERVABLE_QUERY_SSE_ROUTE
 import io.cratis.arc.springboot.OBSERVABLE_QUERY_SSE_SUBSCRIBE_ROUTE
@@ -25,6 +26,7 @@ private const val QUERY_PROVIDER = "io.cratis.arc.queryLocalization"
 
 internal fun HttpServletRequest.isLocalized(): Boolean = getAttribute(UI_LANGUAGE) is String
 
+@OptIn(InternalArcLocalizationApi::class)
 internal fun HttpServletRequest.localizationContext(): CoroutineContext =
     (getAttribute(UI_LANGUAGE) as? String)?.let(UiLanguage::forLocalizedRequest) ?: EmptyCoroutineContext
 

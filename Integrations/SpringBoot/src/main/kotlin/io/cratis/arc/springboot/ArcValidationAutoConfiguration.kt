@@ -3,10 +3,11 @@
 
 package io.cratis.arc.springboot
 
-import io.cratis.arc.localization.UiLanguage
 import io.cratis.arc.commands.CommandContext
 import io.cratis.arc.commands.CommandFilter
 import io.cratis.arc.commands.CommandHandlerRegistry
+import io.cratis.arc.localization.InternalArcLocalizationApi
+import io.cratis.arc.localization.UiLanguage
 import io.cratis.arc.metadata.QueryDescriptor
 import io.cratis.arc.metadata.QueryParameterSource
 import io.cratis.arc.queries.QueryContext
@@ -279,6 +280,7 @@ private class JakartaModelGraphValidator(selected: Validator) {
         return result.toString()
     }
 
+    @OptIn(InternalArcLocalizationApi::class)
     private suspend fun validationResults(violations: Collection<MappedViolation>): List<ValidationResult> {
         val localized = UiLanguage.frameworkDescriptorsEnabled()
         return violations.sortedWith(compareBy(MappedViolation::member, MappedViolation::message, MappedViolation::constraintType))

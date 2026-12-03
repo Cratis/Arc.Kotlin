@@ -28,10 +28,12 @@ public object UiLanguage {
     }
 
     /** Carries the admitting host's opt-in into framework operations, separately from the UI language. */
+    @InternalArcLocalizationApi
     @JvmSynthetic
     public fun forLocalizedRequest(tag: String): CoroutineContext = withLanguage(tag) + FrameworkDescriptors
 
     /** Whether the admitting host opted in to framework localization descriptors. */
+    @InternalArcLocalizationApi
     @JvmSynthetic
     public suspend fun frameworkDescriptorsEnabled(): Boolean = coroutineContext[DescriptorKey] != null
 

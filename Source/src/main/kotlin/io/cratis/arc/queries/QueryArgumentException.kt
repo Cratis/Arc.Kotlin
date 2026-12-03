@@ -3,6 +3,7 @@
 
 package io.cratis.arc.queries
 
+import io.cratis.arc.localization.InternalArcLocalizationApi
 import io.cratis.arc.localization.UiLanguage
 import io.cratis.arc.results.ValidationResult
 import io.cratis.arc.results.ValidationResultReasons
@@ -17,6 +18,7 @@ public class QueryArgumentException internal constructor(
     public constructor(argumentName: String, message: String) : this(argumentName, message, false)
 }
 
+@OptIn(InternalArcLocalizationApi::class)
 internal suspend fun QueryArgumentException.finding(): ValidationResult {
     val localized = UiLanguage.frameworkDescriptorsEnabled()
     return ValidationResult.error(

@@ -249,7 +249,6 @@ public final class io/cratis/arc/springboot/TenantResolverStrategy : java/lang/E
 }
 
 public final class io/cratis/arc/springboot/localization/ArcLocalization {
-	public synthetic fun <init> (Lio/cratis/arc/springboot/localization/LanguagePolicy;Ljava/util/List;Ljava/util/Map;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun language (Ljakarta/servlet/http/HttpServletRequest;)Ljava/lang/String;
 	public final fun message (Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
 	public final fun message (Lkotlin/coroutines/CoroutineContext;Ljava/lang/String;)Ljava/lang/String;

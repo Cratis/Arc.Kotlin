@@ -1172,8 +1172,6 @@ public final class io/cratis/arc/json/ArcPropertyNamingStrategy : tools/jackson/
 public final class io/cratis/arc/localization/UiLanguage {
 	public static final field INSTANCE Lio/cratis/arc/localization/UiLanguage;
 	public final fun current (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public final synthetic fun forLocalizedRequest (Ljava/lang/String;)Lkotlin/coroutines/CoroutineContext;
-	public final synthetic fun frameworkDescriptorsEnabled (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static final fun get (Lkotlin/coroutines/CoroutineContext;)Ljava/lang/String;
 	public static final fun withLanguage (Ljava/lang/String;)Lkotlin/coroutines/CoroutineContext;
 	public static final fun withLanguage (Ljava/lang/String;Lkotlin/coroutines/CoroutineContext;)Lkotlin/coroutines/CoroutineContext;

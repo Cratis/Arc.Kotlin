@@ -9,7 +9,7 @@ import java.util.Locale
 import kotlin.coroutines.CoroutineContext
 
 /** Immutable UI language policy and application message catalogs. Publish as a Spring bean to opt in. */
-public class ArcLocalization private constructor(
+public class ArcLocalization internal constructor(
     internal val policy: LanguagePolicy,
     internal val providers: List<LocalizationProvider>,
     private val catalogs: Map<String, Map<String, String>>

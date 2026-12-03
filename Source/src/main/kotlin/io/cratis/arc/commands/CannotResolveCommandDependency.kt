@@ -3,6 +3,7 @@
 
 package io.cratis.arc.commands
 
+import io.cratis.arc.localization.InternalArcLocalizationApi
 import io.cratis.arc.localization.UiLanguage
 import io.cratis.arc.results.ValidationResult
 import io.cratis.arc.results.ValidationResultReasons
@@ -29,6 +30,7 @@ internal class CommandDependencyUnavailable(
     "Cannot invoke '${commandType.name}.$methodName' because command-side read model '${dependencyType.name}' " +
         "for parameter '$parameterName' is unavailable."
 ) {
+    @OptIn(InternalArcLocalizationApi::class)
     suspend fun finding(): ValidationResult = ValidationResult.error(
         "The required command dependency '${dependencyType.name}' is unavailable.",
         members = listOf(parameterName),
