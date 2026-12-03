@@ -15,7 +15,6 @@ import com.google.devtools.ksp.symbol.Modifier
 import com.google.devtools.ksp.symbol.Nullability
 import com.google.devtools.ksp.symbol.Origin
 import com.google.devtools.ksp.symbol.Variance
-import com.google.devtools.ksp.validate
 
 /** Declaration-only discovery. Instances, method bodies and dependency classpaths are never scanned. */
 internal class IdentityDetailsDiscovery(
@@ -81,7 +80,7 @@ internal class IdentityDetailsDiscovery(
                     dto.classKind != ClassKind.CLASS || dto.isAbstractClass() ||
                     dtoName?.startsWith("kotlin.") == true || dtoName?.startsWith("java.") == true) {
                     invalid(site, "has no supported concrete public top-level details class")
-                } else if (!dto.validate({ _, _ -> true }, enableNewFeatures = false)) {
+                } else if (!dto.validateForProcessing()) {
                     deferred += site
                 } else if (!collect(dto)) {
                     invalid(site, "has an unsupported details graph '$dtoName'")
