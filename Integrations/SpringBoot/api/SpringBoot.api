@@ -61,6 +61,24 @@ public class io/cratis/arc/springboot/ArcCorrelationAutoConfiguration {
 	public fun <init> ()V
 }
 
+public final class io/cratis/arc/springboot/ArcDevelopmentContextProperties {
+	public fun <init> ()V
+	public fun getHeaders ()Ljava/util/List;
+	public fun isReplaceIdentityHeaders ()Z
+	public fun setHeaders (Ljava/util/List;)V
+	public fun setReplaceIdentityHeaders (Z)V
+}
+
+public final class io/cratis/arc/springboot/ArcDevelopmentHeader {
+	public fun <init> ()V
+	public fun getDescription ()Ljava/lang/String;
+	public fun getName ()Ljava/lang/String;
+	public fun getValue ()Ljava/lang/String;
+	public fun setDescription (Ljava/lang/String;)V
+	public fun setName (Ljava/lang/String;)V
+	public fun setValue (Ljava/lang/String;)V
+}
+
 public final class io/cratis/arc/springboot/ArcObservableQueryTransport : java/lang/AutoCloseable {
 	public fun close ()V
 }
@@ -104,6 +122,7 @@ public final class io/cratis/arc/springboot/ArcProperties {
 	public fun getCoroutineParallelism ()I
 	public fun getCoroutineQueueCapacity ()I
 	public fun getCorrelationHeader ()Ljava/lang/String;
+	public fun getDevelopmentContext ()Lio/cratis/arc/springboot/ArcDevelopmentContextProperties;
 	public fun getEndpoints ()Lio/cratis/arc/springboot/ArcProperties$EndpointProperties;
 	public fun getExposeExceptionDetails ()Ljava/lang/Boolean;
 	public fun getIdentityCookieSecurePolicy ()Lio/cratis/arc/springboot/IdentityCookieSecurePolicy;
@@ -118,6 +137,7 @@ public final class io/cratis/arc/springboot/ArcProperties {
 	public fun setCoroutineParallelism (I)V
 	public fun setCoroutineQueueCapacity (I)V
 	public fun setCorrelationHeader (Ljava/lang/String;)V
+	public fun setDevelopmentContext (Lio/cratis/arc/springboot/ArcDevelopmentContextProperties;)V
 	public fun setEndpoints (Lio/cratis/arc/springboot/ArcProperties$EndpointProperties;)V
 	public fun setExposeExceptionDetails (Ljava/lang/Boolean;)V
 	public fun setIdentityCookieSecurePolicy (Lio/cratis/arc/springboot/IdentityCookieSecurePolicy;)V
