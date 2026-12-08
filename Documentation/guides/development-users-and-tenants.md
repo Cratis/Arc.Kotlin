@@ -127,6 +127,42 @@ class DevelopmentUsers {
 `GET /.cratis/users` returns each entry as
 `{"principal": {"id": "...", ...}, "details": {...}}`.
 
+## Tell the tool which headers to send
+
+`GET /.cratis/context` tells a development tool such as Lens how to present the selected tenant and user, so the tool
+needs no knowledge of your setup:
+
+```json
+{
+  "tenantHeader": "x-cratis-tenant-id",
+  "replaceIdentityHeaders": false,
+  "headers": [{ "name": "x-client-id", "value": "{user.id}", "description": "The subject the gateway authenticated" }]
+}
+```
+
+`tenantHeader` is the header of the tenancy properties (`cratis.arc.tenancy.header-name`, else
+`cratis.arc.tenant-header`) when the `HEADER` resolver is among the configured resolvers, and `null` otherwise, where a tool
+cannot select a tenant by a header. `headers` comes from `cratis.arc.development-context`:
+
+```yaml
+cratis:
+  arc:
+    development-context:
+      replace-identity-headers: false   # true when the headers carry the identity
+      headers:
+        - name: x-client-id
+          value: "{user.id}"
+          description: The subject the gateway authenticated
+        - name: x-org-id
+          value: "{user.claims.org_id}"
+```
+
+A value may use variables the tool fills from the selected user and tenant (`{user.id}`, `{user.name}`, `{user.roles}`,
+`{user.claims.<type>}`, `{tenant.id}`, and more); a header it cannot fill is left out, and the developer can override each
+value in the tool. `replace-identity-headers: true` says the headers carry the identity, so the tool does not send the
+Microsoft `x-ms-client-principal*` ones: use it when your authentication reads other headers. The route is anonymous like
+the user and tenant routes, and every Arc implementation serves the same contract.
+
 ## Multiple providers compose
 
 Register more than one `TenantsProvider` or `UsersProvider` — Arc aggregates
