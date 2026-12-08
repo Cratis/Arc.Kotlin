@@ -9,5 +9,6 @@ public enum class ArcHttpStatus(public val code: Int) {
     ACCEPTED(202),
     BAD_REQUEST(400),
     FORBIDDEN(403),
-    INTERNAL_SERVER_ERROR(500)
+    INTERNAL_SERVER_ERROR(500),
+    SERVICE_UNAVAILABLE(503)
 }

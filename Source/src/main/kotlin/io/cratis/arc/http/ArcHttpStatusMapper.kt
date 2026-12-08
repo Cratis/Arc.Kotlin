@@ -14,6 +14,7 @@ public object ArcHttpStatusMapper {
         result.isSuccess -> ArcHttpStatus.OK
         !result.isAuthorized -> ArcHttpStatus.FORBIDDEN
         !result.isValid -> ArcHttpStatus.BAD_REQUEST
+        result.isRetryable -> ArcHttpStatus.SERVICE_UNAVAILABLE
         else -> ArcHttpStatus.INTERNAL_SERVER_ERROR
     }
 
@@ -24,6 +25,7 @@ public object ArcHttpStatusMapper {
         !result.isAuthorized -> ArcHttpStatus.FORBIDDEN
         !result.isValid -> ArcHttpStatus.BAD_REQUEST
         !result.isReady -> ArcHttpStatus.ACCEPTED
+        result.isRetryable -> ArcHttpStatus.SERVICE_UNAVAILABLE
         else -> ArcHttpStatus.INTERNAL_SERVER_ERROR
     }
 }

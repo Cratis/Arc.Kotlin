@@ -3,6 +3,7 @@
 
 package io.cratis.arc.results
 
+import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.annotation.JsonProperty
 import io.cratis.arc.validation.ValidationFailure
 import java.util.UUID
@@ -26,7 +27,11 @@ public class CommandResult<T> @JvmOverloads constructor(
     public val exceptionStackTrace: String = "",
     /** Reason supplied by the authorization layer, or an empty string when none was supplied. */
     public val authorizationFailureReason: String = "",
-    response: T? = null
+    response: T? = null,
+    /** The same request can succeed when retried: the server could not decide. Present on the wire only when true. */
+    @get:JsonProperty("isRetryable")
+    @get:JsonInclude(JsonInclude.Include.NON_DEFAULT)
+    public val isRetryable: Boolean = false
 ) {
     /** Validation feedback. This collection is always present in JSON, including when empty. */
     public val validationResults: List<ValidationResult> = java.util.List.copyOf(validationResults)
@@ -72,6 +77,14 @@ public class CommandResult<T> @JvmOverloads constructor(
                 isAuthorized = false,
                 authorizationFailureReason = reason ?: ""
             )
+
+        /** Creates a failure that can succeed when the same request is retried, from a message that is safe to expose. */
+        @JvmStatic
+        public fun retryable(correlationId: UUID, message: String): CommandResult<Void> = CommandResult(
+            correlationId = correlationId,
+            exceptionMessages = listOf(message),
+            isRetryable = true
+        )
 
         /** Creates a result rejected by validation. */
         @JvmStatic

@@ -20,6 +20,8 @@
   href: guides/localization.md
 - name: Authentication and authorization
   href: guides/security.mdx
+- name: Availability
+  href: guides/availability.md
 - name: Tenancy
   href: guides/ambient-tenancy.mdx
 - name: Development users and tenants
