@@ -4,6 +4,11 @@
 package io.cratis.arc.springboot
 
 import io.cratis.arc.artifacts.ArcArtifactModuleRegistry
+import io.cratis.arc.availability.AvailabilityOptions
+import io.cratis.arc.availability.AvailabilityService
+import io.cratis.arc.availability.AvailablePartsQuery
+import io.cratis.arc.availability.CommandAvailabilityFilter
+import io.cratis.arc.availability.QueryAvailabilityFilter
 import io.cratis.arc.authentication.AsyncAuthentication
 import io.cratis.arc.authentication.AsyncAuthenticationHandler
 import io.cratis.arc.authentication.Authentication
@@ -67,11 +72,14 @@ import org.springframework.beans.factory.ObjectProvider
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.support.DefaultListableBeanFactory
 import org.springframework.boot.autoconfigure.AutoConfiguration
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.ApplicationContext
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Import
+import org.springframework.core.Ordered
+import org.springframework.core.annotation.Order
 
 /** Host-neutral Arc runtime wiring shared by web and non-web Spring Boot applications. */
 @AutoConfiguration
@@ -224,6 +232,48 @@ public class ArcAutoConfiguration {
     @ConditionalOnMissingBean
     public fun arcServiceResolver(applicationContext: ApplicationContext): ServiceResolver =
         SpringServiceResolver(applicationContext)
+
+    /**
+     * Decides what is available to the caller. Present only when the application declares an [AvailabilityOptions] bean;
+     * without it everything is available and nothing is decided.
+     */
+    @Bean
+    @ConditionalOnBean(AvailabilityOptions::class)
+    @ConditionalOnMissingBean
+    public fun arcAvailabilityService(
+        options: AvailabilityOptions,
+        handlers: CommandHandlerRegistry,
+        performers: QueryPerformerRegistry,
+        properties: ArcProperties
+    ): AvailabilityService = AvailabilityService(
+        options,
+        { handlers.snapshot() },
+        { performers.snapshot() },
+        { properties.endpoints.toOptions().segmentsToSkipForRoute }
+    )
+
+    /** Refuses a command that is not available, before authorization, validation and the handler. */
+    @Bean
+    @Order(Ordered.HIGHEST_PRECEDENCE)
+    @ConditionalOnBean(AvailabilityService::class)
+    @ConditionalOnMissingBean
+    public fun arcCommandAvailabilityFilter(service: AvailabilityService): CommandAvailabilityFilter =
+        CommandAvailabilityFilter(service)
+
+    /** Refuses a query that is not available, before authorization, validation and the performer. */
+    @Bean
+    @Order(Ordered.HIGHEST_PRECEDENCE)
+    @ConditionalOnBean(AvailabilityService::class)
+    @ConditionalOnMissingBean
+    public fun arcQueryAvailabilityFilter(service: AvailabilityService): QueryAvailabilityFilter =
+        QueryAvailabilityFilter(service)
+
+    /** The observable query behind `/.cratis/availability`, registered once artifacts are loaded. */
+    @Bean
+    @ConditionalOnBean(AvailabilityService::class)
+    @ConditionalOnMissingBean
+    public fun arcAvailablePartsQuery(service: AvailabilityService, performers: QueryPerformerRegistry): AvailablePartsQuery =
+        AvailablePartsQuery(service).also(performers::register)
 
     /** Applies generated command authorization before all other command filters. */
     @Bean

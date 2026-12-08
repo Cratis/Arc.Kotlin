@@ -12,6 +12,7 @@ import tools.jackson.databind.ObjectMapper
 import io.cratis.arc.ExceptionDetailRedactor
 import io.cratis.arc.authentication.Authentication
 import io.cratis.arc.authorization.ArcPrincipal
+import io.cratis.arc.availability.AvailablePartsQuery
 import io.cratis.arc.commands.CommandExecutionOptions
 import io.cratis.arc.commands.CommandHandler
 import io.cratis.arc.commands.CommandHandlerRegistry
@@ -52,12 +53,14 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnClass
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingClass
 import org.springframework.beans.factory.ObjectProvider
+import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.core.Ordered
 import org.springframework.core.convert.ConversionService
+import org.springframework.context.ApplicationContext
 import org.springframework.core.env.Environment
 import org.springframework.http.MediaType
 import org.springframework.web.HttpRequestHandler
@@ -82,6 +85,9 @@ private const val IDENTITY_SCHEMA_ARTIFACT = "Arc identity details schema"
 @ConditionalOnClass(name = ["jakarta.servlet.Servlet", "org.springframework.web.servlet.DispatcherServlet"])
 @EnableConfigurationProperties(ArcProperties::class)
 public class ArcWebAutoConfiguration {
+    @Autowired
+    private lateinit var applicationContext: ApplicationContext
+
     /** Runs optional Arc authentication asynchronously before registered Arc endpoints. */
     @Bean("arcAuthenticationFilterRegistration")
     @ConditionalOnMissingBean(name = ["arcAuthenticationFilterRegistration"])
@@ -181,6 +187,8 @@ public class ArcWebAutoConfiguration {
         introspectionService: IntrospectionService
     ): SimpleUrlHandlerMapping {
         artifactModules.modules.size // Forces deterministic module registration before routes are built.
+        // Registers /.cratis/availability, when availability is on, before routes are built.
+        applicationContext.getBeanProvider(AvailablePartsQuery::class.java).ifAvailable
         val tenantResolution = ArcTenantResolutionService(tenantIdResolver, tenantAccessEvaluator, properties)
         val endpointOptions = properties.endpoints.toOptions()
         val exposeExceptionDetails = properties.shouldExposeExceptionDetails(environment)

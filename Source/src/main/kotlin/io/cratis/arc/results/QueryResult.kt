@@ -3,6 +3,7 @@
 
 package io.cratis.arc.results
 
+import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.annotation.JsonProperty
 import java.util.UUID
 
@@ -24,7 +25,14 @@ public class QueryResult<TData> @JvmOverloads constructor(
     /** Paging metadata, always present on the wire. */
     public val paging: PagingInfo = PagingInfo(0, 0, 0),
     /** Optional incremental changes associated with the result. */
-    public val changeSet: ChangeSet<*>? = null
+    public val changeSet: ChangeSet<*>? = null,
+    /** Why the query was refused, such as `NotAvailable` or `Suspended`; present on the wire only when supplied. */
+    @get:JsonInclude(JsonInclude.Include.NON_EMPTY)
+    public val authorizationFailureReason: String = "",
+    /** The same request can succeed when retried: the server could not decide. Present on the wire only when true. */
+    @get:JsonProperty("isRetryable")
+    @get:JsonInclude(JsonInclude.Include.NON_DEFAULT)
+    public val isRetryable: Boolean = false
 ) {
     /** Query data, which may be one model, a collection, or `null`. Lists are defensively copied. */
     @Suppress("UNCHECKED_CAST")
@@ -76,6 +84,16 @@ public class QueryResult<TData> @JvmOverloads constructor(
         @JvmStatic
         public fun <TData> unauthorized(correlationId: UUID): QueryResult<TData> =
             QueryResult(correlationId = correlationId, isAuthorized = false)
+
+        /** Creates an unauthorized result that says why. */
+        @JvmStatic
+        public fun <TData> unauthorized(correlationId: UUID, reason: String?): QueryResult<TData> =
+            QueryResult(correlationId = correlationId, isAuthorized = false, authorizationFailureReason = reason ?: "")
+
+        /** Creates a failure that can succeed when the same request is retried, from a message that is safe to expose. */
+        @JvmStatic
+        public fun <TData> retryable(correlationId: UUID, message: String): QueryResult<TData> =
+            QueryResult(correlationId = correlationId, exceptionMessages = listOf(message), isRetryable = true)
 
         /** Creates a result rejected by validation. */
         @JvmStatic
