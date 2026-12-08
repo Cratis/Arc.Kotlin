@@ -222,6 +222,13 @@ public class ArcWebAutoConfiguration {
         )
         register(
             routes,
+            CONTEXT_ROUTE,
+            GET_METHOD,
+            "Arc development context",
+            contextHttpRequestHandler(objectMapper, coroutineScope, properties)
+        )
+        register(
+            routes,
             IDENTITY_SCHEMA_ROUTE,
             GET_METHOD,
             IDENTITY_SCHEMA_ARTIFACT,

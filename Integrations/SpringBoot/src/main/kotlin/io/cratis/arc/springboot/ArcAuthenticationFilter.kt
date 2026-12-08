@@ -196,6 +196,7 @@ private class ArcAuthenticationEndpointMatcher(
             RouteKey("QUERY", QUERY_HEALTH_ROUTE) to authenticated,
             RouteKey("GET", USERS_ROUTE) to literalAnonymous,
             RouteKey("GET", TENANTS_ROUTE) to literalAnonymous,
+            RouteKey("GET", CONTEXT_ROUTE) to literalAnonymous,
             RouteKey("GET", IDENTITY_SCHEMA_ROUTE_VALUE) to literalAnonymous,
             RouteKey("GET", IDENTITY_ROUTE_VALUE) to authenticated,
             RouteKey("GET", OBSERVABLE_QUERY_WS_ROUTE) to connectionAnonymous,

@@ -18,6 +18,7 @@ public final class ArcProperties {
     private String correlationHeader = "X-Correlation-ID";
     private String tenantHeader = "x-cratis-tenant-id";
     private ArcTenancyProperties tenancy = new ArcTenancyProperties();
+    private ArcDevelopmentContextProperties developmentContext = new ArcDevelopmentContextProperties();
     private Duration requestTimeout = Duration.ofSeconds(30);
     private int coroutineParallelism = 4;
     private int coroutineQueueCapacity = 256;
@@ -69,6 +70,17 @@ public final class ArcProperties {
     public void setTenancy(ArcTenancyProperties value) {
         if (value == null) throw new IllegalArgumentException("tenancy cannot be null.");
         tenancy = value;
+    }
+
+    /** Gets what {@code GET /.cratis/context} tells a development tool such as Lens. */
+    public ArcDevelopmentContextProperties getDevelopmentContext() {
+        return developmentContext;
+    }
+
+    /** Sets what {@code GET /.cratis/context} tells a development tool such as Lens. */
+    public void setDevelopmentContext(ArcDevelopmentContextProperties value) {
+        if (value == null) throw new IllegalArgumentException("developmentContext cannot be null.");
+        developmentContext = value;
     }
 
     /** Gets the maximum time allowed for an asynchronously dispatched Arc request. */

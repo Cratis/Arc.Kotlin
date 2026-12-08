@@ -68,12 +68,48 @@ private fun <T : Any, A : Any> adaptedProviders(
     return providers
 }
 
-private class ArcDevelopmentHttpRequestHandler<T>(
+/**
+ * How a development tool presents the selected tenant and user: the header that selects the tenant (`null` when the
+ * configured resolvers do not select it by a header), whether [headers] carry the identity, and the headers to send.
+ */
+internal data class DevelopmentContext(
+    val tenantHeader: String?,
+    val replaceIdentityHeaders: Boolean,
+    val headers: List<DevelopmentContextHeader>
+)
+
+internal data class DevelopmentContextHeader(val name: String, val value: String, val description: String)
+
+internal fun developmentContext(properties: ArcProperties): DevelopmentContext {
+    val tenancy = properties.tenancy
+    val tenantHeader = if (tenancy.resolvers.contains(TenantResolverStrategy.HEADER)) {
+        tenancy.toOptions(properties.tenantHeader).headerName.takeIf(String::isNotBlank)
+    } else {
+        null
+    }
+    val development = properties.developmentContext
+    return DevelopmentContext(
+        tenantHeader,
+        development.isReplaceIdentityHeaders,
+        development.headers
+            .filter { it.name.isNotBlank() }
+            .map { DevelopmentContextHeader(it.name, it.value, it.description) }
+    )
+}
+
+internal fun contextHttpRequestHandler(
+    objectMapper: ObjectMapper,
+    scope: ArcApplicationCoroutineScope,
+    properties: ArcProperties
+): HttpRequestHandler =
+    ArcDevelopmentHttpRequestHandler(objectMapper, scope, properties, CONTEXT_ARTIFACT) { developmentContext(properties) }
+
+private class ArcDevelopmentHttpRequestHandler(
     private val objectMapper: ObjectMapper,
     private val scope: ArcApplicationCoroutineScope,
     private val properties: ArcProperties,
     private val artifact: String,
-    private val provide: suspend () -> List<T>
+    private val provide: suspend () -> Any
 ) : HttpRequestHandler {
     override fun handleRequest(request: HttpServletRequest, response: HttpServletResponse) {
         val asyncManager = WebAsyncUtils.getAsyncManager(request)
@@ -161,5 +197,7 @@ private class ArcDevelopmentHttpRequestHandler<T>(
 
 internal const val USERS_ROUTE = "/.cratis/users"
 internal const val TENANTS_ROUTE = "/.cratis/tenants"
+internal const val CONTEXT_ROUTE = "/.cratis/context"
 private const val USERS_ARTIFACT = "Arc development users"
 private const val TENANTS_ARTIFACT = "Arc development tenants"
+private const val CONTEXT_ARTIFACT = "Arc development context"

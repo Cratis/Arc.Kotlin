@@ -153,6 +153,10 @@ clients use their normal reconnect backoff.
 
 ## Development provider endpoints
 
+`/.cratis/context` answers `{tenantHeader, replaceIdentityHeaders, headers}` from `cratis.arc.tenancy` and
+`cratis.arc.development-context`, for development tools such as Lens (see
+[Development users and tenants](../guides/development-users-and-tenants.md#tell-the-tool-which-headers-to-send)).
+
 `/.cratis/users` and `/.cratis/tenants` aggregate all ordered coroutine provider beans and Java
 `AsyncUsersProvider`/`AsyncTenantsProvider` beans. The first item for each identifier wins, so the
 result is deduplicated by principal ID and tenant ID respectively. Empty provider sets return `[]`.
