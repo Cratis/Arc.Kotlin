@@ -22,6 +22,18 @@ types.
 
 Register the async handler itself as a bean; Arc adapts it to the coroutine-first chain and propagates cancellation. Do not block the request thread while verifying credentials.
 
+## Add the roles your application grants
+
+Handlers do not combine: the first one that recognizes the request decides who the caller is. The roles an application grants usually come from its own store, not from the credential, so they are added afterwards, whichever handler authenticated the caller. A `RolesProvider` (Java: `AsyncRolesProvider`) bean returns role names. Arc adds them to the roles the principal already has, without duplicates, so nothing the credential carried is removed.
+
+<ArcBackendTabs snippet="guides/security/roles-provider" variants="kotlin,java" />
+
+A `ClaimsTransformation` (Java: `AsyncClaimsTransformation`) bean returns the whole principal, for anything that is more than roles. It is the counterpart of ASP.NET Core's `IClaimsTransformation`.
+
+Transformations run first, in Spring `@Order`, each receiving what the one before returned. Providers run after them, each seeing the roles the ones before added. Both run once per request after a handler authenticated the caller, and never for an anonymous caller. Authorization, policies and the identity endpoint read the result.
+
+Return `RolesResult.failed(reason)` or `ClaimsTransformationResult.failed(reason)` when a step cannot complete the principal. The request is refused as not authenticated and the reason is logged, never sent to the caller, so a caller never continues with fewer roles than they have. A principal that is not authenticated is refused the same way. A thrown exception is a server failure. Arc caches nothing a step returns; read from a source that is cheap to ask and let it decide how fresh its answer is.
+
 ## Declare authorization on artifacts and operations
 
 Arc generates authorization metadata from `@Authorize`, `@Roles`, and `@AllowAnonymous` on a command or read-model class and its operation (`handle` or the query function).

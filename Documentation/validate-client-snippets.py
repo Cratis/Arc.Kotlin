@@ -950,6 +950,19 @@ SNIPPET_CONTEXTS: dict[str, SnippetContext] = {
             "import org.springframework.core.annotation.Order",
         ),
     ),
+    "guides/security/roles-provider": SnippetContext(
+        kind="member",
+        imports=(
+            "import io.cratis.arc.authentication.AuthenticationFailureReason",
+            "import io.cratis.arc.authentication.RolesProvider",
+            "import io.cratis.arc.authentication.RolesResult",
+            "import org.springframework.context.annotation.Bean",
+            "import org.springframework.core.annotation.Order",
+        ),
+        prelude="""
+            interface Memberships { fun rolesOf(id: String): List<String>? }
+        """,
+    ),
     "guides/security/authorization-metadata": SnippetContext(
         imports=(
             IMPORT_COMMAND,
@@ -2700,6 +2713,21 @@ JAVA_SNIPPET_CONTEXTS: dict[str, JavaSnippetContext] = {
             "import org.springframework.context.annotation.Bean;",
             "import org.springframework.core.annotation.Order;",
         ),
+    ),
+    "guides/security/roles-provider": JavaSnippetContext(
+        kind="member",
+        imports=(
+            "import io.cratis.arc.authentication.AsyncRolesProvider;",
+            "import io.cratis.arc.authentication.AuthenticationFailureReason;",
+            "import io.cratis.arc.authentication.RolesResult;",
+            "import java.util.List;",
+            "import java.util.concurrent.CompletionStage;",
+            "import org.springframework.context.annotation.Bean;",
+            "import org.springframework.core.annotation.Order;",
+        ),
+        prelude="""
+            interface Memberships { CompletionStage<List<String>> rolesOf(String id); }
+        """,
     ),
     "guides/security/authorization-metadata": JavaSnippetContext(
         imports=(
