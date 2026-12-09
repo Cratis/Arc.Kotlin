@@ -122,6 +122,24 @@ public final class io/cratis/arc/authentication/AsyncAuthenticationHandlerAdapte
 	public fun handleAuthentication (Lio/cratis/arc/authentication/AuthenticationRequestContext;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
+public abstract interface class io/cratis/arc/authentication/AsyncClaimsTransformation {
+	public abstract fun transform (Lio/cratis/arc/authorization/ArcPrincipal;Lio/cratis/arc/authentication/AuthenticationRequestContext;)Ljava/util/concurrent/CompletionStage;
+}
+
+public final class io/cratis/arc/authentication/AsyncClaimsTransformationAdapter : io/cratis/arc/authentication/ClaimsTransformation {
+	public fun <init> (Lio/cratis/arc/authentication/AsyncClaimsTransformation;)V
+	public fun transform (Lio/cratis/arc/authorization/ArcPrincipal;Lio/cratis/arc/authentication/AuthenticationRequestContext;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public abstract interface class io/cratis/arc/authentication/AsyncRolesProvider {
+	public abstract fun roles (Lio/cratis/arc/authorization/ArcPrincipal;Lio/cratis/arc/authentication/AuthenticationRequestContext;)Ljava/util/concurrent/CompletionStage;
+}
+
+public final class io/cratis/arc/authentication/AsyncRolesProviderAdapter : io/cratis/arc/authentication/RolesProvider {
+	public fun <init> (Lio/cratis/arc/authentication/AsyncRolesProvider;)V
+	public fun roles (Lio/cratis/arc/authorization/ArcPrincipal;Lio/cratis/arc/authentication/AuthenticationRequestContext;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
 public abstract interface class io/cratis/arc/authentication/Authentication {
 	public abstract fun getHasHandlers ()Z
 	public abstract fun handleAuthentication (Lio/cratis/arc/authentication/AuthenticationRequestContext;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -231,10 +249,57 @@ public final class io/cratis/arc/authentication/AuthenticationResult$Companion {
 	public final fun succeeded (Lio/cratis/arc/authorization/ArcPrincipal;)Lio/cratis/arc/authentication/AuthenticationResult;
 }
 
+public abstract interface class io/cratis/arc/authentication/ClaimsTransformation {
+	public abstract fun transform (Lio/cratis/arc/authorization/ArcPrincipal;Lio/cratis/arc/authentication/AuthenticationRequestContext;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class io/cratis/arc/authentication/ClaimsTransformationKt {
+	public static final fun asClaimsTransformation (Lio/cratis/arc/authentication/AsyncClaimsTransformation;)Lio/cratis/arc/authentication/ClaimsTransformation;
+}
+
+public final class io/cratis/arc/authentication/ClaimsTransformationResult {
+	public static final field Companion Lio/cratis/arc/authentication/ClaimsTransformationResult$Companion;
+	public synthetic fun <init> (Lio/cratis/arc/authorization/ArcPrincipal;Lio/cratis/arc/authentication/AuthenticationFailure;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public static final fun failed (Lio/cratis/arc/authentication/AuthenticationFailureReason;)Lio/cratis/arc/authentication/ClaimsTransformationResult;
+	public final fun getFailure ()Lio/cratis/arc/authentication/AuthenticationFailure;
+	public final fun getPrincipal ()Lio/cratis/arc/authorization/ArcPrincipal;
+	public static final fun succeeded (Lio/cratis/arc/authorization/ArcPrincipal;)Lio/cratis/arc/authentication/ClaimsTransformationResult;
+}
+
+public final class io/cratis/arc/authentication/ClaimsTransformationResult$Companion {
+	public final fun failed (Lio/cratis/arc/authentication/AuthenticationFailureReason;)Lio/cratis/arc/authentication/ClaimsTransformationResult;
+	public final fun succeeded (Lio/cratis/arc/authorization/ArcPrincipal;)Lio/cratis/arc/authentication/ClaimsTransformationResult;
+}
+
 public final class io/cratis/arc/authentication/DefaultAuthentication : io/cratis/arc/authentication/Authentication {
 	public fun <init> (Ljava/util/List;)V
+	public fun <init> (Ljava/util/List;Ljava/util/List;)V
+	public fun <init> (Ljava/util/List;Ljava/util/List;Ljava/util/List;)V
+	public synthetic fun <init> (Ljava/util/List;Ljava/util/List;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun getHasHandlers ()Z
 	public fun handleAuthentication (Lio/cratis/arc/authentication/AuthenticationRequestContext;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public abstract interface class io/cratis/arc/authentication/RolesProvider {
+	public abstract fun roles (Lio/cratis/arc/authorization/ArcPrincipal;Lio/cratis/arc/authentication/AuthenticationRequestContext;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class io/cratis/arc/authentication/RolesProviderKt {
+	public static final fun asRolesProvider (Lio/cratis/arc/authentication/AsyncRolesProvider;)Lio/cratis/arc/authentication/RolesProvider;
+}
+
+public final class io/cratis/arc/authentication/RolesResult {
+	public static final field Companion Lio/cratis/arc/authentication/RolesResult$Companion;
+	public synthetic fun <init> (Ljava/util/Set;Lio/cratis/arc/authentication/AuthenticationFailure;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public static final fun failed (Lio/cratis/arc/authentication/AuthenticationFailureReason;)Lio/cratis/arc/authentication/RolesResult;
+	public final fun getFailure ()Lio/cratis/arc/authentication/AuthenticationFailure;
+	public final fun getRoles ()Ljava/util/Set;
+	public static final fun provided (Ljava/util/Collection;)Lio/cratis/arc/authentication/RolesResult;
+}
+
+public final class io/cratis/arc/authentication/RolesResult$Companion {
+	public final fun failed (Lio/cratis/arc/authentication/AuthenticationFailureReason;)Lio/cratis/arc/authentication/RolesResult;
+	public final fun provided (Ljava/util/Collection;)Lio/cratis/arc/authentication/RolesResult;
 }
 
 public abstract interface annotation class io/cratis/arc/authorization/AllowAnonymous : java/lang/annotation/Annotation {

@@ -11,10 +11,16 @@ import io.cratis.arc.availability.CommandAvailabilityFilter
 import io.cratis.arc.availability.QueryAvailabilityFilter
 import io.cratis.arc.authentication.AsyncAuthentication
 import io.cratis.arc.authentication.AsyncAuthenticationHandler
+import io.cratis.arc.authentication.AsyncClaimsTransformation
+import io.cratis.arc.authentication.AsyncRolesProvider
 import io.cratis.arc.authentication.Authentication
 import io.cratis.arc.authentication.AuthenticationHandler
+import io.cratis.arc.authentication.ClaimsTransformation
 import io.cratis.arc.authentication.DefaultAuthentication
+import io.cratis.arc.authentication.RolesProvider
 import io.cratis.arc.authentication.asAuthenticationHandler
+import io.cratis.arc.authentication.asClaimsTransformation
+import io.cratis.arc.authentication.asRolesProvider
 import io.cratis.arc.authorization.AuthorizationEvaluator
 import io.cratis.arc.authorization.AuthorizationPolicy
 import io.cratis.arc.authorization.AuthorizationPolicyRegistry
@@ -95,6 +101,20 @@ public class ArcAutoConfiguration {
     // the published no-arg constructor or one-provider validation factories. Standalone calls stay typed-only.
     @Autowired
     private var conceptValidators: ObjectProvider<ConceptValidator<*>>? = null
+
+    // Claims transformations and roles providers are optional additions to the authentication chain. Field injection
+    // keeps the published two-provider arcAuthentication descriptor; direct callers simply get none.
+    @Autowired
+    private var claimsTransformations: ObjectProvider<ClaimsTransformation>? = null
+
+    @Autowired
+    private var asyncClaimsTransformations: ObjectProvider<AsyncClaimsTransformation>? = null
+
+    @Autowired
+    private var rolesProviders: ObjectProvider<RolesProvider>? = null
+
+    @Autowired
+    private var asyncRolesProviders: ObjectProvider<AsyncRolesProvider>? = null
 
     @Autowired
     private var modelValidators: ObjectProvider<ModelValidator<*>>? = null
@@ -181,9 +201,13 @@ public class ArcAutoConfiguration {
         handlers: ObjectProvider<AuthenticationHandler>,
         asyncHandlers: ObjectProvider<AsyncAuthenticationHandler>
     ): Authentication {
+        val transformations = orderedClaimsTransformations()
+        val roles = orderedRolesProviders()
         val applicationContext = authenticationApplicationContext
             ?: return DefaultAuthentication(
-                handlers.orderedStream().toList() + asyncHandlers.orderedStream().map { it.asAuthenticationHandler() }.toList()
+                handlers.orderedStream().toList() + asyncHandlers.orderedStream().map { it.asAuthenticationHandler() }.toList(),
+                transformations,
+                roles
             )
         val contributions = AuthenticationContributions.ordered(applicationContext.autowireCapableBeanFactory as DefaultListableBeanFactory)
         return DefaultAuthentication(contributions.map { contribution ->
@@ -192,8 +216,16 @@ public class ArcAutoConfiguration {
                 is AsyncAuthenticationHandler -> contribution.asAuthenticationHandler()
                 else -> error("Unexpected authentication contribution '${contribution.javaClass.name}'.")
             }
-        })
+        }, transformations, roles)
     }
+
+    private fun orderedClaimsTransformations(): List<ClaimsTransformation> =
+        claimsTransformations?.orderedStream()?.toList().orEmpty() +
+            asyncClaimsTransformations?.orderedStream()?.map { it.asClaimsTransformation() }?.toList().orEmpty()
+
+    private fun orderedRolesProviders(): List<RolesProvider> =
+        rolesProviders?.orderedStream()?.toList().orEmpty() +
+            asyncRolesProviders?.orderedStream()?.map { it.asRolesProvider() }?.toList().orEmpty()
 
     /** Java-friendly asynchronous authentication service. */
     @Bean
