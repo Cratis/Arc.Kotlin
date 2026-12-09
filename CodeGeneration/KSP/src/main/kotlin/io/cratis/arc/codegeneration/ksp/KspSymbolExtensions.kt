@@ -3,6 +3,7 @@
 
 package io.cratis.arc.codegeneration.ksp
 
+import com.google.devtools.ksp.KSApiFeatures
 import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.symbol.KSAnnotated
 import com.google.devtools.ksp.symbol.KSAnnotation
@@ -110,6 +111,7 @@ internal fun isCompletionStage(type: KSType, resolver: Resolver): Boolean {
 /**
  * Validates a symbol the way the deprecated single-predicate [KSNode.validate] overload did, using the new
  * overload that makes the choice explicit: the default always-true predicate and no new validation features.
- * KSP 2.3.12 deprecated the single-predicate form and this repository compiles with warnings as errors.
+ * KSP 2.3.12 deprecated the single-predicate form, KSP 2.3.14 deprecated the boolean-flag form in favor of
+ * [KSApiFeatures], and this repository compiles with warnings as errors.
  */
-internal fun KSAnnotated.validateForProcessing(): Boolean = validate({ _, _ -> true }, enableNewFeatures = false)
+internal fun KSAnnotated.validateForProcessing(): Boolean = validate({ _, _ -> true }, KSApiFeatures.DEFAULT)

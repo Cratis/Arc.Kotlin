@@ -7,7 +7,7 @@ plugins {
     id("com.vanniktech.maven.publish")
 }
 
-val kspVersion = "2.3.13"
+val kspVersion = "2.3.14"
 val springDataVersion = "4.1.2"
 
 dependencies {
@@ -16,6 +16,12 @@ dependencies {
     // Whole-body syntax parsing and class-file annotation inspection, exact compiler baseline. Never an application dependency.
     implementation("org.jetbrains.kotlin:kotlin-compiler-embeddable:2.4.20")
     testImplementation("dev.zacsweers.kctfork:ksp:0.14.0")
+    // kctfork 0.14.0 pins its own transitive KSP implementation artifacts to 2.3.12; force them to
+    // the same $kspVersion as the API above so the embedded KSP2 Analysis API implementation used by
+    // its compile-testing harness matches the API surface this module compiles against.
+    testImplementation("com.google.devtools.ksp:symbol-processing:$kspVersion")
+    testImplementation("com.google.devtools.ksp:symbol-processing-common-deps:$kspVersion")
+    testImplementation("com.google.devtools.ksp:symbol-processing-aa-embeddable:$kspVersion")
     testImplementation("jakarta.validation:jakarta.validation-api:3.1.1")
     testImplementation("org.hibernate.validator:hibernate-validator:9.1.6.Final")
     testImplementation("org.springframework.data:spring-data-commons:$springDataVersion")

@@ -14,7 +14,6 @@ import com.google.devtools.ksp.symbol.KSAnnotated
 import com.google.devtools.ksp.symbol.KSDeclaration
 import com.google.devtools.ksp.symbol.KSNode
 import com.google.devtools.ksp.symbol.KSPropertyDeclaration
-import com.google.devtools.ksp.validate
 import com.tschuchort.compiletesting.KotlinCompilation
 import com.tschuchort.compiletesting.SourceFile
 import com.tschuchort.compiletesting.kspProcessorOptions
@@ -258,7 +257,7 @@ internal class ArcSymbolProcessorRoundDiagnosticsCompilationTest {
                         observation.rounds++
                         observation.phase = "process"
                         return processor.process(resolver).also { deferred ->
-                            observation.deferred += deferred.map { (it as? KSDeclaration)?.simpleName?.asString() to it.validate({ _, _ -> true }, enableNewFeatures = false) }
+                            observation.deferred += deferred.map { (it as? KSDeclaration)?.simpleName?.asString() to it.validateForProcessing() }
                         }
                     }
                     override fun finish() {
