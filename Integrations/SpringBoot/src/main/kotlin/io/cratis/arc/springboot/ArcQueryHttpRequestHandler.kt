@@ -116,7 +116,7 @@ internal class ArcQueryHttpRequestHandler(
             remainingTimeout,
             HostedQueryResult(QueryResult.exception<Any?>(correlationId, timeoutException), timeoutException)
         )
-        val job = coroutineScope.tryLaunch(start = CoroutineStart.LAZY, context = request.localizationContext()) {
+        val job = coroutineScope.tryLaunch(start = CoroutineStart.LAZY, context = request.localizationContext() + request.rehearsalCoroutineContext()) {
             try {
                 deferredResult.setResult(process(capturedRequest))
             } catch (exception: CancellationException) {

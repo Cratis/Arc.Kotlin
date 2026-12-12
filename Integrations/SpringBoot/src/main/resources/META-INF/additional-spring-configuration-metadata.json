@@ -29,9 +29,42 @@
       "name": "cratis.arc.tenancy",
       "type": "io.cratis.arc.springboot.ArcTenancyProperties",
       "description": "Tenant resolver strategy, precedence, required resolution, and claim-membership access settings."
+    },
+    {
+      "name": "cratis.arc.switching",
+      "type": "io.cratis.arc.springboot.ArcSwitchingProperties",
+      "description": "What a caller may switch outside Development: tenants, rehearsals, and availability overrides. Everything is off by default."
     }
   ],
   "properties": [
+    {
+      "name": "cratis.arc.switching.allow-tenant-switching",
+      "type": "java.lang.Boolean",
+      "defaultValue": false,
+      "description": "Whether /.cratis/me reports tenant switching as selectable outside Development."
+    },
+    {
+      "name": "cratis.arc.switching.allow-rehearsal-switching",
+      "type": "java.lang.Boolean",
+      "defaultValue": false,
+      "description": "The application lock for rehearsal selection outside Development."
+    },
+    {
+      "name": "cratis.arc.switching.rehearsal-roles",
+      "type": "java.util.List<java.lang.String>",
+      "description": "Roles that may select a rehearsal; any authenticated caller when empty."
+    },
+    {
+      "name": "cratis.arc.switching.override-permission",
+      "type": "io.cratis.arc.switching.AvailabilityOverridePermission",
+      "defaultValue": "none",
+      "description": "How far callers in the override roles may override availability: none, narrow (switch off only) or widen (switch on and off)."
+    },
+    {
+      "name": "cratis.arc.switching.override-roles",
+      "type": "java.util.List<java.lang.String>",
+      "description": "Roles that get the override permission; any authenticated caller when empty."
+    },
     {
       "name": "cratis.arc.platform-identity.enabled",
       "type": "java.lang.Boolean",

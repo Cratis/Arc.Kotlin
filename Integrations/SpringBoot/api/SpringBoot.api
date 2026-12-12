@@ -134,6 +134,7 @@ public final class io/cratis/arc/springboot/ArcProperties {
 	public fun getObservableQueries ()Lio/cratis/arc/springboot/ArcProperties$ObservableQueryProperties;
 	public fun getOverloadRetryAfterSeconds ()I
 	public fun getRequestTimeout ()Ljava/time/Duration;
+	public fun getSwitching ()Lio/cratis/arc/springboot/ArcSwitchingProperties;
 	public fun getTenancy ()Lio/cratis/arc/springboot/ArcTenancyProperties;
 	public fun getTenantHeader ()Ljava/lang/String;
 	public fun setCommand (Lio/cratis/arc/springboot/ArcProperties$CommandProperties;)V
@@ -149,6 +150,7 @@ public final class io/cratis/arc/springboot/ArcProperties {
 	public fun setObservableQueries (Lio/cratis/arc/springboot/ArcProperties$ObservableQueryProperties;)V
 	public fun setOverloadRetryAfterSeconds (I)V
 	public fun setRequestTimeout (Ljava/time/Duration;)V
+	public fun setSwitching (Lio/cratis/arc/springboot/ArcSwitchingProperties;)V
 	public fun setTenancy (Lio/cratis/arc/springboot/ArcTenancyProperties;)V
 	public fun setTenantHeader (Ljava/lang/String;)V
 }
@@ -199,6 +201,42 @@ public final class io/cratis/arc/springboot/ArcProperties$ObservableQueryPropert
 	public fun setWebSocketEnabled (Z)V
 }
 
+public final class io/cratis/arc/springboot/ArcRehearsalAttributes {
+	public static final field CONTEXT Ljava/lang/String;
+	public static final field INSTANCE Lio/cratis/arc/springboot/ArcRehearsalAttributes;
+}
+
+public class io/cratis/arc/springboot/ArcRehearsalConfiguration {
+	public fun <init> ()V
+	public fun arcAudit (Lorg/springframework/beans/factory/ObjectProvider;)Lio/cratis/arc/auditing/Audit;
+	public fun arcRehearsalAuditing (Lio/cratis/arc/auditing/Audit;Lorg/springframework/beans/factory/ObjectProvider;)Lio/cratis/arc/auditing/RehearsalAuditing;
+	public fun arcRehearsalConfiguration (Lorg/springframework/core/env/Environment;Lio/cratis/arc/rehearsals/Rehearsals;)Lio/cratis/arc/springboot/rehearsals/RehearsalConfiguration;
+	public fun arcRehearsalConfigurationReport (Lio/cratis/arc/springboot/rehearsals/RehearsalConfiguration;)Lorg/springframework/context/ApplicationListener;
+	public fun arcRehearsalSelection (Lio/cratis/arc/rehearsals/Rehearsals;Lio/cratis/arc/switching/SwitchingPolicy;Lio/cratis/arc/springboot/ArcProperties;)Lio/cratis/arc/rehearsals/RehearsalSelection;
+	public fun arcRehearsals (Lorg/springframework/beans/factory/ObjectProvider;)Lio/cratis/arc/rehearsals/Rehearsals;
+	public fun arcSwitchingDiscovery (Lio/cratis/arc/rehearsals/RehearsalSelection;Lio/cratis/arc/rehearsals/Rehearsals;Lio/cratis/arc/switching/SwitchingPolicy;Lio/cratis/arc/springboot/ArcProperties;Lorg/springframework/core/env/Environment;)Lio/cratis/arc/switching/SwitchingDiscovery;
+	public fun arcSwitchingPolicy (Lio/cratis/arc/springboot/ArcProperties;)Lio/cratis/arc/switching/SwitchingPolicy;
+}
+
+public abstract interface class io/cratis/arc/springboot/ArcRehearsalProofVerifier {
+	public abstract fun verify (Ljakarta/servlet/http/HttpServletRequest;)Lio/cratis/arc/rehearsals/ForwardedRehearsalProof;
+}
+
+public final class io/cratis/arc/springboot/ArcSwitchingProperties {
+	public fun <init> ()V
+	public fun getOverridePermission ()Lio/cratis/arc/switching/AvailabilityOverridePermission;
+	public fun getOverrideRoles ()Ljava/util/List;
+	public fun getRehearsalRoles ()Ljava/util/List;
+	public fun isAllowRehearsalSwitching ()Z
+	public fun isAllowTenantSwitching ()Z
+	public fun setAllowRehearsalSwitching (Z)V
+	public fun setAllowTenantSwitching (Z)V
+	public fun setOverridePermission (Lio/cratis/arc/switching/AvailabilityOverridePermission;)V
+	public fun setOverrideRoles (Ljava/util/List;)V
+	public fun setRehearsalRoles (Ljava/util/List;)V
+	public fun toOptions ()Lio/cratis/arc/switching/SwitchingOptions;
+}
+
 public final class io/cratis/arc/springboot/ArcTenancyProperties {
 	public fun <init> ()V
 	public fun getBaseDomain ()Ljava/lang/String;
@@ -232,6 +270,7 @@ public class io/cratis/arc/springboot/ArcWebAutoConfiguration {
 	public static final field QUERY_METHOD Ljava/lang/String;
 	public fun <init> ()V
 	public fun arcCommandHandlerMapping (Lio/cratis/arc/springboot/ArcArtifactModules;Lio/cratis/arc/commands/CommandHandlerRegistry;Lio/cratis/arc/commands/CommandPipeline;Lio/cratis/arc/queries/QueryPerformerRegistry;Lio/cratis/arc/queries/QueryPipeline;Lio/cratis/arc/commands/ServiceResolver;Ltools/jackson/databind/ObjectMapper;Lorg/springframework/beans/factory/ObjectProvider;Lio/cratis/arc/springboot/ArcApplicationCoroutineScope;Lio/cratis/arc/springboot/ArcProperties;Lorg/springframework/core/env/Environment;Lio/cratis/arc/springboot/ArcPrincipalFactory;Lio/cratis/arc/tenancy/TenantIdResolver;Lio/cratis/arc/springboot/TenantAccessEvaluator;Lorg/springframework/beans/factory/ObjectProvider;Lorg/springframework/beans/factory/ObjectProvider;Lorg/springframework/beans/factory/ObjectProvider;Lorg/springframework/beans/factory/ObjectProvider;Lorg/springframework/beans/factory/ObjectProvider;Lorg/springframework/beans/factory/ObjectProvider;Lio/cratis/arc/springboot/ArcObservableQueryTransport;Lio/cratis/arc/queries/QueryHealthTracker;Lio/cratis/arc/introspection/IntrospectionService;)Lorg/springframework/web/servlet/handler/SimpleUrlHandlerMapping;
+	public fun arcRehearsalResolver (Lio/cratis/arc/rehearsals/Rehearsals;Lio/cratis/arc/switching/SwitchingPolicy;Lorg/springframework/beans/factory/ObjectProvider;Lio/cratis/arc/springboot/ArcProperties;Lorg/springframework/core/env/Environment;)Lio/cratis/arc/rehearsals/RehearsalResolver;
 }
 
 public class io/cratis/arc/springboot/ArcWebAutoConfiguration$Security {
@@ -298,5 +337,61 @@ public final class io/cratis/arc/springboot/localization/LocalizationProvider : 
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lio/cratis/arc/springboot/localization/LocalizationProvider;
 	public static fun values ()[Lio/cratis/arc/springboot/localization/LocalizationProvider;
+}
+
+public final class io/cratis/arc/springboot/rehearsals/RehearsalConfiguration {
+	public static final field Companion Lio/cratis/arc/springboot/rehearsals/RehearsalConfiguration$Companion;
+	public static final field SECTION Ljava/lang/String;
+	public fun <init> (Lorg/springframework/core/env/Environment;Lio/cratis/arc/rehearsals/Rehearsals;)V
+	public final fun bind (Ljava/lang/String;Ljava/lang/Class;Lio/cratis/arc/rehearsals/RehearsalName;)Ljava/lang/Object;
+	public final fun binder (Lio/cratis/arc/rehearsals/RehearsalName;)Lorg/springframework/boot/context/properties/bind/Binder;
+	public final fun fallingBackToProduction ()Ljava/util/List;
+	public final fun getIntegrations ()Ljava/util/List;
+	public final fun hasOwnSection (Lio/cratis/arc/rehearsals/RehearsalName;Ljava/lang/String;)Z
+	public final fun instances (Ljava/lang/String;Ljava/lang/String;Ljava/util/function/Function;)Lio/cratis/arc/springboot/rehearsals/RehearsalInstances;
+	public static final fun keyFor (Lio/cratis/arc/rehearsals/RehearsalName;Ljava/lang/String;)Ljava/lang/String;
+	public final fun options (Ljava/lang/String;Ljava/lang/Class;)Lio/cratis/arc/springboot/rehearsals/RehearsalOptions;
+	public final fun section (Ljava/lang/String;Lio/cratis/arc/rehearsals/RehearsalName;)Lio/cratis/arc/springboot/rehearsals/RehearsalSection;
+}
+
+public final class io/cratis/arc/springboot/rehearsals/RehearsalConfiguration$Companion {
+	public final fun keyFor (Lio/cratis/arc/rehearsals/RehearsalName;Ljava/lang/String;)Ljava/lang/String;
+}
+
+public final class io/cratis/arc/springboot/rehearsals/RehearsalInstances : java/lang/AutoCloseable {
+	public fun close ()V
+	public final fun current (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun forContext (Lio/cratis/arc/rehearsals/RehearsalContext;)Ljava/lang/Object;
+	public final fun forRehearsal (Lio/cratis/arc/rehearsals/RehearsalName;)Ljava/lang/Object;
+	public final fun getProduction ()Ljava/lang/Object;
+	public final fun getSection ()Ljava/lang/String;
+}
+
+public final class io/cratis/arc/springboot/rehearsals/RehearsalIntegration {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;)Lio/cratis/arc/springboot/rehearsals/RehearsalIntegration;
+	public static synthetic fun copy$default (Lio/cratis/arc/springboot/rehearsals/RehearsalIntegration;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lio/cratis/arc/springboot/rehearsals/RehearsalIntegration;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getName ()Ljava/lang/String;
+	public final fun getSection ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/cratis/arc/springboot/rehearsals/RehearsalOptions {
+	public final fun current (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun forContext (Lio/cratis/arc/rehearsals/RehearsalContext;)Ljava/lang/Object;
+	public final fun forRehearsal (Lio/cratis/arc/rehearsals/RehearsalName;)Ljava/lang/Object;
+	public final fun getProduction ()Ljava/lang/Object;
+	public final fun getSection ()Ljava/lang/String;
+}
+
+public final class io/cratis/arc/springboot/rehearsals/RehearsalSection {
+	public final fun bind (Ljava/lang/Class;)Ljava/lang/Object;
+	public final fun getPath ()Ljava/lang/String;
+	public final fun getRehearsal ()Lio/cratis/arc/rehearsals/RehearsalName;
+	public final fun value (Ljava/lang/String;)Ljava/lang/String;
 }
 

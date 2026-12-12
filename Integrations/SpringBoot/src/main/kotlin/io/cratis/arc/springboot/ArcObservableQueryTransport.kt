@@ -37,6 +37,7 @@ import io.cratis.arc.queries.QueryPerformerRegistry
 import io.cratis.arc.queries.QueryRequest
 import io.cratis.arc.queries.QuerySubscriptionClientInfo
 import io.cratis.arc.queries.QuerySubscriptionMetadata
+import io.cratis.arc.rehearsals.RehearsalCoroutineContext
 import io.cratis.arc.results.QueryResult
 import io.cratis.arc.results.ValidationResult
 import io.cratis.arc.results.ValidationResultReasons
@@ -150,7 +151,8 @@ public class ArcObservableQueryTransport internal constructor(
             request.remoteAddr,
             request.getHeader("User-Agent"),
             request.localizationContext(),
-            request.usesQueryLocalization()
+            request.usesQueryLocalization(),
+            request.rehearsalCoroutineContext()
         )
     }
 
@@ -276,7 +278,7 @@ public class ArcObservableQueryTransport internal constructor(
             return HubSubscribeResult.UNAVAILABLE
         }
 
-        val job = applicationScope.tryLaunch(start = CoroutineStart.LAZY, context = connection.handshake.localizationContext) {
+        val job = applicationScope.tryLaunch(start = CoroutineStart.LAZY, context = connection.handshake.localizationContext + connection.handshake.rehearsalContext) {
             runSubscription(
                 connection, queryId, operation, request, performer, identity,
                 CallerValidationSeverity.forQuery(subscriptionHandshake.allowedValidationSeverity, performer, properties.command)
@@ -350,7 +352,7 @@ public class ArcObservableQueryTransport internal constructor(
         }
         val async = request.startAsync(request, response)
         async.timeout = properties.requestTimeout.toMillis()
-        val job = applicationScope.tryLaunch(context = request.localizationContext()) {
+        val job = applicationScope.tryLaunch(context = request.localizationContext() + request.rehearsalCoroutineContext()) {
             try {
                 when (val opened = pipeline.open(captured.request, captured.options)) {
                     is ObservableQueryOpenResult.Failure -> writeResult(response, opened.result)
@@ -455,7 +457,7 @@ public class ArcObservableQueryTransport internal constructor(
         }
         async.addListener(stream)
         stream.start()
-        val job = applicationScope.tryLaunch(start = CoroutineStart.LAZY, context = request.localizationContext()) {
+        val job = applicationScope.tryLaunch(start = CoroutineStart.LAZY, context = request.localizationContext() + request.rehearsalCoroutineContext()) {
             try {
                 when (val opened = pipeline.open(captured.request, captured.options)) {
                     is ObservableQueryOpenResult.Failure -> stream.send(json(wire(opened.result)))
@@ -890,13 +892,15 @@ internal data class ArcObservableHandshake(
     val remoteIpAddress: String? = null,
     val userAgent: String? = null,
     val localizationContext: CoroutineContext = EmptyCoroutineContext,
-    val queryProvider: Boolean = false
+    val queryProvider: Boolean = false,
+    val rehearsalContext: CoroutineContext = EmptyCoroutineContext
 ) {
     fun sameCaller(other: ArcObservableHandshake): Boolean =
         principal.id == other.principal.id &&
             principal.name == other.principal.name &&
             principal.isAuthenticated == other.principal.isAuthenticated &&
-            tenantId == other.tenantId
+            tenantId == other.tenantId &&
+            rehearsalContext[RehearsalCoroutineContext]?.rehearsal?.name == other.rehearsalContext[RehearsalCoroutineContext]?.rehearsal?.name
 }
 
 internal enum class HubSubscribeResult { ACCEPTED, MALFORMED, OVERLOADED, UNAVAILABLE }

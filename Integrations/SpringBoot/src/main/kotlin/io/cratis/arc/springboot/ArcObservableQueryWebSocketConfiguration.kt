@@ -209,7 +209,7 @@ internal class ArcDirectObservableWebSocketHandler(
             transport.removeHealthConnection(connectionId)
         }
         writer.start()
-        val streamJob = scope.tryLaunch(start = CoroutineStart.LAZY, context = handshake.localizationContext) {
+        val streamJob = scope.tryLaunch(start = CoroutineStart.LAZY, context = handshake.localizationContext + handshake.rehearsalContext) {
             try {
                 when (val opened = transport.open(captured, ObservableQueryTransferMode.FULL)) {
                     is ObservableQueryOpenResult.Failure -> writer.send(
