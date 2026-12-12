@@ -17,6 +17,8 @@ import io.cratis.arc.identity.IdentityDetails
 import io.cratis.arc.identity.IdentityDetailsProvider
 import io.cratis.arc.identity.IdentityProviderContext
 import io.cratis.arc.identity.IdentityProviderResult
+import io.cratis.arc.switching.SwitchingDiscovery
+import io.cratis.arc.switching.SwitchingStatus
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
 import java.nio.charset.StandardCharsets
@@ -50,7 +52,8 @@ internal class ArcIdentityHttpRequestHandler(
     private val coroutineScope: ArcApplicationCoroutineScope,
     private val properties: ArcProperties,
     private val tenantResolution: ArcTenantResolutionService,
-    private val environment: Environment
+    private val environment: Environment,
+    private val switchingDiscovery: SwitchingDiscovery? = null
 ) : HttpRequestHandler {
     override fun handleRequest(request: HttpServletRequest, response: HttpServletResponse) {
         val asyncManager = WebAsyncUtils.getAsyncManager(request)
@@ -78,7 +81,12 @@ internal class ArcIdentityHttpRequestHandler(
         val captured = CapturedIdentityRequest(
             principal,
             properties.shouldSecureIdentityCookie(environment, request.isSecure),
-            tenantId
+            tenantId,
+            request.rehearsalContext().name?.value(),
+            switchingDiscovery?.let { discovery ->
+                val switching = properties.switching
+                discovery.describe(principalFactory.create(request, switching.rehearsalRoles + switching.overrideRoles))
+            }
         )
         if (asyncManager.asyncWebRequest == null) {
             asyncManager.setAsyncWebRequest(StandardServletAsyncWebRequest(request, response))
@@ -148,9 +156,16 @@ internal class ArcIdentityHttpRequestHandler(
             request.principal.roles.toList(),
             details.details
         )
+        val body = request.switching?.let { switching ->
+            // The current rehearsal and what the caller can switch, next to the identity.
+            val node = objectMapper.valueToTree<ObjectNode>(result)
+            if (request.rehearsal == null) node.putNull("rehearsal") else node.put("rehearsal", request.rehearsal)
+            node.set("switching", objectMapper.valueToTree(switching))
+            objectMapper.writeValueAsBytes(node)
+        } ?: objectMapper.writeValueAsBytes(result)
         return IdentityHttpResult(
             HttpServletResponse.SC_OK,
-            objectMapper.writeValueAsBytes(result),
+            body,
             request.secureCookie
         )
     }
@@ -182,7 +197,9 @@ internal class ArcIdentityHttpRequestHandler(
     private data class CapturedIdentityRequest(
         val principal: ArcPrincipal,
         val secureCookie: Boolean,
-        val tenantId: String?
+        val tenantId: String?,
+        val rehearsal: String?,
+        val switching: SwitchingStatus?
     )
     private data class IdentityHttpResult(
         val status: Int,

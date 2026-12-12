@@ -22,6 +22,8 @@
   href: guides/security.mdx
 - name: Availability
   href: guides/availability.md
+- name: Rehearsals
+  href: guides/rehearsals.md
 - name: Tenancy
   href: guides/ambient-tenancy.mdx
 - name: Development users and tenants

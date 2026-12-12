@@ -10,8 +10,10 @@ import io.cratis.arc.results.ValidationResult
 import io.cratis.arc.results.ValidationResultReasons
 import tools.jackson.databind.ObjectMapper
 import io.cratis.arc.ExceptionDetailRedactor
+import io.cratis.arc.auditing.RehearsalAuditing
 import io.cratis.arc.authentication.Authentication
 import io.cratis.arc.authorization.ArcPrincipal
+import io.cratis.arc.availability.AvailabilityService
 import io.cratis.arc.availability.AvailablePartsQuery
 import io.cratis.arc.commands.CommandExecutionOptions
 import io.cratis.arc.commands.CommandHandler
@@ -31,9 +33,14 @@ import io.cratis.arc.queries.QueryHealthTracker
 import io.cratis.arc.queries.QueryPerformerRegistry
 import io.cratis.arc.queries.QueryPipeline
 import io.cratis.arc.queries.QueryTransportType
+import io.cratis.arc.rehearsals.RehearsalResolver
+import io.cratis.arc.rehearsals.RehearsalSelection
+import io.cratis.arc.rehearsals.Rehearsals
 import io.cratis.arc.results.CommandResult
 import io.cratis.arc.results.QueryResult
 import io.cratis.arc.results.ValidationResultSeverity
+import io.cratis.arc.switching.SwitchingDiscovery
+import io.cratis.arc.switching.SwitchingPolicy
 import io.cratis.arc.tenancy.AsyncTenantsProvider
 import io.cratis.arc.tenancy.TenantIdResolver
 import io.cratis.arc.tenancy.TenantsProvider
@@ -77,6 +84,7 @@ private const val QUERIES_INTROSPECTION_ROUTE = "/.cratis/queries"
 private const val QUERY_HEALTH_ROUTE = "/.cratis/queries/health"
 private const val IDENTITY_ARTIFACT = "Arc identity"
 private const val ARC_AUTHENTICATION_FILTER_ORDER = -90
+private const val ARC_REHEARSAL_FILTER_ORDER = -89
 private const val IDENTITY_SCHEMA_ARTIFACT = "Arc identity details schema"
 
 /** Servlet-only dynamic command and one-shot query endpoint hosting. */
@@ -113,6 +121,57 @@ public class ArcWebAutoConfiguration {
         registration.setDispatcherTypes(DispatcherType.REQUEST, DispatcherType.ASYNC)
         registration.isAsyncSupported = true
         registration.addUrlPatterns("/*")
+    }
+
+    /**
+     * Resolves the rehearsal of every request under the trust rules of the host. A host behind AuthProxy (the platform
+     * identity bridge is on, or an [ArcRehearsalProofVerifier] is registered) trusts only what the verifier proves.
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public fun arcRehearsalResolver(
+        rehearsals: Rehearsals,
+        policy: SwitchingPolicy,
+        proofVerifier: ObjectProvider<ArcRehearsalProofVerifier>,
+        properties: ArcProperties,
+        environment: Environment
+    ): RehearsalResolver = RehearsalResolver(
+        rehearsals,
+        policy,
+        properties.switching.toOptions(),
+        ArcProperties.isDevelopmentHost(environment),
+        proofVerifier.ifAvailable != null ||
+            environment.getProperty("cratis.arc.platform-identity.enabled", Boolean::class.java, false)
+    )
+
+    /** Admits every request into its rehearsal context after Arc authentication, or refuses it with 403. */
+    @Bean("arcRehearsalFilterRegistration")
+    @ConditionalOnMissingBean(name = ["arcRehearsalFilterRegistration"])
+    internal fun arcRehearsalFilterRegistration(
+        resolver: RehearsalResolver,
+        auditing: RehearsalAuditing,
+        principalFactory: ArcPrincipalFactory,
+        tenantIdResolver: TenantIdResolver,
+        tenantAccessEvaluator: TenantAccessEvaluator,
+        proofVerifier: ObjectProvider<ArcRehearsalProofVerifier>,
+        properties: ArcProperties
+    ): FilterRegistrationBean<ArcRehearsalFilter> {
+        return FilterRegistrationBean(
+            ArcRehearsalFilter(
+                resolver,
+                auditing,
+                principalFactory,
+                ArcTenantResolutionService(tenantIdResolver, tenantAccessEvaluator, properties),
+                proofVerifier.ifAvailable,
+                properties
+            )
+        ).also { registration ->
+            registration.setName("arcRehearsalFilter")
+            registration.order = ARC_REHEARSAL_FILTER_ORDER
+            registration.setDispatcherTypes(DispatcherType.REQUEST, DispatcherType.ASYNC)
+            registration.isAsyncSupported = true
+            registration.addUrlPatterns("/*")
+        }
     }
 
     /** Shared runtime for observable HTTP, SSE, and optional WebSocket transports. */
@@ -255,10 +314,12 @@ public class ArcWebAutoConfiguration {
                     coroutineScope,
                     properties,
                     tenantResolution,
-                    environment
+                    environment,
+                    applicationContext.getBeanProvider(SwitchingDiscovery::class.java).ifAvailable
                 )
             )
         }
+        registerRehearsalRoutes(routes, principalFactory, tenantResolution, objectMapper, properties, environment)
         val commandHandlers = handlers.snapshot()
         val commandNamespaceCounts = commandHandlers.groupingBy { handler ->
             handler.metadata.location.drop(endpointOptions.segmentsToSkipForRoute).joinToString(".")
@@ -377,6 +438,46 @@ public class ArcWebAutoConfiguration {
         mapping.order = Ordered.HIGHEST_PRECEDENCE + 10
         mapping.setUrlMap(routes.mapValues { (_, endpoints) -> ArcHttpMethodDispatcher(endpoints) })
         return mapping
+    }
+
+    private fun registerRehearsalRoutes(
+        routes: MutableMap<String, MutableMap<String, RegisteredEndpoint>>,
+        principalFactory: ArcPrincipalFactory,
+        tenantResolution: ArcTenantResolutionService,
+        objectMapper: ObjectMapper,
+        properties: ArcProperties,
+        environment: Environment
+    ) {
+        val isDevelopment = ArcProperties.isDevelopmentHost(environment)
+        applicationContext.getBeanProvider(Rehearsals::class.java).ifAvailable?.let { rehearsals ->
+            register(
+                routes,
+                REHEARSALS_ROUTE,
+                GET_METHOD,
+                "Arc rehearsals",
+                ArcRehearsalsHttpRequestHandler(rehearsals, isDevelopment, principalFactory, objectMapper)
+            )
+        }
+        val selection = applicationContext.getBeanProvider(RehearsalSelection::class.java).ifAvailable
+        val auditing = applicationContext.getBeanProvider(RehearsalAuditing::class.java).ifAvailable
+        if (selection != null && auditing != null && properties.switching.toOptions().isSelectionOffered) {
+            register(
+                routes,
+                SELECTABLE_REHEARSALS_ROUTE,
+                GET_METHOD,
+                "Arc selectable rehearsals",
+                ArcSelectableRehearsalsHttpRequestHandler(selection, auditing, principalFactory, tenantResolution, objectMapper, properties)
+            )
+        }
+        applicationContext.getBeanProvider(AvailabilityService::class.java).ifAvailable?.let { service ->
+            register(
+                routes,
+                AVAILABILITY_MODEL_ROUTE,
+                GET_METHOD,
+                "Arc availability model",
+                ArcAvailabilityModelHttpRequestHandler(service, isDevelopment, principalFactory, objectMapper)
+            )
+        }
     }
 
     private fun register(
@@ -534,7 +635,10 @@ private class ArcCommandHttpRequestHandler(
             remainingTimeout,
             HostedCommandResult(CommandResult.exception(correlationId, timeoutException), timeoutException)
         )
-        val job = coroutineScope.tryLaunch(start = CoroutineStart.LAZY, context = request.localizationContext()) {
+        val job = coroutineScope.tryLaunch(
+            start = CoroutineStart.LAZY,
+            context = request.localizationContext() + request.rehearsalCoroutineContext()
+        ) {
             try {
                 deferredResult.setResult(process(capturedRequest))
             } catch (exception: CancellationException) {

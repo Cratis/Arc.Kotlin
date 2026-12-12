@@ -5,6 +5,7 @@ package io.cratis.arc.availability
 
 import io.cratis.arc.commands.AuthorizationCommandFilter
 import io.cratis.arc.commands.CommandContext
+import io.cratis.arc.rehearsals.currentRehearsalContext
 import io.cratis.arc.results.CommandResult
 import org.slf4j.LoggerFactory
 
@@ -27,7 +28,7 @@ public class CommandAvailabilityFilter(private val service: AvailabilityService)
     override suspend fun execute(context: CommandContext): CommandResult<*> {
         val part = service.partOfCommand(context.commandType.name) ?: return CommandResult.success(context.correlationId)
         val decision = try {
-            service.decide(AvailabilityCaller(context.tenantId, context.principal), part, commandArguments(context.command))
+            service.decide(AvailabilityCaller(context.tenantId, context.principal, emptyMap(), currentRehearsalContext()), part, commandArguments(context.command))
         } catch (error: AvailabilityFailure) {
             logger.warn("Availability of {} could not be decided", part.name, error)
             return CommandResult.retryable(context.correlationId, RETRY_MESSAGE)

@@ -8,6 +8,7 @@ import io.cratis.arc.commands.CommandHandler
 import io.cratis.arc.metadata.CommandDescriptor
 import io.cratis.arc.metadata.QueryDescriptor
 import io.cratis.arc.queries.QueryPerformer
+import io.cratis.arc.rehearsals.RehearsalContext
 
 /** A command or read model that is not available to the caller, as clients know it. */
 public data class UnavailablePart(
@@ -21,13 +22,20 @@ public data class UnavailablePart(
 /** What `/.cratis/availability` carries: what is not available to the caller. */
 public data class AvailableParts(public val unavailable: List<UnavailablePart>)
 
-/** Who is asking: the tenant, the principal. */
-public class AvailabilityCaller @JvmOverloads constructor(
+/** Who is asking: the tenant, the principal, and the rehearsal context of the request. */
+public class AvailabilityCaller(
     public val tenantId: String?,
     public val principal: ArcPrincipal,
     /** Further values that always come from the server, such as the caller's remote address. */
-    public val ambient: Map<String, Any?> = emptyMap()
-)
+    public val ambient: Map<String, Any?>,
+    /** The rehearsal the request runs in and the availability overrides it carries. */
+    public val rehearsal: RehearsalContext
+) {
+    /** A caller in production. */
+    @JvmOverloads
+    public constructor(tenantId: String?, principal: ArcPrincipal, ambient: Map<String, Any?> = emptyMap()) :
+        this(tenantId, principal, ambient, RehearsalContext.PRODUCTION)
+}
 
 /** The module, feature (dotted for sub-features) and slice of the segments of a namespace. */
 public fun sliceLocation(segments: List<String>): Triple<String, String, String> = when (segments.size) {
@@ -81,6 +89,42 @@ public class AvailabilityService(
     /** Every command and query of the application as an availability part, sorted by name. */
     public val parts: List<AvailabilityPart> by lazy { (byCommand.values + byQuery.values).sortedBy(AvailabilityPart::name) }
 
+    /** The audiences the application declares: those of the definition and those its gates name, sorted (ordinal). */
+    public val declaredAudiences: Set<String> by lazy {
+        val named = LinkedHashSet<String>(definition.audiences.keys)
+        (parts.flatMap(AvailabilityPart::gates) + definition.blocks.values + definition.scopes.values).forEach { audiencesOf(it, named) }
+        named.sorted().toCollection(LinkedHashSet())
+    }
+
+    /** The entries availability overrides are encoded against: the declared audiences, then every module, feature and slice path. */
+    public val overrideManifest: AvailabilityOverrideManifest by lazy {
+        AvailabilityOverrideManifest.from(declaredAudiences, parts.flatMap(AvailabilityLayers::pathsOf))
+    }
+
+    private fun audiencesOf(expression: AvailabilityExpression, into: MutableSet<String>) {
+        when (expression) {
+            is AvailabilityExpression.For -> into += expression.audience
+            is AvailabilityExpression.Not -> into += expression.audience
+            is AvailabilityExpression.All -> expression.items.forEach { audiencesOf(it, into) }
+            is AvailabilityExpression.Any -> expression.items.forEach { audiencesOf(it, into) }
+            is AvailabilityExpression.When, is AvailabilityExpression.With -> Unit
+        }
+    }
+
+    /** What [context] layers on top of production: the rehearsal preset and the overrides it may apply. */
+    public fun layers(context: RehearsalContext): AvailabilityLayers = AvailabilityLayers.of(context, overrideManifest, declaredAudiences)
+
+    /** What `GET /.cratis/availability/model` reports for a request in [context]. */
+    public fun model(context: RehearsalContext): AvailabilityModel = AvailabilityModel(
+        layers(context).overrides,
+        declaredAudiences.map { name ->
+            val description = definition.audiences[name]
+            AvailabilityAudienceModel(name, description.orEmpty(), if (description != null) "definition" else "gate")
+        },
+        overrideManifest.version,
+        overrideManifest.entries
+    )
+
     private fun scopesOf(segments: List<String>): List<AvailabilityExpression> {
         val namespace = segments.joinToString(".")
         return definition.scopes.entries
@@ -115,25 +159,43 @@ public class AvailabilityService(
 
     /** Decides [part] for [caller] over the [arguments] it is asked with. Throws [AvailabilityFailure] when it cannot be decided. */
     @JvmOverloads
-    public suspend fun decide(caller: AvailabilityCaller, part: AvailabilityPart, arguments: Any? = null): AvailabilityDecision {
+    public suspend fun decide(caller: AvailabilityCaller, part: AvailabilityPart, arguments: Any? = null): AvailabilityDecision =
+        decide(caller, layers(caller.rehearsal), part, arguments)
+
+    private suspend fun decide(caller: AvailabilityCaller, layers: AvailabilityLayers, part: AvailabilityPart, arguments: Any?): AvailabilityDecision {
         val ambient = HashMap<String, Any?>(caller.ambient)
         ambient["tenant"] = caller.tenantId ?: AbsentValue
         ambient["identity"] = mapOf("user" to caller.principal.name, "isSystem" to false)
         if (arguments != null) ambient["arguments"] = arguments
-        val subject = AvailabilitySubject(caller.tenantId, caller.principal.name)
+        val rehearsal = caller.rehearsal.name?.value()
+        val subject = AvailabilitySubject(caller.tenantId, caller.principal.name, rehearsal)
         val environment = try {
+            val source = options.suspensionSource
+            val suspended = source?.suspended()?.toList().orEmpty() +
+                if (rehearsal != null && source is RehearsalSuspensionSource) source.suspendedIn(rehearsal) else emptyList()
             AvailabilityEnvironment(
                 ambient = ambient,
-                audiences = options.audienceSource?.let { source -> { source.grants(subject) } },
+                audiences = options.audienceSource?.let { audiences -> { layers.applyTo(audiences.grants(subject)) } }
+                    ?: { layers.applyTo(emptySet()) },
                 values = definition.values,
                 blocks = definition.blocks,
                 conditions = definition.conditions,
-                suspended = options.suspensionSource?.suspended()?.toList().orEmpty()
+                suspended = suspended
             )
         } catch (error: kotlinx.coroutines.CancellationException) {
             throw error
         } catch (error: Exception) {
             throw AvailabilityFailure("The availability could not be decided", error)
+        }
+        // A suspension comes first and is never overridable, neither a real one nor one of the rehearsal preset.
+        if (isSuspendedBy(part, environment.suspended) || layers.suspendsByPreset(part)) {
+            return AvailabilityDecision(isAvailable = false, isSuspended = true)
+        }
+        // What the caller switched for its own request comes next, whatever the gates say.
+        when (layers.switchOf(part)) {
+            AvailabilitySwitch.Off -> return AvailabilityDecision(false, causes = listOf(SWITCHED_OFF))
+            AvailabilitySwitch.On -> return AvailabilityDecision(true)
+            AvailabilitySwitch.None -> Unit
         }
         return try {
             decideAvailability(part, environment)
@@ -148,11 +210,13 @@ public class AvailabilityService(
 
     /** The parts that are not available to [caller]; one part, with its data, when [part] is given. */
     @JvmOverloads
-    public suspend fun unavailable(caller: AvailabilityCaller, part: String? = null, arguments: Any? = null): List<UnavailablePart> =
-        parts.filter { part == null || it.name == part }.mapNotNull { candidate ->
-            val decision = decide(caller, candidate, arguments)
+    public suspend fun unavailable(caller: AvailabilityCaller, part: String? = null, arguments: Any? = null): List<UnavailablePart> {
+        val layers = layers(caller.rehearsal)
+        return parts.filter { part == null || it.name == part }.mapNotNull { candidate ->
+            val decision = decide(caller, layers, candidate, arguments)
             if (decision.isAvailable) null else UnavailablePart(candidate.name, candidate.module, candidate.feature, candidate.slice, decision.reason!!)
         }
+    }
 
     /** The availability tree of the application as a TypeScript module, for clients to navigate. */
     public fun tree(): String = renderAvailabilityTree(parts)
@@ -162,6 +226,10 @@ public class AvailabilityService(
         val sources = setOfNotNull(options.audienceSource, options.suspensionSource).filterIsInstance<AvailabilityChangeSource>().distinct()
         val handles = sources.map { it.onChanged(listener) }
         return AutoCloseable { handles.forEach(AutoCloseable::close) }
+    }
+
+    private companion object {
+        const val SWITCHED_OFF = "switched off by the availability overrides of the request"
     }
 
 }

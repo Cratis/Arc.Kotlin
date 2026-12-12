@@ -19,6 +19,7 @@ public final class ArcProperties {
     private String tenantHeader = "x-cratis-tenant-id";
     private ArcTenancyProperties tenancy = new ArcTenancyProperties();
     private ArcDevelopmentContextProperties developmentContext = new ArcDevelopmentContextProperties();
+    private ArcSwitchingProperties switching = new ArcSwitchingProperties();
     private Duration requestTimeout = Duration.ofSeconds(30);
     private int coroutineParallelism = 4;
     private int coroutineQueueCapacity = 256;
@@ -81,6 +82,17 @@ public final class ArcProperties {
     public void setDevelopmentContext(ArcDevelopmentContextProperties value) {
         if (value == null) throw new IllegalArgumentException("developmentContext cannot be null.");
         developmentContext = value;
+    }
+
+    /** Gets what a caller may switch outside Development: tenants, rehearsals, and availability overrides. */
+    public ArcSwitchingProperties getSwitching() {
+        return switching;
+    }
+
+    /** Sets what a caller may switch outside Development. */
+    public void setSwitching(ArcSwitchingProperties value) {
+        if (value == null) throw new IllegalArgumentException("switching cannot be null.");
+        switching = value;
     }
 
     /** Gets the maximum time allowed for an asynchronously dispatched Arc request. */
@@ -183,6 +195,10 @@ public final class ArcProperties {
             case NEVER -> false;
             case AUTO -> requestIsSecure || !isDevelopment(environment);
         };
+    }
+
+    static boolean isDevelopmentHost(Environment environment) {
+        return isDevelopment(environment);
     }
 
     private static boolean isDevelopment(Environment environment) {

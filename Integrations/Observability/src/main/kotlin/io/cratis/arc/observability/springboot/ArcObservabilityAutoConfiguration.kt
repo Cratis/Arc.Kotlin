@@ -3,6 +3,7 @@
 
 package io.cratis.arc.observability.springboot
 
+import io.cratis.arc.auditing.AuditTelemetry
 import io.cratis.arc.authentication.Authentication
 import io.cratis.arc.commands.CommandPipeline
 import io.cratis.arc.identity.AsyncIdentityDetailsProvider
@@ -15,9 +16,11 @@ import org.springframework.beans.factory.config.BeanPostProcessor
 import org.springframework.boot.autoconfigure.AutoConfiguration
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Configuration
 
 /** Decorates Arc execution contracts with Micrometer observations when an observation registry is available. */
 @AutoConfiguration(after = [ArcAutoConfiguration::class])
@@ -32,6 +35,16 @@ public class ArcObservabilityAutoConfiguration {
         registry: ObservationRegistry,
         properties: ArcObservabilityProperties
     ): BeanPostProcessor = ArcObservabilityBeanPostProcessor(registry, properties)
+
+    /** Writes the rehearsal of every request and audited actions to the current span when OpenTelemetry is present. */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(name = ["io.opentelemetry.api.trace.Span"])
+    public class OpenTelemetryAuditing {
+        /** Span attributes `cratis.tenant`, `cratis.rehearsal`, `cratis.selection.elevated`, and `cratis.audit` events. */
+        @Bean
+        @ConditionalOnMissingBean
+        public fun arcOpenTelemetryAuditTelemetry(): AuditTelemetry = OpenTelemetryAuditTelemetry()
+    }
 }
 
 private class ArcObservabilityBeanPostProcessor(

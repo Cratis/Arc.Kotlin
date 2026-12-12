@@ -5,6 +5,7 @@ package io.cratis.arc.availability
 
 import io.cratis.arc.queries.AuthorizationQueryFilter
 import io.cratis.arc.queries.QueryContext
+import io.cratis.arc.rehearsals.currentRehearsalContext
 import io.cratis.arc.results.QueryResult
 import org.slf4j.LoggerFactory
 
@@ -17,7 +18,7 @@ public class QueryAvailabilityFilter(private val service: AvailabilityService) :
     override suspend fun execute(context: QueryContext): QueryResult<*> {
         val part = service.partOfQuery(context.queryName.value) ?: return QueryResult.success<Any?>(context.correlationId)
         val decision = try {
-            service.decide(AvailabilityCaller(context.tenantId, context.principal), part, context.request.arguments)
+            service.decide(AvailabilityCaller(context.tenantId, context.principal, emptyMap(), currentRehearsalContext()), part, context.request.arguments)
         } catch (error: AvailabilityFailure) {
             logger.warn("Availability of {} could not be decided", part.name, error)
             return QueryResult.retryable<Any?>(context.correlationId, RETRY_MESSAGE)

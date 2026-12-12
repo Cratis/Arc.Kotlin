@@ -89,14 +89,14 @@ public class AvailabilityDecision(
 
 /** Decides a [part]: a suspension first, before any gate; then every gate down the path must hold. */
 public suspend fun decideAvailability(part: AvailabilityPart, environment: AvailabilityEnvironment): AvailabilityDecision {
-    for (suspended in environment.suspended) {
-        val ownerPath = part.ownerPath
-        if (covers(suspended, part.path, part.name) || (part.owner != null && covers(suspended, ownerPath!!, part.owner))) {
-            return AvailabilityDecision(isAvailable = false, isSuspended = true)
-        }
-    }
+    if (isSuspendedBy(part, environment.suspended)) return AvailabilityDecision(isAvailable = false, isSuspended = true)
     val (outcome, causes) = AvailabilityEvaluation(environment).all(part.gates, emptyList())
     return AvailabilityDecision(outcome == AvailabilityOutcome.Available, causes = if (outcome == AvailabilityOutcome.Available) emptyList() else causes)
+}
+
+/** Whether any of the [suspended] paths covers [part] or its owner. */
+internal fun isSuspendedBy(part: AvailabilityPart, suspended: Collection<String>): Boolean = suspended.any { path ->
+    covers(path, part.path, part.name) || (part.owner != null && covers(path, part.ownerPath!!, part.owner))
 }
 
 private fun bool(holds: Boolean) = if (holds) AvailabilityOutcome.Available else AvailabilityOutcome.Unavailable

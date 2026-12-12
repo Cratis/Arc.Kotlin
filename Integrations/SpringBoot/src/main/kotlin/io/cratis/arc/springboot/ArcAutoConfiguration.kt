@@ -90,7 +90,7 @@ import org.springframework.core.annotation.Order
 /** Host-neutral Arc runtime wiring shared by web and non-web Spring Boot applications. */
 @AutoConfiguration
 @EnableConfigurationProperties(ArcProperties::class)
-@Import(ArcJacksonObjectMapperConfiguration::class)
+@Import(ArcJacksonObjectMapperConfiguration::class, ArcRehearsalConfiguration::class)
 public class ArcAutoConfiguration {
     // Field injection preserves the published no-arg constructor and two-provider bean factory descriptor.
     // Dependency resolution retains original contributions and order metadata that adapters cannot carry.

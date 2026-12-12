@@ -103,6 +103,89 @@ public abstract interface annotation class io/cratis/arc/artifacts/ReadModel : j
 public abstract interface annotation class io/cratis/arc/artifacts/TreatWarningsAsErrors : java/lang/annotation/Annotation {
 }
 
+public abstract interface class io/cratis/arc/auditing/Audit {
+	public abstract fun record (Lio/cratis/arc/auditing/AuditRecord;)V
+}
+
+public final class io/cratis/arc/auditing/AuditAction : java/lang/Enum {
+	public static final field AvailabilityOverridesUsed Lio/cratis/arc/auditing/AuditAction;
+	public static final field NonDefaultContextAccepted Lio/cratis/arc/auditing/AuditAction;
+	public static final field RehearsalRevalidationRefused Lio/cratis/arc/auditing/AuditAction;
+	public static final field RehearsalSelectionConfirmed Lio/cratis/arc/auditing/AuditAction;
+	public static final field RehearsalSelectionRefused Lio/cratis/arc/auditing/AuditAction;
+	public static final field TenantRevalidationRefused Lio/cratis/arc/auditing/AuditAction;
+	public static final field TenantSelectionConfirmed Lio/cratis/arc/auditing/AuditAction;
+	public static final field TenantSelectionRefused Lio/cratis/arc/auditing/AuditAction;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public final fun getEventId ()I
+	public static fun valueOf (Ljava/lang/String;)Lio/cratis/arc/auditing/AuditAction;
+	public static fun values ()[Lio/cratis/arc/auditing/AuditAction;
+}
+
+public final class io/cratis/arc/auditing/AuditRecord {
+	public fun <init> (Lio/cratis/arc/auditing/AuditAction;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public fun <init> (Lio/cratis/arc/auditing/AuditAction;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public synthetic fun <init> (Lio/cratis/arc/auditing/AuditAction;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lio/cratis/arc/auditing/AuditAction;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun component4 ()Ljava/lang/String;
+	public final fun component5 ()Ljava/lang/String;
+	public final fun copy (Lio/cratis/arc/auditing/AuditAction;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lio/cratis/arc/auditing/AuditRecord;
+	public static synthetic fun copy$default (Lio/cratis/arc/auditing/AuditRecord;Lio/cratis/arc/auditing/AuditAction;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lio/cratis/arc/auditing/AuditRecord;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAction ()Lio/cratis/arc/auditing/AuditAction;
+	public final fun getDetail ()Ljava/lang/String;
+	public final fun getRehearsal ()Ljava/lang/String;
+	public final fun getSubject ()Ljava/lang/String;
+	public final fun getTenant ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class io/cratis/arc/auditing/AuditTelemetry {
+	public static final field ACTION Ljava/lang/String;
+	public static final field CATEGORY Ljava/lang/String;
+	public static final field Companion Lio/cratis/arc/auditing/AuditTelemetry$Companion;
+	public static final field REHEARSAL Ljava/lang/String;
+	public static final field SELECTION_ELEVATED Ljava/lang/String;
+	public static final field SPAN_EVENT Ljava/lang/String;
+	public static final field TENANT Ljava/lang/String;
+	public static fun getNONE ()Lio/cratis/arc/auditing/AuditTelemetry;
+	public abstract fun recorded (Lio/cratis/arc/auditing/AuditRecord;)V
+	public abstract fun tagRequest (Ljava/lang/String;Ljava/lang/String;Z)V
+}
+
+public final class io/cratis/arc/auditing/AuditTelemetry$Companion {
+	public static final field ACTION Ljava/lang/String;
+	public static final field CATEGORY Ljava/lang/String;
+	public static final field REHEARSAL Ljava/lang/String;
+	public static final field SELECTION_ELEVATED Ljava/lang/String;
+	public static final field SPAN_EVENT Ljava/lang/String;
+	public static final field TENANT Ljava/lang/String;
+	public final fun getNONE ()Lio/cratis/arc/auditing/AuditTelemetry;
+}
+
+public final class io/cratis/arc/auditing/LoggingAudit : io/cratis/arc/auditing/Audit {
+	public static final field Companion Lio/cratis/arc/auditing/LoggingAudit$Companion;
+	public static final field MESSAGE_TEMPLATE Ljava/lang/String;
+	public fun <init> ()V
+	public fun <init> (Lio/cratis/arc/auditing/AuditTelemetry;)V
+	public synthetic fun <init> (Lio/cratis/arc/auditing/AuditTelemetry;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun record (Lio/cratis/arc/auditing/AuditRecord;)V
+}
+
+public final class io/cratis/arc/auditing/LoggingAudit$Companion {
+}
+
+public final class io/cratis/arc/auditing/RehearsalAuditing {
+	public fun <init> (Lio/cratis/arc/auditing/Audit;)V
+	public fun <init> (Lio/cratis/arc/auditing/Audit;Lio/cratis/arc/auditing/AuditTelemetry;)V
+	public synthetic fun <init> (Lio/cratis/arc/auditing/Audit;Lio/cratis/arc/auditing/AuditTelemetry;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun admitted (Lio/cratis/arc/authorization/ArcPrincipal;Ljava/lang/String;Lio/cratis/arc/rehearsals/RehearsalContext;)V
+	public final fun selection (Lio/cratis/arc/authorization/ArcPrincipal;Ljava/lang/String;Lio/cratis/arc/rehearsals/SelectionPurpose;Ljava/lang/String;Lio/cratis/arc/rehearsals/SelectableRehearsals;)V
+}
+
 public final class io/cratis/arc/authentication/AsyncAuthentication {
 	public static final field Companion Lio/cratis/arc/authentication/AsyncAuthentication$Companion;
 	public static final synthetic fun fromCoroutineScope (Lio/cratis/arc/authentication/Authentication;Lkotlinx/coroutines/CoroutineScope;)Lio/cratis/arc/authentication/AsyncAuthentication;
@@ -393,12 +476,29 @@ public abstract interface class io/cratis/arc/availability/AudienceSource {
 	public abstract fun grants (Lio/cratis/arc/availability/AvailabilitySubject;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
+public final class io/cratis/arc/availability/AvailabilityAudienceModel {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lio/cratis/arc/availability/AvailabilityAudienceModel;
+	public static synthetic fun copy$default (Lio/cratis/arc/availability/AvailabilityAudienceModel;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lio/cratis/arc/availability/AvailabilityAudienceModel;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDescription ()Ljava/lang/String;
+	public final fun getName ()Ljava/lang/String;
+	public final fun getSource ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class io/cratis/arc/availability/AvailabilityCaller {
 	public fun <init> (Ljava/lang/String;Lio/cratis/arc/authorization/ArcPrincipal;)V
 	public fun <init> (Ljava/lang/String;Lio/cratis/arc/authorization/ArcPrincipal;Ljava/util/Map;)V
 	public synthetic fun <init> (Ljava/lang/String;Lio/cratis/arc/authorization/ArcPrincipal;Ljava/util/Map;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;Lio/cratis/arc/authorization/ArcPrincipal;Ljava/util/Map;Lio/cratis/arc/rehearsals/RehearsalContext;)V
 	public final fun getAmbient ()Ljava/util/Map;
 	public final fun getPrincipal ()Lio/cratis/arc/authorization/ArcPrincipal;
+	public final fun getRehearsal ()Lio/cratis/arc/rehearsals/RehearsalContext;
 	public final fun getTenantId ()Ljava/lang/String;
 }
 
@@ -597,6 +697,28 @@ public final class io/cratis/arc/availability/AvailabilityFailure : java/lang/Ru
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 }
 
+public final class io/cratis/arc/availability/AvailabilityLayers {
+	public static final field Companion Lio/cratis/arc/availability/AvailabilityLayers$Companion;
+	public static final field NONE Lio/cratis/arc/availability/AvailabilityLayers;
+	public final fun applyTo (Ljava/util/Collection;)Ljava/util/Set;
+	public final fun getGrants ()Ljava/util/Set;
+	public final fun getOverrides ()Lio/cratis/arc/availability/AvailabilityOverrides;
+	public final fun getPresetSuspensions ()Ljava/util/List;
+	public final fun getRehearsal ()Lio/cratis/arc/rehearsals/RehearsalDefinition;
+	public final fun isEmpty ()Z
+	public static final fun of (Lio/cratis/arc/rehearsals/RehearsalContext;Lio/cratis/arc/availability/AvailabilityOverrideManifest;Ljava/util/Set;)Lio/cratis/arc/availability/AvailabilityLayers;
+	public static final fun pathsOf (Lio/cratis/arc/availability/AvailabilityPart;)Ljava/util/List;
+	public static final fun segmentsOf (Lio/cratis/arc/availability/AvailabilityPart;)Ljava/util/List;
+	public final fun suspendsByPreset (Lio/cratis/arc/availability/AvailabilityPart;)Z
+	public final fun switchOf (Lio/cratis/arc/availability/AvailabilityPart;)Lio/cratis/arc/availability/AvailabilitySwitch;
+}
+
+public final class io/cratis/arc/availability/AvailabilityLayers$Companion {
+	public final fun of (Lio/cratis/arc/rehearsals/RehearsalContext;Lio/cratis/arc/availability/AvailabilityOverrideManifest;Ljava/util/Set;)Lio/cratis/arc/availability/AvailabilityLayers;
+	public final fun pathsOf (Lio/cratis/arc/availability/AvailabilityPart;)Ljava/util/List;
+	public final fun segmentsOf (Lio/cratis/arc/availability/AvailabilityPart;)Ljava/util/List;
+}
+
 public final class io/cratis/arc/availability/AvailabilityManifest {
 	public static final field Companion Lio/cratis/arc/availability/AvailabilityManifest$Companion;
 	public synthetic fun <init> (Ljava/lang/String;Ljava/util/Map;Ljava/util/List;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -652,6 +774,23 @@ public final class io/cratis/arc/availability/AvailabilityManifestException : ja
 	public fun <init> (Ljava/lang/String;)V
 }
 
+public final class io/cratis/arc/availability/AvailabilityModel {
+	public fun <init> (Lio/cratis/arc/availability/AvailabilityOverrides;Ljava/util/List;Ljava/lang/String;Ljava/util/List;)V
+	public final fun component1 ()Lio/cratis/arc/availability/AvailabilityOverrides;
+	public final fun component2 ()Ljava/util/List;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun component4 ()Ljava/util/List;
+	public final fun copy (Lio/cratis/arc/availability/AvailabilityOverrides;Ljava/util/List;Ljava/lang/String;Ljava/util/List;)Lio/cratis/arc/availability/AvailabilityModel;
+	public static synthetic fun copy$default (Lio/cratis/arc/availability/AvailabilityModel;Lio/cratis/arc/availability/AvailabilityOverrides;Ljava/util/List;Ljava/lang/String;Ljava/util/List;ILjava/lang/Object;)Lio/cratis/arc/availability/AvailabilityModel;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAudiences ()Ljava/util/List;
+	public final fun getEntries ()Ljava/util/List;
+	public final fun getManifestVersion ()Ljava/lang/String;
+	public final fun getOverrides ()Lio/cratis/arc/availability/AvailabilityOverrides;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class io/cratis/arc/availability/AvailabilityOptions {
 	public fun <init> ()V
 	public fun <init> (Lio/cratis/arc/availability/AvailabilityDefinition;)V
@@ -670,6 +809,69 @@ public final class io/cratis/arc/availability/AvailabilityOutcome : java/lang/En
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lio/cratis/arc/availability/AvailabilityOutcome;
 	public static fun values ()[Lio/cratis/arc/availability/AvailabilityOutcome;
+}
+
+public final class io/cratis/arc/availability/AvailabilityOverrideDecoding {
+	public final fun getFailure ()Lio/cratis/arc/availability/OverrideDecodeFailure;
+	public final fun getOverrides ()Lio/cratis/arc/availability/AvailabilityOverrides;
+	public final fun isDecoded ()Z
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/cratis/arc/availability/AvailabilityOverrideEncoding {
+	public static final field INSTANCE Lio/cratis/arc/availability/AvailabilityOverrideEncoding;
+	public static final field MAXIMUM_LENGTH I
+	public static final field VERSION Ljava/lang/String;
+	public static final fun decode (Ljava/lang/String;Lio/cratis/arc/availability/AvailabilityOverrideManifest;)Lio/cratis/arc/availability/AvailabilityOverrideDecoding;
+	public static final fun encode (Lio/cratis/arc/availability/AvailabilityOverrideManifest;Ljava/util/Map;)Ljava/lang/String;
+}
+
+public final class io/cratis/arc/availability/AvailabilityOverrideManifest {
+	public static final field AUDIENCE_PREFIX Ljava/lang/String;
+	public static final field Companion Lio/cratis/arc/availability/AvailabilityOverrideManifest$Companion;
+	public static final field EMPTY Lio/cratis/arc/availability/AvailabilityOverrideManifest;
+	public static final field PART_PREFIX Ljava/lang/String;
+	public synthetic fun <init> (Ljava/util/List;Ljava/lang/String;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public static final fun from (Ljava/util/Collection;Ljava/util/Collection;)Lio/cratis/arc/availability/AvailabilityOverrideManifest;
+	public final fun getEntries ()Ljava/util/List;
+	public final fun getVersion ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/cratis/arc/availability/AvailabilityOverrideManifest$Companion {
+	public final fun from (Ljava/util/Collection;Ljava/util/Collection;)Lio/cratis/arc/availability/AvailabilityOverrideManifest;
+}
+
+public final class io/cratis/arc/availability/AvailabilityOverrides {
+	public static final field Companion Lio/cratis/arc/availability/AvailabilityOverrides$Companion;
+	public static final field NONE Lio/cratis/arc/availability/AvailabilityOverrides;
+	public fun <init> ()V
+	public fun <init> (Ljava/util/List;)V
+	public fun <init> (Ljava/util/List;Ljava/util/List;)V
+	public fun <init> (Ljava/util/List;Ljava/util/List;Ljava/util/List;)V
+	public fun <init> (Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/List;)V
+	public synthetic fun <init> (Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/util/List;
+	public final fun component2 ()Ljava/util/List;
+	public final fun component3 ()Ljava/util/List;
+	public final fun component4 ()Ljava/util/List;
+	public final fun copy (Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/List;)Lio/cratis/arc/availability/AvailabilityOverrides;
+	public static synthetic fun copy$default (Lio/cratis/arc/availability/AvailabilityOverrides;Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/List;ILjava/lang/Object;)Lio/cratis/arc/availability/AvailabilityOverrides;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDisabledAudiences ()Ljava/util/List;
+	public final fun getDisabledPaths ()Ljava/util/List;
+	public final fun getEnabledAudiences ()Ljava/util/List;
+	public final fun getEnabledPaths ()Ljava/util/List;
+	public fun hashCode ()I
+	public final fun isEmpty ()Z
+	public final fun normalized ()Lio/cratis/arc/availability/AvailabilityOverrides;
+	public final fun permittedBy (Lio/cratis/arc/switching/AvailabilityOverridePermission;)Lio/cratis/arc/availability/AvailabilityOverrides;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/cratis/arc/availability/AvailabilityOverrides$Companion {
 }
 
 public final class io/cratis/arc/availability/AvailabilityPart {
@@ -714,6 +916,7 @@ public final class io/cratis/arc/availability/AvailabilityReasons {
 }
 
 public final class io/cratis/arc/availability/AvailabilityService {
+	public static final field SWITCHED_OFF Ljava/lang/String;
 	public fun <init> (Lio/cratis/arc/availability/AvailabilityOptions;Ljava/util/Collection;Ljava/util/Collection;)V
 	public fun <init> (Lio/cratis/arc/availability/AvailabilityOptions;Ljava/util/Collection;Ljava/util/Collection;I)V
 	public synthetic fun <init> (Lio/cratis/arc/availability/AvailabilityOptions;Ljava/util/Collection;Ljava/util/Collection;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -722,8 +925,12 @@ public final class io/cratis/arc/availability/AvailabilityService {
 	public final fun decide (Lio/cratis/arc/availability/AvailabilityCaller;Lio/cratis/arc/availability/AvailabilityPart;Ljava/lang/Object;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun decide (Lio/cratis/arc/availability/AvailabilityCaller;Lio/cratis/arc/availability/AvailabilityPart;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun decide$default (Lio/cratis/arc/availability/AvailabilityService;Lio/cratis/arc/availability/AvailabilityCaller;Lio/cratis/arc/availability/AvailabilityPart;Ljava/lang/Object;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public final fun getDeclaredAudiences ()Ljava/util/Set;
 	public final fun getOptions ()Lio/cratis/arc/availability/AvailabilityOptions;
+	public final fun getOverrideManifest ()Lio/cratis/arc/availability/AvailabilityOverrideManifest;
 	public final fun getParts ()Ljava/util/List;
+	public final fun layers (Lio/cratis/arc/rehearsals/RehearsalContext;)Lio/cratis/arc/availability/AvailabilityLayers;
+	public final fun model (Lio/cratis/arc/rehearsals/RehearsalContext;)Lio/cratis/arc/availability/AvailabilityModel;
 	public final fun onChanged (Ljava/lang/Runnable;)Ljava/lang/AutoCloseable;
 	public final fun partOfCommand (Ljava/lang/String;)Lio/cratis/arc/availability/AvailabilityPart;
 	public final fun partOfQuery (Ljava/lang/String;)Lio/cratis/arc/availability/AvailabilityPart;
@@ -740,17 +947,32 @@ public final class io/cratis/arc/availability/AvailabilityServiceKt {
 
 public final class io/cratis/arc/availability/AvailabilitySubject {
 	public fun <init> ()V
+	public fun <init> (Ljava/lang/String;)V
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
 	public final fun copy (Ljava/lang/String;Ljava/lang/String;)Lio/cratis/arc/availability/AvailabilitySubject;
 	public static synthetic fun copy$default (Lio/cratis/arc/availability/AvailabilitySubject;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lio/cratis/arc/availability/AvailabilitySubject;
 	public fun equals (Ljava/lang/Object;)Z
+	public final fun getRehearsal ()Ljava/lang/String;
 	public final fun getTenant ()Ljava/lang/String;
 	public final fun getUser ()Ljava/lang/String;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+	public final fun withRehearsal (Ljava/lang/String;)Lio/cratis/arc/availability/AvailabilitySubject;
+}
+
+public final class io/cratis/arc/availability/AvailabilitySwitch : java/lang/Enum {
+	public static final field None Lio/cratis/arc/availability/AvailabilitySwitch;
+	public static final field Off Lio/cratis/arc/availability/AvailabilitySwitch;
+	public static final field On Lio/cratis/arc/availability/AvailabilitySwitch;
+	public final fun getBits ()I
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/cratis/arc/availability/AvailabilitySwitch;
+	public static fun values ()[Lio/cratis/arc/availability/AvailabilitySwitch;
 }
 
 public final class io/cratis/arc/availability/AvailabilityTreeException : java/lang/IllegalArgumentException {
@@ -840,16 +1062,21 @@ public final class io/cratis/arc/availability/ComparisonOperator$Companion {
 	public final fun fromWire (Ljava/lang/String;)Lio/cratis/arc/availability/ComparisonOperator;
 }
 
-public final class io/cratis/arc/availability/InMemoryAvailability : io/cratis/arc/availability/AudienceSource, io/cratis/arc/availability/AvailabilityChangeSource, io/cratis/arc/availability/SuspensionSource {
+public final class io/cratis/arc/availability/InMemoryAvailability : io/cratis/arc/availability/AudienceSource, io/cratis/arc/availability/AvailabilityChangeSource, io/cratis/arc/availability/RehearsalSuspensionSource, io/cratis/arc/availability/SuspensionSource {
 	public fun <init> ()V
+	public final fun grantToRehearsal (Ljava/lang/String;Ljava/lang/String;)V
 	public final fun grantToSystem (Ljava/lang/String;)V
 	public final fun grantToTenant (Ljava/lang/String;Ljava/lang/String;)V
 	public final fun grantToUser (Ljava/lang/String;Ljava/lang/String;)V
 	public fun grants (Lio/cratis/arc/availability/AvailabilitySubject;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun onChanged (Ljava/lang/Runnable;)Ljava/lang/AutoCloseable;
 	public final fun resume (Ljava/lang/String;)V
+	public final fun resumeInRehearsal (Ljava/lang/String;Ljava/lang/String;)V
 	public final fun suspend (Ljava/lang/String;)V
+	public final fun suspendInRehearsal (Ljava/lang/String;Ljava/lang/String;)V
 	public fun suspended (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun suspendedIn (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun withdrawFromRehearsal (Ljava/lang/String;Ljava/lang/String;)V
 	public final fun withdrawFromSystem (Ljava/lang/String;)V
 	public final fun withdrawFromTenant (Ljava/lang/String;Ljava/lang/String;)V
 	public final fun withdrawFromUser (Ljava/lang/String;Ljava/lang/String;)V
@@ -859,9 +1086,23 @@ public abstract interface class io/cratis/arc/availability/NamedAvailabilityCond
 	public abstract fun evaluate (Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
+public final class io/cratis/arc/availability/OverrideDecodeFailure : java/lang/Enum {
+	public static final field Malformed Lio/cratis/arc/availability/OverrideDecodeFailure;
+	public static final field ManifestVersionMismatch Lio/cratis/arc/availability/OverrideDecodeFailure;
+	public static final field UnassignedSwitchValue Lio/cratis/arc/availability/OverrideDecodeFailure;
+	public static final field UnsupportedEncoding Lio/cratis/arc/availability/OverrideDecodeFailure;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/cratis/arc/availability/OverrideDecodeFailure;
+	public static fun values ()[Lio/cratis/arc/availability/OverrideDecodeFailure;
+}
+
 public final class io/cratis/arc/availability/QueryAvailabilityFilter : io/cratis/arc/queries/AuthorizationQueryFilter {
 	public fun <init> (Lio/cratis/arc/availability/AvailabilityService;)V
 	public fun execute (Lio/cratis/arc/queries/QueryContext;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public abstract interface class io/cratis/arc/availability/RehearsalSuspensionSource {
+	public abstract fun suspendedIn (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public abstract interface class io/cratis/arc/availability/SuspensionSource {
@@ -2961,6 +3202,298 @@ public final class io/cratis/arc/queries/UnableToResolveReadModelFromCommandCont
 	public final fun getReadModelType ()Ljava/lang/Class;
 }
 
+public final class io/cratis/arc/rehearsals/DuplicateRehearsal : java/lang/IllegalStateException {
+	public fun <init> (Lio/cratis/arc/rehearsals/RehearsalName;)V
+}
+
+public final class io/cratis/arc/rehearsals/ForwardedRehearsalProof {
+	public fun <init> ()V
+	public fun <init> (Ljava/lang/String;)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lio/cratis/arc/rehearsals/ForwardedRehearsalProof;
+	public static synthetic fun copy$default (Lio/cratis/arc/rehearsals/ForwardedRehearsalProof;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lio/cratis/arc/rehearsals/ForwardedRehearsalProof;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAvailabilityOverridePermission ()Ljava/lang/String;
+	public final fun getAvailabilityOverrides ()Ljava/lang/String;
+	public final fun getRehearsal ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/cratis/arc/rehearsals/InvalidRehearsalName : java/lang/IllegalArgumentException {
+	public fun <init> (Ljava/lang/String;)V
+}
+
+public final class io/cratis/arc/rehearsals/RehearsalBuilder {
+	public static final field Companion Lio/cratis/arc/rehearsals/RehearsalBuilder$Companion;
+	public fun <init> (Lio/cratis/arc/rehearsals/RehearsalName;)V
+	public final fun build ()Lio/cratis/arc/rehearsals/RehearsalDefinition;
+	public final fun chronicle (Ljava/util/function/Consumer;)Lio/cratis/arc/rehearsals/RehearsalBuilder;
+	public final fun description (Ljava/lang/String;)Lio/cratis/arc/rehearsals/RehearsalBuilder;
+	public final fun grants ([Ljava/lang/String;)Lio/cratis/arc/rehearsals/RehearsalBuilder;
+	public static final fun rehearsal (Ljava/lang/String;)Lio/cratis/arc/rehearsals/RehearsalBuilder;
+	public final fun suspends ([Ljava/lang/String;)Lio/cratis/arc/rehearsals/RehearsalBuilder;
+}
+
+public final class io/cratis/arc/rehearsals/RehearsalBuilder$Companion {
+	public final fun rehearsal (Ljava/lang/String;)Lio/cratis/arc/rehearsals/RehearsalBuilder;
+}
+
+public final class io/cratis/arc/rehearsals/RehearsalChronicleBuilder {
+	public final fun allowMerge ()Lio/cratis/arc/rehearsals/RehearsalChronicleBuilder;
+}
+
+public final class io/cratis/arc/rehearsals/RehearsalChronicleSettings {
+	public static final field Companion Lio/cratis/arc/rehearsals/RehearsalChronicleSettings$Companion;
+	public static final field DEFAULT Lio/cratis/arc/rehearsals/RehearsalChronicleSettings;
+	public fun <init> (Z)V
+	public final fun component1 ()Z
+	public final fun copy (Z)Lio/cratis/arc/rehearsals/RehearsalChronicleSettings;
+	public static synthetic fun copy$default (Lio/cratis/arc/rehearsals/RehearsalChronicleSettings;ZILjava/lang/Object;)Lio/cratis/arc/rehearsals/RehearsalChronicleSettings;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAllowMerge ()Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/cratis/arc/rehearsals/RehearsalChronicleSettings$Companion {
+}
+
+public final class io/cratis/arc/rehearsals/RehearsalContext {
+	public static final field Companion Lio/cratis/arc/rehearsals/RehearsalContext$Companion;
+	public static final field PRODUCTION Lio/cratis/arc/rehearsals/RehearsalContext;
+	public fun <init> ()V
+	public fun <init> (Lio/cratis/arc/rehearsals/RehearsalDefinition;)V
+	public fun <init> (Lio/cratis/arc/rehearsals/RehearsalDefinition;Ljava/lang/String;)V
+	public fun <init> (Lio/cratis/arc/rehearsals/RehearsalDefinition;Ljava/lang/String;Lio/cratis/arc/switching/AvailabilityOverridePermission;)V
+	public fun <init> (Lio/cratis/arc/rehearsals/RehearsalDefinition;Ljava/lang/String;Lio/cratis/arc/switching/AvailabilityOverridePermission;Lio/cratis/arc/rehearsals/RehearsalTrust;)V
+	public synthetic fun <init> (Lio/cratis/arc/rehearsals/RehearsalDefinition;Ljava/lang/String;Lio/cratis/arc/switching/AvailabilityOverridePermission;Lio/cratis/arc/rehearsals/RehearsalTrust;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lio/cratis/arc/rehearsals/RehearsalDefinition;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Lio/cratis/arc/switching/AvailabilityOverridePermission;
+	public final fun component4 ()Lio/cratis/arc/rehearsals/RehearsalTrust;
+	public final fun copy (Lio/cratis/arc/rehearsals/RehearsalDefinition;Ljava/lang/String;Lio/cratis/arc/switching/AvailabilityOverridePermission;Lio/cratis/arc/rehearsals/RehearsalTrust;)Lio/cratis/arc/rehearsals/RehearsalContext;
+	public static synthetic fun copy$default (Lio/cratis/arc/rehearsals/RehearsalContext;Lio/cratis/arc/rehearsals/RehearsalDefinition;Ljava/lang/String;Lio/cratis/arc/switching/AvailabilityOverridePermission;Lio/cratis/arc/rehearsals/RehearsalTrust;ILjava/lang/Object;)Lio/cratis/arc/rehearsals/RehearsalContext;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAvailabilityOverrides ()Ljava/lang/String;
+	public final fun getName ()Lio/cratis/arc/rehearsals/RehearsalName;
+	public final fun getOverridePermission ()Lio/cratis/arc/switching/AvailabilityOverridePermission;
+	public final fun getRehearsal ()Lio/cratis/arc/rehearsals/RehearsalDefinition;
+	public final fun getTrust ()Lio/cratis/arc/rehearsals/RehearsalTrust;
+	public fun hashCode ()I
+	public final fun isNonDefault ()Z
+	public final fun isProduction ()Z
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/cratis/arc/rehearsals/RehearsalContext$Companion {
+}
+
+public final class io/cratis/arc/rehearsals/RehearsalContexts {
+	public static final fun currentRehearsal (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static final fun currentRehearsalContext (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static final fun withRehearsal (Lio/cratis/arc/rehearsals/RehearsalContext;Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class io/cratis/arc/rehearsals/RehearsalCoroutineContext : kotlin/coroutines/AbstractCoroutineContextElement {
+	public static final field Key Lio/cratis/arc/rehearsals/RehearsalCoroutineContext$Key;
+	public fun <init> (Lio/cratis/arc/rehearsals/RehearsalContext;)V
+	public final fun getRehearsal ()Lio/cratis/arc/rehearsals/RehearsalContext;
+}
+
+public final class io/cratis/arc/rehearsals/RehearsalCoroutineContext$Key : kotlin/coroutines/CoroutineContext$Key {
+}
+
+public final class io/cratis/arc/rehearsals/RehearsalDeclarations {
+	public static final fun rehearsal (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lio/cratis/arc/rehearsals/RehearsalDefinition;
+	public static synthetic fun rehearsal$default (Ljava/lang/String;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lio/cratis/arc/rehearsals/RehearsalDefinition;
+}
+
+public final class io/cratis/arc/rehearsals/RehearsalDefinition {
+	public fun <init> (Lio/cratis/arc/rehearsals/RehearsalName;)V
+	public fun <init> (Lio/cratis/arc/rehearsals/RehearsalName;Ljava/lang/String;)V
+	public fun <init> (Lio/cratis/arc/rehearsals/RehearsalName;Ljava/lang/String;Ljava/util/List;)V
+	public fun <init> (Lio/cratis/arc/rehearsals/RehearsalName;Ljava/lang/String;Ljava/util/List;Ljava/util/List;)V
+	public fun <init> (Lio/cratis/arc/rehearsals/RehearsalName;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lio/cratis/arc/rehearsals/RehearsalChronicleSettings;)V
+	public synthetic fun <init> (Lio/cratis/arc/rehearsals/RehearsalName;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lio/cratis/arc/rehearsals/RehearsalChronicleSettings;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lio/cratis/arc/rehearsals/RehearsalName;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/util/List;
+	public final fun component4 ()Ljava/util/List;
+	public final fun component5 ()Lio/cratis/arc/rehearsals/RehearsalChronicleSettings;
+	public final fun copy (Lio/cratis/arc/rehearsals/RehearsalName;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lio/cratis/arc/rehearsals/RehearsalChronicleSettings;)Lio/cratis/arc/rehearsals/RehearsalDefinition;
+	public static synthetic fun copy$default (Lio/cratis/arc/rehearsals/RehearsalDefinition;Lio/cratis/arc/rehearsals/RehearsalName;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lio/cratis/arc/rehearsals/RehearsalChronicleSettings;ILjava/lang/Object;)Lio/cratis/arc/rehearsals/RehearsalDefinition;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getChronicle ()Lio/cratis/arc/rehearsals/RehearsalChronicleSettings;
+	public final fun getDescription ()Ljava/lang/String;
+	public final fun getGrants ()Ljava/util/List;
+	public final fun getName ()Lio/cratis/arc/rehearsals/RehearsalName;
+	public final fun getSuspends ()Ljava/util/List;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/cratis/arc/rehearsals/RehearsalHeaders {
+	public static final field AVAILABILITY_OVERRIDES Ljava/lang/String;
+	public static final field AVAILABILITY_OVERRIDE_PERMISSION Ljava/lang/String;
+	public static final field BRANCH Ljava/lang/String;
+	public static final field INSTANCE Lio/cratis/arc/rehearsals/RehearsalHeaders;
+	public static final field REHEARSAL Ljava/lang/String;
+}
+
+public final class io/cratis/arc/rehearsals/RehearsalModel {
+	public static final field Companion Lio/cratis/arc/rehearsals/RehearsalModel$Companion;
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/util/List;
+	public final fun component4 ()Ljava/util/List;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;)Lio/cratis/arc/rehearsals/RehearsalModel;
+	public static synthetic fun copy$default (Lio/cratis/arc/rehearsals/RehearsalModel;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;ILjava/lang/Object;)Lio/cratis/arc/rehearsals/RehearsalModel;
+	public fun equals (Ljava/lang/Object;)Z
+	public static final fun from (Lio/cratis/arc/rehearsals/RehearsalDefinition;)Lio/cratis/arc/rehearsals/RehearsalModel;
+	public final fun getDescription ()Ljava/lang/String;
+	public final fun getGrants ()Ljava/util/List;
+	public final fun getName ()Ljava/lang/String;
+	public final fun getSuspends ()Ljava/util/List;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/cratis/arc/rehearsals/RehearsalModel$Companion {
+	public final fun from (Lio/cratis/arc/rehearsals/RehearsalDefinition;)Lio/cratis/arc/rehearsals/RehearsalModel;
+}
+
+public final class io/cratis/arc/rehearsals/RehearsalName : io/cratis/fundamentals/concepts/ConceptAs {
+	public static final field Companion Lio/cratis/arc/rehearsals/RehearsalName$Companion;
+	public static final field RESERVED Ljava/util/List;
+	public fun <init> (Ljava/lang/String;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getPhysicalName ()Ljava/lang/String;
+	public fun hashCode ()I
+	public static final fun isValid (Ljava/lang/String;)Z
+	public final fun matches (Ljava/lang/String;)Z
+	public static final fun of (Ljava/lang/String;)Lio/cratis/arc/rehearsals/RehearsalName;
+	public fun toString ()Ljava/lang/String;
+	public synthetic fun value ()Ljava/lang/Object;
+	public fun value ()Ljava/lang/String;
+}
+
+public final class io/cratis/arc/rehearsals/RehearsalName$Companion {
+	public final fun isValid (Ljava/lang/String;)Z
+	public final fun of (Ljava/lang/String;)Lio/cratis/arc/rehearsals/RehearsalName;
+}
+
+public final class io/cratis/arc/rehearsals/RehearsalRefusal : java/lang/Enum {
+	public static final field Malformed Lio/cratis/arc/rehearsals/RehearsalRefusal;
+	public static final field NotPermitted Lio/cratis/arc/rehearsals/RehearsalRefusal;
+	public static final field NotProven Lio/cratis/arc/rehearsals/RehearsalRefusal;
+	public static final field SwitchingNotAllowed Lio/cratis/arc/rehearsals/RehearsalRefusal;
+	public static final field Undeclared Lio/cratis/arc/rehearsals/RehearsalRefusal;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/cratis/arc/rehearsals/RehearsalRefusal;
+	public static fun values ()[Lio/cratis/arc/rehearsals/RehearsalRefusal;
+}
+
+public final class io/cratis/arc/rehearsals/RehearsalRequest {
+	public fun <init> (Lio/cratis/arc/authorization/ArcPrincipal;Ljava/util/Map;)V
+	public fun <init> (Lio/cratis/arc/authorization/ArcPrincipal;Ljava/util/Map;Lio/cratis/arc/rehearsals/ForwardedRehearsalProof;)V
+	public synthetic fun <init> (Lio/cratis/arc/authorization/ArcPrincipal;Ljava/util/Map;Lio/cratis/arc/rehearsals/ForwardedRehearsalProof;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getPrincipal ()Lio/cratis/arc/authorization/ArcPrincipal;
+	public final fun getProof ()Lio/cratis/arc/rehearsals/ForwardedRehearsalProof;
+	public final fun headerValues (Ljava/lang/String;)Ljava/util/List;
+}
+
+public final class io/cratis/arc/rehearsals/RehearsalResolution {
+	public static final field Companion Lio/cratis/arc/rehearsals/RehearsalResolution$Companion;
+	public synthetic fun <init> (Lio/cratis/arc/rehearsals/RehearsalContext;Lio/cratis/arc/rehearsals/RehearsalRefusal;Ljava/lang/String;ZLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public static final fun accepted (Lio/cratis/arc/rehearsals/RehearsalContext;)Lio/cratis/arc/rehearsals/RehearsalResolution;
+	public static final fun accepted (Lio/cratis/arc/rehearsals/RehearsalContext;Z)Lio/cratis/arc/rehearsals/RehearsalResolution;
+	public final fun getContext ()Lio/cratis/arc/rehearsals/RehearsalContext;
+	public final fun getRefusal ()Lio/cratis/arc/rehearsals/RehearsalRefusal;
+	public final fun getRequestedRehearsal ()Ljava/lang/String;
+	public final fun isAccepted ()Z
+	public final fun isOverridesDropped ()Z
+	public static final fun refused (Lio/cratis/arc/rehearsals/RehearsalRefusal;Ljava/lang/String;)Lio/cratis/arc/rehearsals/RehearsalResolution;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/cratis/arc/rehearsals/RehearsalResolution$Companion {
+	public final fun accepted (Lio/cratis/arc/rehearsals/RehearsalContext;)Lio/cratis/arc/rehearsals/RehearsalResolution;
+	public final fun accepted (Lio/cratis/arc/rehearsals/RehearsalContext;Z)Lio/cratis/arc/rehearsals/RehearsalResolution;
+	public static synthetic fun accepted$default (Lio/cratis/arc/rehearsals/RehearsalResolution$Companion;Lio/cratis/arc/rehearsals/RehearsalContext;ZILjava/lang/Object;)Lio/cratis/arc/rehearsals/RehearsalResolution;
+	public final fun refused (Lio/cratis/arc/rehearsals/RehearsalRefusal;Ljava/lang/String;)Lio/cratis/arc/rehearsals/RehearsalResolution;
+}
+
+public final class io/cratis/arc/rehearsals/RehearsalResolver {
+	public fun <init> (Lio/cratis/arc/rehearsals/Rehearsals;Lio/cratis/arc/switching/SwitchingPolicy;Lio/cratis/arc/switching/SwitchingOptions;ZZ)V
+	public synthetic fun <init> (Lio/cratis/arc/rehearsals/Rehearsals;Lio/cratis/arc/switching/SwitchingPolicy;Lio/cratis/arc/switching/SwitchingOptions;ZZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun resolve (Lio/cratis/arc/rehearsals/RehearsalRequest;)Lio/cratis/arc/rehearsals/RehearsalResolution;
+}
+
+public final class io/cratis/arc/rehearsals/RehearsalSelection {
+	public fun <init> (Lio/cratis/arc/rehearsals/Rehearsals;Lio/cratis/arc/switching/SwitchingPolicy;Lio/cratis/arc/switching/SwitchingOptions;)V
+	public final fun selectableFor (Lio/cratis/arc/authorization/ArcPrincipal;)Lio/cratis/arc/rehearsals/SelectableRehearsals;
+}
+
+public final class io/cratis/arc/rehearsals/RehearsalTrust : java/lang/Enum {
+	public static final field Default Lio/cratis/arc/rehearsals/RehearsalTrust;
+	public static final field Development Lio/cratis/arc/rehearsals/RehearsalTrust;
+	public static final field Policy Lio/cratis/arc/rehearsals/RehearsalTrust;
+	public static final field Proof Lio/cratis/arc/rehearsals/RehearsalTrust;
+	public static final field Scope Lio/cratis/arc/rehearsals/RehearsalTrust;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/cratis/arc/rehearsals/RehearsalTrust;
+	public static fun values ()[Lio/cratis/arc/rehearsals/RehearsalTrust;
+}
+
+public final class io/cratis/arc/rehearsals/Rehearsals {
+	public static final field Companion Lio/cratis/arc/rehearsals/Rehearsals$Companion;
+	public static final field NONE Lio/cratis/arc/rehearsals/Rehearsals;
+	public fun <init> (Ljava/util/Collection;)V
+	public final fun find (Ljava/lang/String;)Lio/cratis/arc/rehearsals/RehearsalDefinition;
+	public final fun getAll ()Ljava/util/List;
+	public final fun isEmpty ()Z
+	public static final fun of ([Lio/cratis/arc/rehearsals/RehearsalDefinition;)Lio/cratis/arc/rehearsals/Rehearsals;
+}
+
+public final class io/cratis/arc/rehearsals/Rehearsals$Companion {
+	public final fun of ([Lio/cratis/arc/rehearsals/RehearsalDefinition;)Lio/cratis/arc/rehearsals/Rehearsals;
+}
+
+public final class io/cratis/arc/rehearsals/SelectableRehearsals {
+	public fun <init> (Ljava/util/List;Ljava/lang/String;)V
+	public final fun component1 ()Ljava/util/List;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun copy (Ljava/util/List;Ljava/lang/String;)Lio/cratis/arc/rehearsals/SelectableRehearsals;
+	public static synthetic fun copy$default (Lio/cratis/arc/rehearsals/SelectableRehearsals;Ljava/util/List;Ljava/lang/String;ILjava/lang/Object;)Lio/cratis/arc/rehearsals/SelectableRehearsals;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getOverridePermission ()Ljava/lang/String;
+	public final fun getRehearsals ()Ljava/util/List;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/cratis/arc/rehearsals/SelectionPurpose : java/lang/Enum {
+	public static final field Companion Lio/cratis/arc/rehearsals/SelectionPurpose$Companion;
+	public static final field Revalidate Lio/cratis/arc/rehearsals/SelectionPurpose;
+	public static final field Select Lio/cratis/arc/rehearsals/SelectionPurpose;
+	public static final fun fromWire (Ljava/lang/String;)Lio/cratis/arc/rehearsals/SelectionPurpose;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public final fun getWireName ()Ljava/lang/String;
+	public static fun valueOf (Ljava/lang/String;)Lio/cratis/arc/rehearsals/SelectionPurpose;
+	public static fun values ()[Lio/cratis/arc/rehearsals/SelectionPurpose;
+}
+
+public final class io/cratis/arc/rehearsals/SelectionPurpose$Companion {
+	public final fun fromWire (Ljava/lang/String;)Lio/cratis/arc/rehearsals/SelectionPurpose;
+}
+
 public final class io/cratis/arc/results/ChangeSet {
 	public fun <init> ()V
 	public fun <init> (Ljava/util/List;)V
@@ -3177,6 +3710,94 @@ public final class io/cratis/arc/results/ValidationResultSeverity : java/lang/En
 	public fun value ()I
 	public static fun valueOf (Ljava/lang/String;)Lio/cratis/arc/results/ValidationResultSeverity;
 	public static fun values ()[Lio/cratis/arc/results/ValidationResultSeverity;
+}
+
+public final class io/cratis/arc/switching/AvailabilityOverridePermission : java/lang/Enum {
+	public static final field Companion Lio/cratis/arc/switching/AvailabilityOverridePermission$Companion;
+	public static final field Narrow Lio/cratis/arc/switching/AvailabilityOverridePermission;
+	public static final field None Lio/cratis/arc/switching/AvailabilityOverridePermission;
+	public static final field Widen Lio/cratis/arc/switching/AvailabilityOverridePermission;
+	public final fun atMost (Lio/cratis/arc/switching/AvailabilityOverridePermission;)Lio/cratis/arc/switching/AvailabilityOverridePermission;
+	public static final fun fromWire (Ljava/lang/String;)Lio/cratis/arc/switching/AvailabilityOverridePermission;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public final fun getWireName ()Ljava/lang/String;
+	public static fun valueOf (Ljava/lang/String;)Lio/cratis/arc/switching/AvailabilityOverridePermission;
+	public static fun values ()[Lio/cratis/arc/switching/AvailabilityOverridePermission;
+}
+
+public final class io/cratis/arc/switching/AvailabilityOverridePermission$Companion {
+	public final fun fromWire (Ljava/lang/String;)Lio/cratis/arc/switching/AvailabilityOverridePermission;
+}
+
+public final class io/cratis/arc/switching/RoleSwitchingPolicy : io/cratis/arc/switching/SwitchingPolicy {
+	public fun <init> (Lio/cratis/arc/switching/SwitchingOptions;)V
+	public fun canSelectRehearsal (Lio/cratis/arc/authorization/ArcPrincipal;Lio/cratis/arc/rehearsals/RehearsalDefinition;)Z
+	public fun overridePermissionFor (Lio/cratis/arc/authorization/ArcPrincipal;)Lio/cratis/arc/switching/AvailabilityOverridePermission;
+}
+
+public final class io/cratis/arc/switching/SwitchingDiscovery {
+	public fun <init> (Lio/cratis/arc/rehearsals/RehearsalSelection;Lio/cratis/arc/rehearsals/Rehearsals;Lio/cratis/arc/switching/SwitchingPolicy;Lio/cratis/arc/switching/SwitchingOptions;Z)V
+	public final fun describe (Lio/cratis/arc/authorization/ArcPrincipal;)Lio/cratis/arc/switching/SwitchingStatus;
+}
+
+public final class io/cratis/arc/switching/SwitchingOptions {
+	public static final field Companion Lio/cratis/arc/switching/SwitchingOptions$Companion;
+	public static final field NONE Lio/cratis/arc/switching/SwitchingOptions;
+	public fun <init> ()V
+	public fun <init> (Z)V
+	public fun <init> (ZZ)V
+	public fun <init> (ZZLjava/util/List;)V
+	public fun <init> (ZZLjava/util/List;Lio/cratis/arc/switching/AvailabilityOverridePermission;)V
+	public fun <init> (ZZLjava/util/List;Lio/cratis/arc/switching/AvailabilityOverridePermission;Ljava/util/List;)V
+	public synthetic fun <init> (ZZLjava/util/List;Lio/cratis/arc/switching/AvailabilityOverridePermission;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Z
+	public final fun component2 ()Z
+	public final fun component3 ()Ljava/util/List;
+	public final fun component4 ()Lio/cratis/arc/switching/AvailabilityOverridePermission;
+	public final fun component5 ()Ljava/util/List;
+	public final fun copy (ZZLjava/util/List;Lio/cratis/arc/switching/AvailabilityOverridePermission;Ljava/util/List;)Lio/cratis/arc/switching/SwitchingOptions;
+	public static synthetic fun copy$default (Lio/cratis/arc/switching/SwitchingOptions;ZZLjava/util/List;Lio/cratis/arc/switching/AvailabilityOverridePermission;Ljava/util/List;ILjava/lang/Object;)Lio/cratis/arc/switching/SwitchingOptions;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAllowRehearsalSwitching ()Z
+	public final fun getAllowTenantSwitching ()Z
+	public final fun getOverridePermission ()Lio/cratis/arc/switching/AvailabilityOverridePermission;
+	public final fun getOverrideRoles ()Ljava/util/List;
+	public final fun getRehearsalRoles ()Ljava/util/List;
+	public fun hashCode ()I
+	public final fun isSelectionOffered ()Z
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/cratis/arc/switching/SwitchingOptions$Companion {
+}
+
+public abstract interface class io/cratis/arc/switching/SwitchingPolicy {
+	public abstract fun canSelectRehearsal (Lio/cratis/arc/authorization/ArcPrincipal;Lio/cratis/arc/rehearsals/RehearsalDefinition;)Z
+	public abstract fun overridePermissionFor (Lio/cratis/arc/authorization/ArcPrincipal;)Lio/cratis/arc/switching/AvailabilityOverridePermission;
+}
+
+public final class io/cratis/arc/switching/SwitchingStatus {
+	public static final field Companion Lio/cratis/arc/switching/SwitchingStatus$Companion;
+	public static final field FIXED Ljava/lang/String;
+	public static final field NOT_ALLOWED Ljava/lang/String;
+	public static final field SELECTABLE Ljava/lang/String;
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun component4 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lio/cratis/arc/switching/SwitchingStatus;
+	public static synthetic fun copy$default (Lio/cratis/arc/switching/SwitchingStatus;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lio/cratis/arc/switching/SwitchingStatus;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getOverrides ()Ljava/lang/String;
+	public final fun getRehearsal ()Ljava/lang/String;
+	public final fun getTenant ()Ljava/lang/String;
+	public final fun getUser ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/cratis/arc/switching/SwitchingStatus$Companion {
 }
 
 public abstract interface class io/cratis/arc/tenancy/AsyncTenantsProvider {

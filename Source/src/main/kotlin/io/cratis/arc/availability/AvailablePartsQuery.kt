@@ -10,6 +10,7 @@ import io.cratis.arc.queries.FullyQualifiedQueryName
 import io.cratis.arc.queries.QueryContext
 import io.cratis.arc.queries.QueryPerformer
 import io.cratis.arc.queries.QueryTransportType
+import io.cratis.arc.rehearsals.currentRehearsalContext
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -45,7 +46,7 @@ public class AvailablePartsQuery(private val service: AvailabilityService) : Que
     override suspend fun perform(context: QueryContext): Any {
         val part = context.request.arguments["part"]?.toString()?.takeIf(String::isNotEmpty)
         val arguments = context.request.arguments["arguments"]?.toString()?.takeIf(String::isNotEmpty)?.let(::parse)
-        val caller = AvailabilityCaller(context.tenantId, context.principal)
+        val caller = AvailabilityCaller(context.tenantId, context.principal, emptyMap(), currentRehearsalContext())
         return callbackFlow {
             val changes = Channel<Unit>(Channel.CONFLATED)
             val handle = service.onChanged { changes.trySend(Unit) }
