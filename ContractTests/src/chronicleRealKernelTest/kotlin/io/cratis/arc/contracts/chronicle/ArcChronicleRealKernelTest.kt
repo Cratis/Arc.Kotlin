@@ -7,6 +7,10 @@ import Cratis.Chronicle.Contracts.EventStores.Eventstores
 import Cratis.Chronicle.Contracts.Namespaces.NamespacesOuterClass
 import tools.jackson.databind.JsonNode
 import io.cratis.arc.json.ArcObjectMapper
+import io.cratis.arc.chronicle.ChronicleRehearsals
+import io.cratis.arc.rehearsals.RehearsalContext
+import io.cratis.arc.rehearsals.Rehearsals
+import io.cratis.arc.rehearsals.rehearsal
 import io.cratis.chronicle.ChronicleClient
 import io.cratis.arc.contracts.chronicle.slices.Author
 import io.cratis.arc.contracts.chronicle.slices.AuthorRegistered
@@ -177,6 +181,49 @@ class ArcChronicleRealKernelTest {
                 delay(200)
             }
             assertEquals(expected, replayed, "readModels.getInstances did not return the projected author.")
+        } catch (throwable: Throwable) {
+            throw AssertionError("${throwable.message}\nKernel logs:\n${kernel.logs}", throwable)
+        } finally {
+            client.dispose()
+        }
+    }
+
+    /**
+     * Work in a rehearsal appends to the rehearsal's event store: the rehearsal sees its own author over production's, while
+     * production never sees the rehearsal's.
+     */
+    @Test
+    fun `a rehearsal appends to its own event store and reads production through the overlay`() = runBlocking {
+        val eventStoreName = "ArcRehearsal" + UUID.randomUUID().toString().replace("-", "").take(8)
+        val client = ChronicleClient(
+            ChronicleOptions.fromConnectionString(connectionString)
+                .withArtifactsFrom("io.cratis.arc.contracts.chronicle.slices")
+        )
+        try {
+            val production = client.getEventStore(eventStoreName)
+            production.awaitRegistration()
+            val staging = rehearsal("Staging") { chronicle { it.allowMerge() } }
+            val rehearsals = ChronicleRehearsals(Rehearsals.of(staging))
+            val inStaging = rehearsals.eventStoreFor(production, RehearsalContext(staging))
+            assertEquals("${production.namespace}~staging", inStaging.namespace)
+
+            val inProduction = UUID.randomUUID().toString()
+            val rehearsed = UUID.randomUUID().toString()
+            assertTrue(production.eventLog.append(inProduction, AuthorRegistered("Ursula K. Le Guin")).isSuccess)
+            assertTrue(inStaging.eventLog.append(rehearsed, AuthorRegistered("Octavia E. Butler")).isSuccess)
+
+            val expectedInStaging = setOf(Author(inProduction, "Ursula K. Le Guin"), Author(rehearsed, "Octavia E. Butler"))
+            var seenInStaging: Set<Author> = emptySet()
+            var seenInProduction: Set<Author> = emptySet()
+            var attempts = 0
+            while (attempts++ < 150) {
+                seenInStaging = inStaging.readModels.getInstances(Author::class).toSet()
+                seenInProduction = production.readModels.getInstances(Author::class).toSet()
+                if (seenInStaging == expectedInStaging && seenInProduction.isNotEmpty()) break
+                delay(200)
+            }
+            assertEquals(setOf(Author(inProduction, "Ursula K. Le Guin")), seenInProduction, "Production saw the rehearsal's author.")
+            assertEquals(expectedInStaging, seenInStaging, "The rehearsal did not read its own author over production's.")
         } catch (throwable: Throwable) {
             throw AssertionError("${throwable.message}\nKernel logs:\n${kernel.logs}", throwable)
         } finally {
