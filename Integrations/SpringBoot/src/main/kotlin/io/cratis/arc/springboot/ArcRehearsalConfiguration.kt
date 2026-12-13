@@ -7,11 +7,13 @@ import io.cratis.arc.auditing.Audit
 import io.cratis.arc.auditing.AuditTelemetry
 import io.cratis.arc.auditing.LoggingAudit
 import io.cratis.arc.auditing.RehearsalAuditing
+import io.cratis.arc.authorization.AuthorizationPolicyRegistry
+import io.cratis.arc.rehearsals.RehearsalAvailability
 import io.cratis.arc.rehearsals.RehearsalDefinition
 import io.cratis.arc.rehearsals.RehearsalSelection
 import io.cratis.arc.rehearsals.Rehearsals
 import io.cratis.arc.springboot.rehearsals.RehearsalConfiguration
-import io.cratis.arc.switching.RoleSwitchingPolicy
+import io.cratis.arc.switching.DefaultSwitchingPolicy
 import io.cratis.arc.switching.SwitchingDiscovery
 import io.cratis.arc.switching.SwitchingPolicy
 import org.slf4j.LoggerFactory
@@ -35,10 +37,21 @@ public class ArcRehearsalConfiguration {
     @ConditionalOnMissingBean
     public fun arcRehearsals(definitions: ObjectProvider<RehearsalDefinition>): Rehearsals = Rehearsals(definitions.orderedStream().toList())
 
-    /** Lets callers in the configured roles switch, as far as `cratis.arc.switching` allows. */
+    /**
+     * Decides each rehearsal from what it declares: its availability gates, with the caller's production audiences (through
+     * the application's availability, when it has one), then its authorization policy (an Arc authorization policy).
+     */
     @Bean
     @ConditionalOnMissingBean
-    public fun arcSwitchingPolicy(properties: ArcProperties): SwitchingPolicy = RoleSwitchingPolicy(properties.switching.toOptions())
+    public fun arcSwitchingPolicy(
+        availability: ObjectProvider<RehearsalAvailability>,
+        policies: ObjectProvider<AuthorizationPolicyRegistry>,
+        environment: Environment
+    ): SwitchingPolicy = DefaultSwitchingPolicy(
+        availability.ifAvailable,
+        policies.ifAvailable,
+        ArcProperties.isDevelopmentHost(environment)
+    )
 
     /** Writes audited actions to the `audit` logging category, and to OpenTelemetry when a telemetry bean is present. */
     @Bean
@@ -54,8 +67,13 @@ public class ArcRehearsalConfiguration {
     /** What a caller may select, for the confirmation endpoint AuthProxy calls. */
     @Bean
     @ConditionalOnMissingBean
-    public fun arcRehearsalSelection(rehearsals: Rehearsals, policy: SwitchingPolicy, properties: ArcProperties): RehearsalSelection =
-        RehearsalSelection(rehearsals, policy, properties.switching.toOptions())
+    public fun arcRehearsalSelection(
+        rehearsals: Rehearsals,
+        policy: SwitchingPolicy,
+        properties: ArcProperties,
+        environment: Environment
+    ): RehearsalSelection =
+        RehearsalSelection(rehearsals, policy, properties.switching.toOptions(), ArcProperties.isDevelopmentHost(environment))
 
     /** What a caller can switch, for `GET /.cratis/me`. */
     @Bean
@@ -63,13 +81,11 @@ public class ArcRehearsalConfiguration {
     public fun arcSwitchingDiscovery(
         selection: RehearsalSelection,
         rehearsals: Rehearsals,
-        policy: SwitchingPolicy,
         properties: ArcProperties,
         environment: Environment
     ): SwitchingDiscovery = SwitchingDiscovery(
         selection,
         rehearsals,
-        policy,
         properties.switching.toOptions(),
         ArcProperties.isDevelopmentHost(environment)
     )

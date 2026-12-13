@@ -10,6 +10,10 @@ import io.cratis.arc.authorization.ArcPrincipal;
 import io.cratis.arc.availability.AvailabilityOverrideEncoding;
 import io.cratis.arc.availability.AvailabilityOverrideManifest;
 import io.cratis.arc.availability.AvailabilitySwitch;
+import io.cratis.arc.availability.AvailabilityExpression;
+import io.cratis.arc.java.AsyncSwitchingPolicy;
+import io.cratis.arc.java.AsyncSwitchingPolicyAdapter;
+import io.cratis.arc.rehearsals.RehearsalAccess;
 import io.cratis.arc.rehearsals.RehearsalBuilder;
 import io.cratis.arc.rehearsals.RehearsalContext;
 import io.cratis.arc.rehearsals.RehearsalDefinition;
@@ -19,12 +23,14 @@ import io.cratis.arc.rehearsals.RehearsalResolver;
 import io.cratis.arc.rehearsals.RehearsalTrust;
 import io.cratis.arc.rehearsals.Rehearsals;
 import io.cratis.arc.switching.AvailabilityOverridePermission;
-import io.cratis.arc.switching.RoleSwitchingPolicy;
 import io.cratis.arc.switching.SwitchingOptions;
+import io.cratis.arc.switching.SwitchingPolicy;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -37,18 +43,38 @@ final class RehearsalsJavaConformanceTest {
             .grants("Preview")
             .suspends("Payments/Settlement")
             .chronicle(chronicle -> chronicle.allowMerge())
+            .availableFor("Rehearsers")
+            .available(AvailabilityExpression.availableNot("Suspended"))
+            .authorize("RehearsalUsers")
+            .allowsOverrides(AvailabilityOverridePermission.Narrow, overrides -> overrides.availableFor("Testers").authorize("RehearsalUsers"))
             .build();
-        SwitchingOptions options = new SwitchingOptions(false, true, List.of("Tester"), AvailabilityOverridePermission.Narrow, List.of());
-        RehearsalResolver resolver = new RehearsalResolver(Rehearsals.of(staging), new RoleSwitchingPolicy(options), options, false, false);
+        SwitchingOptions options = new SwitchingOptions(false, true);
+        SwitchingPolicy policy = new AsyncSwitchingPolicyAdapter(new AsyncSwitchingPolicy() {
+            @Override
+            public CompletionStage<RehearsalAccess> accessTo(ArcPrincipal principal, String tenantId, RehearsalDefinition rehearsal) {
+                return CompletableFuture.completedFuture(RehearsalAccess.Selectable);
+            }
+
+            @Override
+            public CompletionStage<AvailabilityOverridePermission> overridePermissionFor(ArcPrincipal principal, String tenantId, RehearsalDefinition rehearsal) {
+                return CompletableFuture.completedFuture(AvailabilityOverridePermission.None);
+            }
+        });
+        RehearsalResolver resolver = new RehearsalResolver(Rehearsals.of(staging), policy, options, true);
 
         ArcPrincipal tester = new ArcPrincipal("ada", true, Set.of("Tester"));
-        RehearsalContext context = resolver.resolve(
+        RehearsalContext context = resolver.resolveWithoutPolicy(
             new RehearsalRequest(tester, Map.of(RehearsalHeaders.REHEARSAL, List.of("staging")))).getContext();
 
         assertEquals("Staging", context.getName().value());
-        assertEquals(RehearsalTrust.Policy, context.getTrust());
-        assertEquals(AvailabilityOverridePermission.Narrow, context.getOverridePermission());
+        assertEquals(RehearsalTrust.Development, context.getTrust());
+        assertEquals(AvailabilityOverridePermission.Widen, context.getOverridePermission());
         assertTrue(context.getRehearsal().getChronicle().getAllowMerge());
+        assertEquals(2, staging.getAccess().getAvailability().size());
+        assertEquals("RehearsalUsers", staging.getAccess().getPolicy());
+        assertEquals(AvailabilityOverridePermission.Narrow, staging.getOverrides().getPermission());
+        assertEquals("RehearsalUsers", staging.getOverrides().getGates().getPolicy());
+        assertEquals("not-available", RehearsalAccess.NotAvailable.getWireName());
     }
 
     @Test

@@ -8,6 +8,7 @@ import io.cratis.arc.commands.CommandHandler
 import io.cratis.arc.metadata.CommandDescriptor
 import io.cratis.arc.metadata.QueryDescriptor
 import io.cratis.arc.queries.QueryPerformer
+import io.cratis.arc.rehearsals.RehearsalAvailability
 import io.cratis.arc.rehearsals.RehearsalContext
 
 /** A command or read model that is not available to the caller, as clients know it. */
@@ -49,13 +50,14 @@ public fun sliceLocation(segments: List<String>): Triple<String, String, String>
  * Decides every command and query over the caller; one gate, run before everything else.
  *
  * The commands and queries are read the first time they are needed, so a host can register them after this exists.
+ * It also decides the availability gates of rehearsals, with the caller's production audiences.
  */
 public class AvailabilityService(
     public val options: AvailabilityOptions,
     private val commands: () -> Collection<CommandHandler>,
     private val queries: () -> Collection<QueryPerformer>,
     private val segmentsToSkip: () -> Int = { 0 }
-) {
+) : RehearsalAvailability {
     /** Decides the given commands and queries. */
     @JvmOverloads
     public constructor(
@@ -162,15 +164,37 @@ public class AvailabilityService(
     public suspend fun decide(caller: AvailabilityCaller, part: AvailabilityPart, arguments: Any? = null): AvailabilityDecision =
         decide(caller, layers(caller.rehearsal), part, arguments)
 
-    private suspend fun decide(caller: AvailabilityCaller, layers: AvailabilityLayers, part: AvailabilityPart, arguments: Any?): AvailabilityDecision {
+    /**
+     * Whether every one of the [gates] holds for [principal] in [tenantId], with the audiences it holds in production: the
+     * subject carries no rehearsal and neither a preset nor overrides apply. No gates, or a gate that cannot be decided,
+     * is not available.
+     */
+    override suspend fun isAvailableTo(principal: ArcPrincipal, tenantId: String?, gates: List<AvailabilityExpression>): Boolean {
+        if (gates.isEmpty()) return false
+        val environment = environmentOf(AvailabilityCaller(tenantId, principal), AvailabilityLayers.NONE, null, includeSuspensions = false)
+        return try {
+            gatesHold(gates, environment)
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            throw AvailabilityFailure("The availability of a rehearsal could not be decided", error)
+        }
+    }
+
+    private suspend fun environmentOf(
+        caller: AvailabilityCaller,
+        layers: AvailabilityLayers,
+        arguments: Any?,
+        includeSuspensions: Boolean = true
+    ): AvailabilityEnvironment {
         val ambient = HashMap<String, Any?>(caller.ambient)
         ambient["tenant"] = caller.tenantId ?: AbsentValue
         ambient["identity"] = mapOf("user" to caller.principal.name, "isSystem" to false)
         if (arguments != null) ambient["arguments"] = arguments
         val rehearsal = caller.rehearsal.name?.value()
         val subject = AvailabilitySubject(caller.tenantId, caller.principal.name, rehearsal)
-        val environment = try {
-            val source = options.suspensionSource
+        return try {
+            val source = options.suspensionSource.takeIf { includeSuspensions }
             val suspended = source?.suspended()?.toList().orEmpty() +
                 if (rehearsal != null && source is RehearsalSuspensionSource) source.suspendedIn(rehearsal) else emptyList()
             AvailabilityEnvironment(
@@ -187,6 +211,10 @@ public class AvailabilityService(
         } catch (error: Exception) {
             throw AvailabilityFailure("The availability could not be decided", error)
         }
+    }
+
+    private suspend fun decide(caller: AvailabilityCaller, layers: AvailabilityLayers, part: AvailabilityPart, arguments: Any?): AvailabilityDecision {
+        val environment = environmentOf(caller, layers, arguments)
         // A suspension comes first and is never overridable, neither a real one nor one of the rehearsal preset.
         if (isSuspendedBy(part, environment.suspended) || layers.suspendsByPreset(part)) {
             return AvailabilityDecision(isAvailable = false, isSuspended = true)

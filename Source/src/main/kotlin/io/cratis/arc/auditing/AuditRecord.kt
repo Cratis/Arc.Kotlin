@@ -13,5 +13,7 @@ public data class AuditRecord @JvmOverloads constructor(
     /** The rehearsal, or `null` for production. Only a valid rehearsal name is ever recorded. */
     public val rehearsal: String?,
     /** More about the action, such as the trust or the override permission. */
-    public val detail: String? = null
+    public val detail: String? = null,
+    /** Why a selection or revalidation was refused, in its wire form such as `not-available` or `forbidden`; `null` otherwise. */
+    public val refusal: String? = null
 )

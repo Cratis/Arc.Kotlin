@@ -5,6 +5,7 @@ package io.cratis.arc.auditing
 
 import io.cratis.arc.authorization.ArcPrincipal
 import io.cratis.arc.rehearsals.RehearsalContext
+import io.cratis.arc.rehearsals.RehearsalRefusal
 import io.cratis.arc.rehearsals.RehearsalTrust
 import io.cratis.arc.rehearsals.SelectableRehearsals
 import io.cratis.arc.rehearsals.SelectionPurpose
@@ -67,6 +68,22 @@ class RehearsalAuditingTest {
         assertEquals(
             listOf(AuditAction.RehearsalSelectionConfirmed, AuditAction.RehearsalSelectionRefused, AuditAction.RehearsalRevalidationRefused),
             records.map(AuditRecord::action)
+        )
+        assertEquals(listOf(null, "forbidden", "forbidden"), records.map(AuditRecord::refusal))
+    }
+
+    @Test
+    fun `a refusal carries why, and a refused request is audited only for an authenticated caller naming a valid rehearsal`() {
+        auditing.selection(ada, "acme", SelectionPurpose.Select, "Demo", SelectableRehearsals(emptyList(), "none", "not-available"))
+        auditing.refused(ada, "acme", "Staging", RehearsalRefusal.NotAvailable)
+        auditing.refused(ArcPrincipal.anonymous(), "acme", "Staging", RehearsalRefusal.NotPermitted)
+        auditing.refused(ada, "acme", "not valid", RehearsalRefusal.Malformed)
+        assertEquals(
+            listOf(
+                AuditRecord(AuditAction.RehearsalSelectionRefused, "ada-id", "acme", "Demo", "none", "not-available"),
+                AuditRecord(AuditAction.RehearsalSelectionRefused, "ada-id", "acme", "Staging", refusal = "not-available")
+            ),
+            records
         )
     }
 

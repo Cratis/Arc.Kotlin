@@ -154,6 +154,8 @@ public class ArcWebAutoConfiguration {
         tenantIdResolver: TenantIdResolver,
         tenantAccessEvaluator: TenantAccessEvaluator,
         proofVerifier: ObjectProvider<ArcRehearsalProofVerifier>,
+        coroutineScope: ArcApplicationCoroutineScope,
+        objectMapper: ObjectMapper,
         properties: ArcProperties
     ): FilterRegistrationBean<ArcRehearsalFilter> {
         return FilterRegistrationBean(
@@ -163,6 +165,8 @@ public class ArcWebAutoConfiguration {
                 principalFactory,
                 ArcTenantResolutionService(tenantIdResolver, tenantAccessEvaluator, properties),
                 proofVerifier.ifAvailable,
+                coroutineScope,
+                objectMapper,
                 properties
             )
         ).also { registration ->
@@ -319,7 +323,7 @@ public class ArcWebAutoConfiguration {
                 )
             )
         }
-        registerRehearsalRoutes(routes, principalFactory, tenantResolution, objectMapper, properties, environment)
+        registerRehearsalRoutes(routes, principalFactory, tenantResolution, objectMapper, coroutineScope, properties, environment)
         val commandHandlers = handlers.snapshot()
         val commandNamespaceCounts = commandHandlers.groupingBy { handler ->
             handler.metadata.location.drop(endpointOptions.segmentsToSkipForRoute).joinToString(".")
@@ -445,20 +449,22 @@ public class ArcWebAutoConfiguration {
         principalFactory: ArcPrincipalFactory,
         tenantResolution: ArcTenantResolutionService,
         objectMapper: ObjectMapper,
+        coroutineScope: ArcApplicationCoroutineScope,
         properties: ArcProperties,
         environment: Environment
     ) {
         val isDevelopment = ArcProperties.isDevelopmentHost(environment)
+        val responses = ArcAsyncJsonResponses(coroutineScope, objectMapper, properties)
+        val selection = applicationContext.getBeanProvider(RehearsalSelection::class.java).ifAvailable
         applicationContext.getBeanProvider(Rehearsals::class.java).ifAvailable?.let { rehearsals ->
             register(
                 routes,
                 REHEARSALS_ROUTE,
                 GET_METHOD,
                 "Arc rehearsals",
-                ArcRehearsalsHttpRequestHandler(rehearsals, isDevelopment, principalFactory, objectMapper)
+                ArcRehearsalsHttpRequestHandler(rehearsals, selection, isDevelopment, principalFactory, tenantResolution, responses)
             )
         }
-        val selection = applicationContext.getBeanProvider(RehearsalSelection::class.java).ifAvailable
         val auditing = applicationContext.getBeanProvider(RehearsalAuditing::class.java).ifAvailable
         if (selection != null && auditing != null && properties.switching.toOptions().isSelectionOffered) {
             register(
@@ -466,7 +472,7 @@ public class ArcWebAutoConfiguration {
                 SELECTABLE_REHEARSALS_ROUTE,
                 GET_METHOD,
                 "Arc selectable rehearsals",
-                ArcSelectableRehearsalsHttpRequestHandler(selection, auditing, principalFactory, tenantResolution, objectMapper, properties)
+                ArcSelectableRehearsalsHttpRequestHandler(selection, auditing, principalFactory, tenantResolution, responses)
             )
         }
         applicationContext.getBeanProvider(AvailabilityService::class.java).ifAvailable?.let { service ->

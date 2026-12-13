@@ -14,11 +14,12 @@ import io.cratis.arc.switching.SwitchingPolicy
  * - A Development host accepts the headers as sent, with the `widen` permission ([RehearsalTrust.Development]).
  * - Behind AuthProxy ([forwardedIdentityEnabled]) nothing else is trusted: a rehearsal header without the proof is refused.
  * - Otherwise the application lock [SwitchingOptions.allowRehearsalSwitching] and the [SwitchingPolicy] decide
- *   ([RehearsalTrust.Policy]).
+ *   ([RehearsalTrust.Policy]): the rehearsal must be available to the caller and the caller must satisfy its policy.
+ *   Overrides are applied only inside a rehearsal that allows them; production always runs as declared.
  *
  * A rehearsal that is not allowed is refused, never silently ignored. The [RehearsalHeaders.BRANCH] header is never read.
  */
-public class RehearsalResolver(
+public class RehearsalResolver @JvmOverloads constructor(
     private val rehearsals: Rehearsals,
     private val policy: SwitchingPolicy,
     private val options: SwitchingOptions,
@@ -26,41 +27,47 @@ public class RehearsalResolver(
     private val forwardedIdentityEnabled: Boolean = false
 ) {
     /** Resolves [request]. */
-    public fun resolve(request: RehearsalRequest): RehearsalResolution {
-        val (requested, malformed) = read(request, RehearsalHeaders.REHEARSAL)
-        val (sentOverrides, overridesMalformed) = read(request, RehearsalHeaders.AVAILABILITY_OVERRIDES)
-        val overrides = if (overridesMalformed) null else sentOverrides
-        if (malformed || (requested != null && !RehearsalName.isValid(requested))) {
+    public suspend fun resolve(request: RehearsalRequest): RehearsalResolution {
+        resolveWithoutPolicy(request)?.let { return it }
+        val read = read(request)
+        val rehearsal = rehearsals.find(read.requested)!!
+        policy.accessTo(request.principal, request.tenantId, rehearsal).refusal?.let {
+            return RehearsalResolution.refused(it, read.requested)
+        }
+        val permission = policy.overridePermissionFor(request.principal, request.tenantId, rehearsal)
+        return accept(rehearsal.name.value(), read.overrides, permission, RehearsalTrust.Policy, read.overridesMalformed)
+    }
+
+    /**
+     * Resolves [request] when that needs no [SwitchingPolicy], so a host can admit most requests without suspending; `null`
+     * when the policy has to decide, and [resolve] must be used.
+     */
+    public fun resolveWithoutPolicy(request: RehearsalRequest): RehearsalResolution? {
+        val read = read(request)
+        val requested = read.requested
+        if (read.malformed || (requested != null && !RehearsalName.isValid(requested))) {
             return RehearsalResolution.refused(RehearsalRefusal.Malformed, requested)
         }
-
         request.proof?.let { proof ->
             val permission = AvailabilityOverridePermission.fromWire(proof.availabilityOverridePermission) ?: AvailabilityOverridePermission.None
-            return accept(proof.rehearsal, proof.availabilityOverrides, permission, RehearsalTrust.Proof, overridesMalformed)
+            return accept(proof.rehearsal, proof.availabilityOverrides, permission, RehearsalTrust.Proof, read.overridesMalformed)
         }
-
         if (isDevelopment) {
-            return accept(requested, overrides, AvailabilityOverridePermission.Widen, RehearsalTrust.Development, overridesMalformed)
+            return accept(requested, read.overrides, AvailabilityOverridePermission.Widen, RehearsalTrust.Development, read.overridesMalformed)
         }
-
+        val overridesSent = read.overrides != null || read.overridesMalformed
         if (forwardedIdentityEnabled) {
-            // Behind AuthProxy only what it proves is trusted; it strips these headers from callers.
-            return if (requested == null) {
-                accept(null, null, AvailabilityOverridePermission.None, RehearsalTrust.Default, overrides != null || overridesMalformed)
-            } else {
-                RehearsalResolution.refused(RehearsalRefusal.NotProven, requested)
-            }
+            // Behind AuthProxy only what its proof covers is trusted; it strips these headers from callers.
+            return if (requested == null) production(overridesSent) else RehearsalResolution.refused(RehearsalRefusal.NotProven, requested)
         }
-
-        val permission = policy.overridePermissionFor(request.principal)
-        if (requested == null) {
-            return accept(null, overrides, permission, RehearsalTrust.Policy, overridesMalformed)
-        }
-        val rehearsal = rehearsals.find(requested) ?: return RehearsalResolution.refused(RehearsalRefusal.Undeclared, requested)
+        if (requested == null) return production(overridesSent)
+        rehearsals.find(requested) ?: return RehearsalResolution.refused(RehearsalRefusal.Undeclared, requested)
         if (!options.allowRehearsalSwitching) return RehearsalResolution.refused(RehearsalRefusal.SwitchingNotAllowed, requested)
-        if (!policy.canSelectRehearsal(request.principal, rehearsal)) return RehearsalResolution.refused(RehearsalRefusal.NotPermitted, requested)
-        return accept(rehearsal.name.value(), overrides, permission, RehearsalTrust.Policy, overridesMalformed)
+        return null
     }
+
+    private fun production(overridesDropped: Boolean): RehearsalResolution =
+        accept(null, null, AvailabilityOverridePermission.None, RehearsalTrust.Default, overridesDropped)
 
     private fun accept(
         rehearsalName: String?,
@@ -72,12 +79,16 @@ public class RehearsalResolver(
         val rehearsal = rehearsalName?.let { rehearsals.find(it) ?: return RehearsalResolution.refused(RehearsalRefusal.Undeclared, it) }
         val keep = permission != AvailabilityOverridePermission.None && sentOverrides != null
         val overrides = if (keep) sentOverrides else null
-        // Production without overrides needs no trust, whoever decided it.
-        val effectiveTrust = if (rehearsal == null && overrides == null && trust == RehearsalTrust.Policy) RehearsalTrust.Default else trust
         return RehearsalResolution.accepted(
-            RehearsalContext(rehearsal, overrides, permission, effectiveTrust),
+            RehearsalContext(rehearsal, overrides, permission, trust),
             dropped || (sentOverrides != null && !keep)
         )
+    }
+
+    private fun read(request: RehearsalRequest): ReadHeaders {
+        val (requested, malformed) = read(request, RehearsalHeaders.REHEARSAL)
+        val (overrides, overridesMalformed) = read(request, RehearsalHeaders.AVAILABILITY_OVERRIDES)
+        return ReadHeaders(requested, malformed, if (overridesMalformed) null else overrides, overridesMalformed)
     }
 
     // One value, trimmed; an empty value is absent and more than one value is malformed.
@@ -89,4 +100,6 @@ public class RehearsalResolver(
             else -> values[0].trim().takeIf(String::isNotEmpty) to false
         }
     }
+
+    private data class ReadHeaders(val requested: String?, val malformed: Boolean, val overrides: String?, val overridesMalformed: Boolean)
 }

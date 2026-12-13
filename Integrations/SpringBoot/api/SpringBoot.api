@@ -212,10 +212,10 @@ public class io/cratis/arc/springboot/ArcRehearsalConfiguration {
 	public fun arcRehearsalAuditing (Lio/cratis/arc/auditing/Audit;Lorg/springframework/beans/factory/ObjectProvider;)Lio/cratis/arc/auditing/RehearsalAuditing;
 	public fun arcRehearsalConfiguration (Lorg/springframework/core/env/Environment;Lio/cratis/arc/rehearsals/Rehearsals;)Lio/cratis/arc/springboot/rehearsals/RehearsalConfiguration;
 	public fun arcRehearsalConfigurationReport (Lio/cratis/arc/springboot/rehearsals/RehearsalConfiguration;)Lorg/springframework/context/ApplicationListener;
-	public fun arcRehearsalSelection (Lio/cratis/arc/rehearsals/Rehearsals;Lio/cratis/arc/switching/SwitchingPolicy;Lio/cratis/arc/springboot/ArcProperties;)Lio/cratis/arc/rehearsals/RehearsalSelection;
+	public fun arcRehearsalSelection (Lio/cratis/arc/rehearsals/Rehearsals;Lio/cratis/arc/switching/SwitchingPolicy;Lio/cratis/arc/springboot/ArcProperties;Lorg/springframework/core/env/Environment;)Lio/cratis/arc/rehearsals/RehearsalSelection;
 	public fun arcRehearsals (Lorg/springframework/beans/factory/ObjectProvider;)Lio/cratis/arc/rehearsals/Rehearsals;
-	public fun arcSwitchingDiscovery (Lio/cratis/arc/rehearsals/RehearsalSelection;Lio/cratis/arc/rehearsals/Rehearsals;Lio/cratis/arc/switching/SwitchingPolicy;Lio/cratis/arc/springboot/ArcProperties;Lorg/springframework/core/env/Environment;)Lio/cratis/arc/switching/SwitchingDiscovery;
-	public fun arcSwitchingPolicy (Lio/cratis/arc/springboot/ArcProperties;)Lio/cratis/arc/switching/SwitchingPolicy;
+	public fun arcSwitchingDiscovery (Lio/cratis/arc/rehearsals/RehearsalSelection;Lio/cratis/arc/rehearsals/Rehearsals;Lio/cratis/arc/springboot/ArcProperties;Lorg/springframework/core/env/Environment;)Lio/cratis/arc/switching/SwitchingDiscovery;
+	public fun arcSwitchingPolicy (Lorg/springframework/beans/factory/ObjectProvider;Lorg/springframework/beans/factory/ObjectProvider;Lorg/springframework/core/env/Environment;)Lio/cratis/arc/switching/SwitchingPolicy;
 }
 
 public abstract interface class io/cratis/arc/springboot/ArcRehearsalProofVerifier {
@@ -224,16 +224,10 @@ public abstract interface class io/cratis/arc/springboot/ArcRehearsalProofVerifi
 
 public final class io/cratis/arc/springboot/ArcSwitchingProperties {
 	public fun <init> ()V
-	public fun getOverridePermission ()Lio/cratis/arc/switching/AvailabilityOverridePermission;
-	public fun getOverrideRoles ()Ljava/util/List;
-	public fun getRehearsalRoles ()Ljava/util/List;
 	public fun isAllowRehearsalSwitching ()Z
 	public fun isAllowTenantSwitching ()Z
 	public fun setAllowRehearsalSwitching (Z)V
 	public fun setAllowTenantSwitching (Z)V
-	public fun setOverridePermission (Lio/cratis/arc/switching/AvailabilityOverridePermission;)V
-	public fun setOverrideRoles (Ljava/util/List;)V
-	public fun setRehearsalRoles (Ljava/util/List;)V
 	public fun toOptions ()Lio/cratis/arc/switching/SwitchingOptions;
 }
 

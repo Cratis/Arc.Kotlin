@@ -10,6 +10,8 @@ import io.cratis.arc.auditing.AuditRecord
 import io.cratis.arc.authentication.AuthenticationHandler
 import io.cratis.arc.authentication.AuthenticationResult
 import io.cratis.arc.authorization.ArcPrincipal
+import io.cratis.arc.authorization.AuthorizationPolicy
+import io.cratis.arc.authorization.AuthorizationResult
 import io.cratis.arc.availability.AvailabilityDefinition
 import io.cratis.arc.availability.AvailabilityExpression
 import io.cratis.arc.availability.AvailabilityLayers
@@ -24,6 +26,7 @@ import io.cratis.arc.identity.IdentityProviderContext
 import io.cratis.arc.rehearsals.RehearsalDefinition
 import io.cratis.arc.rehearsals.RehearsalHeaders
 import io.cratis.arc.rehearsals.rehearsal
+import io.cratis.arc.switching.AvailabilityOverridePermission
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -49,12 +52,7 @@ import tools.jackson.databind.ObjectMapper
 @SpringBootTest(
     classes = [ArcRehearsalHostingTests.Application::class],
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-    properties = [
-        "cratis.arc.switching.allow-rehearsal-switching=true",
-        "cratis.arc.switching.rehearsal-roles=Tester",
-        "cratis.arc.switching.override-permission=narrow",
-        "cratis.arc.switching.override-roles=Tester"
-    ]
+    properties = ["cratis.arc.switching.allow-rehearsal-switching=true"]
 )
 internal class ArcRehearsalHostingTests {
     @LocalServerPort
@@ -122,11 +120,24 @@ internal class ArcRehearsalHostingTests {
     }
 
     @Test
-    fun `a rehearsal the caller may not select or the application does not declare is refused with 403`() {
-        assertEquals(403, execute("Staging", token = OTHER).statusCode())
-        assertEquals(403, execute("Staging", token = null).statusCode())
-        assertEquals(403, execute("Demo").statusCode())
-        assertEquals(403, execute("Production").statusCode())
+    fun `a rehearsal the caller may not select is refused with 403 and why, and the refusal is audited`() {
+        fun refusal(response: HttpResponse<String>): String {
+            assertEquals(403, response.statusCode(), response.body())
+            return json(response).path("refusal").asString()
+        }
+        assertEquals("forbidden", refusal(execute("Staging", token = OTHER)))
+        assertEquals("forbidden", refusal(execute("Staging", token = null)))
+        assertEquals("not-available", refusal(execute("Closed")))
+        assertEquals("undeclared", refusal(execute("Demo")))
+        assertEquals("undeclared", refusal(execute("Production")))
+        assertEquals(
+            listOf(
+                AuditRecord(AuditAction.RehearsalSelectionRefused, "bob", null, "Staging", refusal = "forbidden"),
+                AuditRecord(AuditAction.RehearsalSelectionRefused, "ada", null, "Closed", refusal = "not-available"),
+                AuditRecord(AuditAction.RehearsalSelectionRefused, "ada", null, "Demo", refusal = "undeclared")
+            ),
+            audited.toList()
+        )
     }
 
     @Test
@@ -139,15 +150,19 @@ internal class ArcRehearsalHostingTests {
     }
 
     @Test
-    fun `the declared rehearsals are listed to an authenticated caller`() {
+    fun `the declared rehearsals are listed to an authenticated caller with whether it may select each`() {
         assertEquals(401, send("GET", "/.cratis/rehearsals", token = null).statusCode())
         val response = send("GET", "/.cratis/rehearsals")
         assertEquals(200, response.statusCode(), response.body())
         assertEquals("no-store", response.headers().firstValue("Cache-Control").orElse(""))
-        val staging = json(response).iterator().asSequence().single()
+        val (closed, staging) = json(response).iterator().asSequence().toList()
         assertEquals("Staging", staging.path("name").asString())
         assertEquals(listOf("Plus"), strings(staging.path("grants")))
         assertEquals(listOf("Fleet/Billing"), strings(staging.path("suspends")))
+        assertEquals("selectable", staging.path("access").asString())
+        assertEquals("not-available", closed.path("access").asString())
+        val forOther = json(send("GET", "/.cratis/rehearsals", token = OTHER)).iterator().asSequence().toList()
+        assertEquals(listOf("not-available", "forbidden"), forOther.map { it.path("access").asString() })
     }
 
     @Test
@@ -160,7 +175,12 @@ internal class ArcRehearsalHostingTests {
 
         val other = send("GET", "/.cratis/rehearsals/selectable?purpose=revalidate&rehearsal=Staging", token = OTHER)
         assertEquals(emptyList<String>(), strings(json(other).path("rehearsals")))
-        assertEquals(AuditAction.RehearsalRevalidationRefused, audited.last().action)
+        assertEquals("forbidden", json(other).path("refusal").asString())
+        assertEquals(AuditRecord(AuditAction.RehearsalRevalidationRefused, "bob", null, "Staging", "none", "forbidden"), audited.last())
+
+        val closed = send("GET", "/.cratis/rehearsals/selectable?purpose=select&rehearsal=Closed")
+        assertEquals("not-available", json(closed).path("refusal").asString())
+        assertEquals("not-available", audited.last().refusal)
 
         assertEquals(400, send("GET", "/.cratis/rehearsals/selectable?purpose=other").statusCode())
         assertEquals(401, send("GET", "/.cratis/rehearsals/selectable?purpose=select", token = null).statusCode())
@@ -191,7 +211,9 @@ internal class ArcRehearsalHostingTests {
             availability.overrideManifest,
             mapOf(slice to AvailabilitySwitch.Off, "audience:Plus" to AvailabilitySwitch.On)
         )
-        val response = send("GET", "/.cratis/availability/model", overrides = off)
+        val inProduction = json(send("GET", "/.cratis/availability/model", overrides = off))
+        assertTrue(inProduction.path("overrides").path("disabledPaths").isEmpty)
+        val response = send("GET", "/.cratis/availability/model", rehearsal = "Staging", overrides = off)
         assertEquals(200, response.statusCode(), response.body())
         val model = json(response)
         assertEquals(availability.overrideManifest.version, model.path("manifestVersion").asString())
@@ -207,7 +229,7 @@ internal class ArcRehearsalHostingTests {
         fun javaFixtureModule(): ArcArtifactModule = JavaFixtureArcArtifactModule()
 
         @Bean
-        fun memory(): InMemoryAvailability = InMemoryAvailability()
+        fun memory(): InMemoryAvailability = InMemoryAvailability().also { it.grantToSystem("Rehearsers") }
 
         @Bean
         fun availability(memory: InMemoryAvailability): AvailabilityOptions = AvailabilityOptions(
@@ -220,6 +242,17 @@ internal class ArcRehearsalHostingTests {
         fun staging(): RehearsalDefinition = rehearsal("Staging") {
             grants("Plus")
             suspends("Fleet/Billing")
+            availableFor("Rehearsers")
+            authorize("RehearsalUsers")
+            allowsOverrides(AvailabilityOverridePermission.Narrow) { it.authorize("RehearsalUsers") }
+        }
+
+        @Bean
+        fun closed(): RehearsalDefinition = rehearsal("Closed") { availableFor("Nobody") }
+
+        @Bean("RehearsalUsers")
+        fun rehearsalUsers(): AuthorizationPolicy = AuthorizationPolicy { principal ->
+            if (principal.isInRole("Tester")) AuthorizationResult.success() else AuthorizationResult.failure("Testers only.")
         }
 
         @Bean

@@ -6,6 +6,7 @@ package io.cratis.arc.springboot
 import io.cratis.arc.auditing.RehearsalAuditing
 import io.cratis.arc.authorization.ArcPrincipal
 import io.cratis.arc.availability.AvailabilityService
+import io.cratis.arc.rehearsals.RehearsalAccess
 import io.cratis.arc.rehearsals.RehearsalModel
 import io.cratis.arc.rehearsals.RehearsalSelection
 import io.cratis.arc.rehearsals.Rehearsals
@@ -20,59 +21,72 @@ internal const val REHEARSALS_ROUTE = "/.cratis/rehearsals"
 internal const val SELECTABLE_REHEARSALS_ROUTE = "/.cratis/rehearsals/selectable"
 internal const val AVAILABILITY_MODEL_ROUTE = "/.cratis/availability/model"
 
-/** `GET /.cratis/rehearsals`: the declared rehearsals and their presets. Open in Development, authenticated elsewhere. */
+/**
+ * `GET /.cratis/rehearsals`: the declared rehearsals, their presets and, for the caller, whether it may select each one
+ * (`selectable`, `not-available` or `forbidden`). Open in Development, authenticated elsewhere.
+ */
 internal class ArcRehearsalsHttpRequestHandler(
     private val rehearsals: Rehearsals,
+    private val selection: RehearsalSelection?,
     private val isDevelopment: Boolean,
     private val principalFactory: ArcPrincipalFactory,
-    private val objectMapper: ObjectMapper
+    private val tenantResolution: ArcTenantResolutionService,
+    private val responses: ArcAsyncJsonResponses
 ) : HttpRequestHandler {
     override fun handleRequest(request: HttpServletRequest, response: HttpServletResponse) {
-        noStore(response)
-        if (!isDevelopment && !principalFactory.create(request, emptyList()).isAuthenticated) {
-            response.status = HttpServletResponse.SC_UNAUTHORIZED
-            return
+        val principal = principalFactory.create(request, emptyList())
+        val tenant = tenantOf(tenantResolution, request, principal)
+        responses.respond(request, response) {
+            if (!isDevelopment && !principal.isAuthenticated) {
+                ArcJsonResult(HttpServletResponse.SC_UNAUTHORIZED)
+            } else {
+                ArcJsonResult(
+                    HttpServletResponse.SC_OK,
+                    rehearsals.all.map { rehearsal ->
+                        RehearsalModel.from(rehearsal, selection?.accessTo(principal, tenant, rehearsal) ?: RehearsalAccess.Forbidden)
+                    }
+                )
+            }
         }
-        writeJson(response, objectMapper, rehearsals.all.map(RehearsalModel::from))
     }
 }
 
 /**
  * `GET /.cratis/rehearsals/selectable?purpose=select|revalidate&rehearsal=<Name>`: the rehearsals the caller may select and
- * how far it may override availability. AuthProxy calls it with the caller's identity to confirm a selection. It needs an
- * authenticated caller and is mapped only when rehearsal switching or an override permission is configured.
+ * how far it may override availability inside the one asked for, or why that one is refused (`refusal`). AuthProxy calls
+ * it with the caller's identity to confirm a selection. It needs an authenticated caller and is mapped only when rehearsal
+ * switching is allowed.
  */
 internal class ArcSelectableRehearsalsHttpRequestHandler(
     private val selection: RehearsalSelection,
     private val auditing: RehearsalAuditing,
     private val principalFactory: ArcPrincipalFactory,
     private val tenantResolution: ArcTenantResolutionService,
-    private val objectMapper: ObjectMapper,
-    private val properties: ArcProperties
+    private val responses: ArcAsyncJsonResponses
 ) : HttpRequestHandler {
     override fun handleRequest(request: HttpServletRequest, response: HttpServletResponse) {
-        noStore(response)
         val purpose = SelectionPurpose.fromWire(request.getParameter("purpose"))
-        if (purpose == null) {
-            response.status = HttpServletResponse.SC_BAD_REQUEST
-            return
+        val requested = request.getParameter("rehearsal")
+        val principal = principalFactory.create(request, emptyList())
+        val tenant = tenantOf(tenantResolution, request, principal)
+        responses.respond(request, response) {
+            when {
+                purpose == null -> ArcJsonResult(HttpServletResponse.SC_BAD_REQUEST)
+                !principal.isAuthenticated -> ArcJsonResult(HttpServletResponse.SC_UNAUTHORIZED)
+                else -> {
+                    val selectable = selection.selectableFor(principal, tenant, requested)
+                    auditing.selection(principal, tenant, purpose, requested, selectable)
+                    ArcJsonResult(HttpServletResponse.SC_OK, selectable)
+                }
+            }
         }
-        val switching = properties.switching
-        val principal = principalFactory.create(request, switching.rehearsalRoles + switching.overrideRoles)
-        if (!principal.isAuthenticated) {
-            response.status = HttpServletResponse.SC_UNAUTHORIZED
-            return
-        }
-        val selectable = selection.selectableFor(principal)
-        auditing.selection(principal, tenantOf(request, principal), purpose, request.getParameter("rehearsal"), selectable)
-        writeJson(response, objectMapper, selectable)
     }
+}
 
-    private fun tenantOf(request: HttpServletRequest, principal: ArcPrincipal): String? = try {
-        tenantResolution.resolve(request, principal).value
-    } catch (_: Exception) {
-        null
-    }
+private fun tenantOf(tenantResolution: ArcTenantResolutionService, request: HttpServletRequest, principal: ArcPrincipal): String? = try {
+    tenantResolution.resolve(request, principal).value
+} catch (_: Exception) {
+    null
 }
 
 /**

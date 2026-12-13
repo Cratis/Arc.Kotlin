@@ -9,23 +9,49 @@ import io.cratis.arc.switching.SwitchingOptions
 import io.cratis.arc.switching.SwitchingPolicy
 
 /**
- * What a caller may select: the rehearsals the switching policy lets it run in, and how far it may override availability.
+ * What a caller may select: the rehearsals it may run in, and how far it may override availability inside the one it asks
+ * for. Outside Development the application lock [SwitchingOptions.allowRehearsalSwitching] must be open; then the
+ * [SwitchingPolicy] decides each rehearsal.
  *
  * AuthProxy confirms a selection against this through `GET /.cratis/rehearsals/selectable` before it writes the headers.
  */
-public class RehearsalSelection(
+public class RehearsalSelection @JvmOverloads constructor(
     private val rehearsals: Rehearsals,
     private val policy: SwitchingPolicy,
-    private val options: SwitchingOptions
+    private val options: SwitchingOptions,
+    private val isDevelopment: Boolean = false
 ) {
-    /** What [principal] may select. An anonymous caller may select nothing. */
-    public fun selectableFor(principal: ArcPrincipal): SelectableRehearsals {
-        val selectable = if (options.allowRehearsalSwitching && principal.isAuthenticated) {
-            rehearsals.all.filter { policy.canSelectRehearsal(principal, it) }.map { it.name.value() }
-        } else {
-            emptyList()
+    /** Why [principal], in the tenant [tenantId], may not select [rehearsal], or `null` when it may. */
+    public suspend fun refusalFor(principal: ArcPrincipal, tenantId: String?, rehearsal: RehearsalDefinition): RehearsalRefusal? {
+        if (!isDevelopment && !options.allowRehearsalSwitching) return RehearsalRefusal.SwitchingNotAllowed
+        return policy.accessTo(principal, tenantId, rehearsal).refusal
+    }
+
+    /** Whether [principal] may select [rehearsal]; a closed application lock reads as `forbidden`. */
+    public suspend fun accessTo(principal: ArcPrincipal, tenantId: String?, rehearsal: RehearsalDefinition): RehearsalAccess =
+        when (refusalFor(principal, tenantId, rehearsal)) {
+            null -> RehearsalAccess.Selectable
+            RehearsalRefusal.NotAvailable -> RehearsalAccess.NotAvailable
+            else -> RehearsalAccess.Forbidden
         }
-        val permission = if (principal.isAuthenticated) policy.overridePermissionFor(principal) else AvailabilityOverridePermission.None
-        return SelectableRehearsals(selectable, permission.wireName)
+
+    /**
+     * What [principal] may select, and for the rehearsal [requested] (when given) the override permission inside it or why it
+     * is refused. Without [requested], the permission is `none`: production always runs as declared.
+     */
+    @JvmOverloads
+    public suspend fun selectableFor(principal: ArcPrincipal, tenantId: String?, requested: String? = null): SelectableRehearsals {
+        val selectable = ArrayList<String>()
+        val refusals = HashMap<String, RehearsalRefusal>()
+        for (rehearsal in rehearsals.all) {
+            val refusal = refusalFor(principal, tenantId, rehearsal)
+            if (refusal == null) selectable += rehearsal.name.value() else refusals[rehearsal.name.physicalName] = refusal
+        }
+        val none = AvailabilityOverridePermission.None.wireName
+        if (requested.isNullOrBlank()) return SelectableRehearsals(selectable, none)
+        val definition = requested.takeIf(RehearsalName::isValid)?.let(rehearsals::find)
+            ?: return SelectableRehearsals(selectable, none, RehearsalRefusal.Undeclared.wireName)
+        refusals[definition.name.physicalName]?.let { return SelectableRehearsals(selectable, none, it.wireName) }
+        return SelectableRehearsals(selectable, policy.overridePermissionFor(principal, tenantId, definition).wireName)
     }
 }

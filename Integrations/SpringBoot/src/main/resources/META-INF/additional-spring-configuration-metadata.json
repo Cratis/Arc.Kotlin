@@ -33,7 +33,7 @@
     {
       "name": "cratis.arc.switching",
       "type": "io.cratis.arc.springboot.ArcSwitchingProperties",
-      "description": "What a caller may switch outside Development: tenants, rehearsals, and availability overrides. Everything is off by default."
+      "description": "What a caller may switch outside Development: tenants and rehearsals. Everything is off by default; who may select a rehearsal and override availability inside it is declared on the rehearsal."
     }
   ],
   "properties": [
@@ -48,22 +48,6 @@
       "type": "java.lang.Boolean",
       "defaultValue": false,
       "description": "The application lock for rehearsal selection outside Development."
-    },
-    {
-      "name": "cratis.arc.switching.rehearsal-roles",
-      "type": "java.util.List<java.lang.String>",
-      "description": "Roles that may select a rehearsal; any authenticated caller when empty."
-    },
-    {
-      "name": "cratis.arc.switching.override-permission",
-      "type": "io.cratis.arc.switching.AvailabilityOverridePermission",
-      "defaultValue": "none",
-      "description": "How far callers in the override roles may override availability: none, narrow (switch off only) or widen (switch on and off)."
-    },
-    {
-      "name": "cratis.arc.switching.override-roles",
-      "type": "java.util.List<java.lang.String>",
-      "description": "Roles that get the override permission; any authenticated caller when empty."
     },
     {
       "name": "cratis.arc.platform-identity.enabled",

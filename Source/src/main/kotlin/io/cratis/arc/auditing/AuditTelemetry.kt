@@ -34,6 +34,9 @@ public interface AuditTelemetry {
         /** The span event attribute holding the audited action. */
         public const val ACTION: String = "cratis.audit.action"
 
+        /** The span event attribute holding why a selection or revalidation was refused. */
+        public const val REFUSAL: String = "cratis.audit.refusal"
+
         /** Telemetry that goes nowhere. */
         @JvmStatic
         public val NONE: AuditTelemetry = object : AuditTelemetry {

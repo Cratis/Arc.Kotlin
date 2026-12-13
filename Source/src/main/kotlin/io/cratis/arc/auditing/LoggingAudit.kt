@@ -7,7 +7,7 @@ import org.slf4j.LoggerFactory
 
 /**
  * The default [Audit]: an information entry in the `audit` logging category, with the action, its stable event identifier,
- * the subject, the tenant, the rehearsal and the detail as structured key-value pairs; and the record handed to [telemetry].
+ * the subject, the tenant, the rehearsal, the refusal and the detail as structured key-value pairs; and the record handed to [telemetry].
  */
 public class LoggingAudit @JvmOverloads constructor(private val telemetry: AuditTelemetry = AuditTelemetry.NONE) : Audit {
     private val logger = LoggerFactory.getLogger(AuditTelemetry.CATEGORY)
@@ -19,13 +19,14 @@ public class LoggingAudit @JvmOverloads constructor(private val telemetry: Audit
             .addKeyValue("subject", record.subject)
             .addKeyValue("tenant", record.tenant)
             .addKeyValue("rehearsal", record.rehearsal)
+            .addKeyValue("refusal", record.refusal)
             .addKeyValue("detail", record.detail)
-            .log(MESSAGE_TEMPLATE, record.action.name, record.subject, record.tenant, record.rehearsal, record.detail)
+            .log(MESSAGE_TEMPLATE, record.action.name, record.subject, record.tenant, record.rehearsal, record.refusal, record.detail)
         telemetry.recorded(record)
     }
 
     public companion object {
         /** The message of an audit entry; the same in every Arc implementation. */
-        public const val MESSAGE_TEMPLATE: String = "Audit {}: subject '{}', tenant '{}', rehearsal '{}', {}"
+        public const val MESSAGE_TEMPLATE: String = "Audit {}: subject '{}', tenant '{}', rehearsal '{}', refusal '{}', {}"
     }
 }

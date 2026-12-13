@@ -94,6 +94,12 @@ public suspend fun decideAvailability(part: AvailabilityPart, environment: Avail
     return AvailabilityDecision(outcome == AvailabilityOutcome.Available, causes = if (outcome == AvailabilityOutcome.Available) emptyList() else causes)
 }
 
+/** Whether every one of the [gates] holds over [environment]; an undecided gate does not hold. Suspensions do not apply. */
+internal suspend fun gatesHold(gates: List<AvailabilityExpression>, environment: AvailabilityEnvironment): Boolean {
+    val (outcome, _) = AvailabilityEvaluation(environment).all(gates, emptyList())
+    return outcome == AvailabilityOutcome.Available
+}
+
 /** Whether any of the [suspended] paths covers [part] or its owner. */
 internal fun isSuspendedBy(part: AvailabilityPart, suspended: Collection<String>): Boolean = suspended.any { path ->
     covers(path, part.path, part.name) || (part.owner != null && covers(path, part.ownerPath!!, part.owner))

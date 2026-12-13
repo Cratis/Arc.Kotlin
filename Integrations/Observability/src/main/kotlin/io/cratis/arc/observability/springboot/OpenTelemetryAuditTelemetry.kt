@@ -27,6 +27,7 @@ internal class OpenTelemetryAuditTelemetry : AuditTelemetry {
         val attributes = Attributes.builder().put(AuditTelemetry.ACTION, record.action.name)
         record.tenant?.let { attributes.put(AuditTelemetry.TENANT, it) }
         record.rehearsal?.let { attributes.put(AuditTelemetry.REHEARSAL, it) }
+        record.refusal?.let { attributes.put(AuditTelemetry.REFUSAL, it) }
         span.addEvent(AuditTelemetry.SPAN_EVENT, attributes.build())
     }
 }
