@@ -104,6 +104,8 @@ Availability overrides outside Development apply only inside a rehearsal that de
 
 A host counts as behind AuthProxy when `cratis.arc.forwarded-identity.enabled` or `cratis.arc.platform-identity.enabled` is on, or an `ArcRehearsalProofVerifier` bean is registered. With [signed forwarded identity](security.mdx#verify-the-authproxy-signed-forwarded-identity) on, Arc verifies the AuthProxy proof itself and trusts a rehearsal only under a v3 proof. Without a verifier, such a host refuses every rehearsal header and drops every override. [Signed forwarded identity v2](security.mdx#verify-the-signed-forwarded-identity-v2) does not cover the rehearsal, so a host with only v2 on is not behind AuthProxy here, and a rehearsal header is decided by the switching policy, as on Arc for .NET.
 
+Clients without a browser never send a rehearsal header. AuthProxy selects their rehearsal: from a rehearsal claim in the token (an identity provider app role or scope such as `rehearsal:Staging`) for delegated clients such as an MCP server, otherwise from its client registration mapping (`client_id` to rehearsal) for machine clients, otherwise production. It forwards the selection in `x-cratis-rehearsal` under the v3 proof, which Arc trusts like a browser's selection. Personal access tokens are issued for one rehearsal, and an on-behalf session runs in the rehearsal it is pinned to.
+
 The rehearsal follows the request into its handler, its query and its observable query, and every coroutine they start. Read it with `currentRehearsal()`, and run work the application starts itself in a rehearsal, such as handling an event of it, with `withRehearsal(context) { ... }`.
 
 ## Give a rehearsal its own configuration
@@ -215,4 +217,4 @@ branch.discard()
 
 ## What Arc for Kotlin does not do yet
 
-Arc for Kotlin does not let a token claim or client registration choose a rehearsal. Reactors run in their event's rehearsal only through `RehearsalReactors` or the command side-effect handler; the Chronicle.Kotlin client offers no observer delivery scope Arc could install for every reactor.
+Reactors run in their event's rehearsal only through `RehearsalReactors` or the command side-effect handler; the Chronicle.Kotlin client offers no observer delivery scope Arc could install for every reactor.
