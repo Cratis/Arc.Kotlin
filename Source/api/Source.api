@@ -1200,6 +1200,7 @@ public final class io/cratis/arc/commands/CommandContext {
 	public final fun getExposeExceptionDetails ()Z
 	public final fun getPrincipal ()Lio/cratis/arc/authorization/ArcPrincipal;
 	public final fun getProvidedValues ()Ljava/util/List;
+	public final fun getRehearsal ()Lio/cratis/arc/rehearsals/RehearsalContext;
 	public final fun getResponse ()Ljava/lang/Object;
 	public final fun getServiceResolver ()Lio/cratis/arc/commands/ServiceResolver;
 	public final fun getTenantId ()Ljava/lang/String;
@@ -2922,6 +2923,7 @@ public final class io/cratis/arc/queries/QueryContext {
 	public final fun getExposeExceptionDetails ()Z
 	public final fun getPrincipal ()Lio/cratis/arc/authorization/ArcPrincipal;
 	public final fun getQueryName ()Lio/cratis/arc/queries/FullyQualifiedQueryName;
+	public final fun getRehearsal ()Lio/cratis/arc/rehearsals/RehearsalContext;
 	public final fun getRequest ()Lio/cratis/arc/queries/QueryRequest;
 	public final fun getServiceResolver ()Lio/cratis/arc/commands/ServiceResolver;
 	public final fun getTenantId ()Ljava/lang/String;

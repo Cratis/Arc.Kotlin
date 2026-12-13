@@ -155,8 +155,20 @@ The value is `v1.<manifestVersion>.<bits>`: two bits per entry (`00` none, `01` 
 
 Arc records each confirmed or refused selection, each refused revalidation, each request refused for its rehearsal (as a refused selection, for an authenticated caller naming a valid rehearsal), each request a Development host or the switching policy let into a rehearsal, and each use of overrides. A refusal carries why, in its wire form. The default `Audit` writes an information entry to the `audit` logging category with a stable `eventId` (9100 to 9107) and the subject, tenant, rehearsal, refusal and detail as key-value pairs; the span event carries the refusal as `cratis.audit.refusal`. With the [observability starter](observability.md) and the OpenTelemetry API on the classpath, each record is also a `cratis.audit` event on the current span, and every request span carries `cratis.tenant`, `cratis.rehearsal` and `cratis.selection.elevated`.
 
+With `io.cratis:arc-chronicle-spring-boot-starter`, each record is also appended to the production event log of its tenant as an event of the same name (`RehearsalSelectionRefused`, `NonDefaultContextAccepted`, ...) carrying the tenant, rehearsal, detail and refusal, keyed by the subject (`anonymous` without one), as Arc on .NET appends them. Audit events always go to production, so merging or deleting a rehearsal cannot lose them.
+
 Register your own `Audit` bean to send records elsewhere. Only a valid rehearsal name is recorded, and a failure to record is logged and never fails the request.
+
+## Work in a rehearsal with Chronicle
+
+With `io.cratis:arc-chronicle-spring-boot-starter`, a rehearsal is a Chronicle rehearsal of the tenant's namespace, through the Chronicle.Kotlin rehearsal API:
+
+- **Appending.** A command running in a rehearsal appends its events to the rehearsal's event store, `{namespace}~{rehearsal}`, never to production. Read models it resolves by command key, and compliance releases of the query's read models, come from the rehearsal's event store too.
+- **Registration.** Each rehearsal is registered in the namespace before it is first used, with its merge setting: `chronicle { it.allowMerge() }` lets the rehearsal be merged into production. A failed registration is logged and tried again on the next use; Chronicle registers a rehearsal on its first append anyway, with merging off.
+- **Events.** Chronicle records the rehearsal on each event; `EventContext.rehearsal` names it.
+- **Reactors.** `ChronicleCommandSideEffectHandler` runs the commands a reactor hands off in the rehearsal of the event, so they append to the rehearsal and resolve its configuration. For other reactor work, inject `RehearsalReactors` and wrap it in `runIn(eventContext) { ... }`, so `RehearsalOptions.current()` and `RehearsalInstances.current()` resolve the rehearsal's configuration.
+- **Read models.** Chronicle projects a rehearsal's events into read models suffixed `~{rehearsal}` in the namespace's read-model database and overlays them on production. Arc reads Chronicle read models through Chronicle, which serves the overlay.
 
 ## What Arc for Kotlin does not do yet
 
-Arc for Kotlin does not let a token claim or client registration choose a rehearsal, and does not overlay read models or link rehearsals to Chronicle. The `Chronicle` setting of a rehearsal is declared, not acted on.
+Arc for Kotlin does not let a token claim or client registration choose a rehearsal. Read models an application reads through Spring Data JPA or Spring Data MongoDB are not overlaid: such queries read production in a rehearsal. Reactors run in their event's rehearsal only through `RehearsalReactors` or the command side-effect handler; the Chronicle.Kotlin client offers no observer delivery scope Arc could install for every reactor.

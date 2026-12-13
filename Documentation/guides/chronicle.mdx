@@ -110,6 +110,8 @@ Pass the reactor type and Chronicle `EventContext` to the handler. By default, A
 
 This helper is an explicit side-effect boundary. It does not make every value returned by a reactor an Arc command and does not bypass command validation or authorization.
 
+The commands run in the [rehearsal](rehearsals.md#work-in-a-rehearsal-with-chronicle) of the event, so the events they return are appended to that rehearsal's event store; events of production run in production.
+
 ## Test without a Chronicle kernel
 
 Add `io.cratis:arc-testing` in the test configuration alongside the Chronicle integration. The Chronicle module registers a `CommandScenarioExtender` through `ServiceLoader`, so `CommandScenario` receives an in-memory event log automatically:

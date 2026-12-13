@@ -209,6 +209,28 @@ internal class ChronicleArcAutoConfigurationTests {
             .run { context -> assertThat(context).doesNotHaveBean(ReadModelNamingPolicy::class.java) }
     }
 
+    @Test
+    fun `rehearsals reach Chronicle, and audited actions are appended to Chronicle unless the application audits itself`() {
+        val arc = ApplicationContextRunner()
+            .withConfiguration(
+                AutoConfigurations.of(ChronicleArcAuditAutoConfiguration::class.java, ChronicleArcAutoConfiguration::class.java)
+            )
+            .withBean(IEventStore::class.java, { mockk(relaxed = true) })
+            .withBean(io.cratis.arc.springboot.ArcApplicationCoroutineScope::class.java, { io.cratis.arc.springboot.ArcApplicationCoroutineScope(1) })
+            .withBean(io.cratis.arc.rehearsals.Rehearsals::class.java, { io.cratis.arc.rehearsals.Rehearsals.of(io.cratis.arc.rehearsals.rehearsal("Staging")) })
+        arc.run { context ->
+            assertThat(context).hasNotFailed()
+            assertThat(context.getBean(io.cratis.arc.auditing.Audit::class.java))
+                .isInstanceOf(io.cratis.arc.chronicle.auditing.ChronicleAudit::class.java)
+            assertThat(context).hasSingleBean(io.cratis.arc.chronicle.ChronicleRehearsals::class.java)
+            assertThat(context).hasSingleBean(io.cratis.arc.chronicle.RehearsalReactors::class.java)
+        }
+        val own = io.cratis.arc.auditing.Audit { }
+        arc.withBean(io.cratis.arc.auditing.Audit::class.java, { own }).run { context ->
+            assertSame(own, context.getBean(io.cratis.arc.auditing.Audit::class.java))
+        }
+    }
+
     private fun namingPolicy(name: String): NamingPolicy = object : NamingPolicy {
         override fun getReadModelName(readModelType: Class<*>): String = name
     }

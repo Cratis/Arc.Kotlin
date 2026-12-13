@@ -7,6 +7,8 @@ public final class io/cratis/arc/chronicle/ChronicleCommandExecutionScope : io/c
 public final class io/cratis/arc/chronicle/ChronicleCommandResponseValueHandler : io/cratis/arc/commands/CommandResponseValueHandler {
 	public fun <init> (Lio/cratis/arc/chronicle/TenantEventStoreResolver;Lio/cratis/arc/commands/CommandHandlerRegistry;)V
 	public fun <init> (Lio/cratis/arc/chronicle/TenantEventStoreResolver;Lio/cratis/arc/commands/CommandHandlerRegistry;Lio/cratis/arc/chronicle/ChronicleCommandTransaction;)V
+	public fun <init> (Lio/cratis/arc/chronicle/TenantEventStoreResolver;Lio/cratis/arc/commands/CommandHandlerRegistry;Lio/cratis/arc/chronicle/ChronicleCommandTransaction;Lio/cratis/arc/chronicle/ChronicleRehearsals;)V
+	public synthetic fun <init> (Lio/cratis/arc/chronicle/TenantEventStoreResolver;Lio/cratis/arc/commands/CommandHandlerRegistry;Lio/cratis/arc/chronicle/ChronicleCommandTransaction;Lio/cratis/arc/chronicle/ChronicleRehearsals;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun <init> (Lio/cratis/chronicle/IEventStore;Lio/cratis/arc/commands/CommandHandlerRegistry;)V
 	public fun <init> (Lio/cratis/chronicle/IEventStore;Lio/cratis/arc/commands/CommandHandlerRegistry;Lio/cratis/arc/chronicle/ChronicleCommandTransaction;)V
 	public fun canHandle (Lio/cratis/arc/commands/CommandContext;Ljava/lang/Object;)Z
@@ -57,6 +59,8 @@ public final class io/cratis/arc/chronicle/ChronicleCommandScenarios {
 
 public final class io/cratis/arc/chronicle/ChronicleCommandSideEffectHandler {
 	public fun <init> (Lio/cratis/arc/commands/CommandPipeline;Lio/cratis/arc/commands/CommandHandlerRegistry;Lio/cratis/arc/commands/ServiceResolver;Lkotlinx/coroutines/CoroutineScope;)V
+	public fun <init> (Lio/cratis/arc/commands/CommandPipeline;Lio/cratis/arc/commands/CommandHandlerRegistry;Lio/cratis/arc/commands/ServiceResolver;Lkotlinx/coroutines/CoroutineScope;Lio/cratis/arc/chronicle/ChronicleRehearsals;)V
+	public synthetic fun <init> (Lio/cratis/arc/commands/CommandPipeline;Lio/cratis/arc/commands/CommandHandlerRegistry;Lio/cratis/arc/commands/ServiceResolver;Lkotlinx/coroutines/CoroutineScope;Lio/cratis/arc/chronicle/ChronicleRehearsals;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun canHandle (Ljava/lang/Object;)Z
 	public final fun execute (Ljava/lang/Object;Ljava/lang/Class;Lio/cratis/chronicle/events/EventContext;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun executeAsync (Ljava/lang/Object;Ljava/lang/Class;Lio/cratis/chronicle/events/EventContext;)Ljava/util/concurrent/CompletionStage;
@@ -73,7 +77,8 @@ public final class io/cratis/arc/chronicle/ChronicleCommandTransaction {
 public final class io/cratis/arc/chronicle/ChronicleReadModelForCommandResolver : io/cratis/arc/queries/CanResolveReadModelForCommand {
 	public fun <init> (Ljava/lang/Iterable;Lio/cratis/arc/chronicle/TenantEventStoreResolver;Lkotlinx/coroutines/CoroutineScope;)V
 	public fun <init> (Ljava/lang/Iterable;Lio/cratis/arc/chronicle/TenantEventStoreResolver;Lkotlinx/coroutines/CoroutineScope;Lio/cratis/arc/queries/ReadModelForCommandOwnership;)V
-	public synthetic fun <init> (Ljava/lang/Iterable;Lio/cratis/arc/chronicle/TenantEventStoreResolver;Lkotlinx/coroutines/CoroutineScope;Lio/cratis/arc/queries/ReadModelForCommandOwnership;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/Iterable;Lio/cratis/arc/chronicle/TenantEventStoreResolver;Lkotlinx/coroutines/CoroutineScope;Lio/cratis/arc/queries/ReadModelForCommandOwnership;Lio/cratis/arc/chronicle/ChronicleRehearsals;)V
+	public synthetic fun <init> (Ljava/lang/Iterable;Lio/cratis/arc/chronicle/TenantEventStoreResolver;Lkotlinx/coroutines/CoroutineScope;Lio/cratis/arc/queries/ReadModelForCommandOwnership;Lio/cratis/arc/chronicle/ChronicleRehearsals;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun <init> (Ljava/lang/Iterable;Lio/cratis/chronicle/IEventStore;Lkotlinx/coroutines/CoroutineScope;)V
 	public fun <init> (Ljava/lang/Iterable;Lio/cratis/chronicle/IEventStore;Lkotlinx/coroutines/CoroutineScope;Lio/cratis/arc/queries/ReadModelForCommandOwnership;)V
 	public synthetic fun <init> (Ljava/lang/Iterable;Lio/cratis/chronicle/IEventStore;Lkotlinx/coroutines/CoroutineScope;Lio/cratis/arc/queries/ReadModelForCommandOwnership;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -84,10 +89,34 @@ public final class io/cratis/arc/chronicle/ChronicleReadModelForCommandResolver 
 
 public final class io/cratis/arc/chronicle/ChronicleReadModelInterceptor : io/cratis/arc/queries/InterceptReadModel {
 	public fun <init> (Ljava/lang/Iterable;Lio/cratis/arc/chronicle/TenantEventStoreResolver;Lkotlinx/coroutines/CoroutineScope;)V
+	public fun <init> (Ljava/lang/Iterable;Lio/cratis/arc/chronicle/TenantEventStoreResolver;Lkotlinx/coroutines/CoroutineScope;Lio/cratis/arc/chronicle/ChronicleRehearsals;)V
+	public synthetic fun <init> (Ljava/lang/Iterable;Lio/cratis/arc/chronicle/TenantEventStoreResolver;Lkotlinx/coroutines/CoroutineScope;Lio/cratis/arc/chronicle/ChronicleRehearsals;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun <init> (Ljava/lang/Iterable;Lio/cratis/chronicle/IEventStore;Lkotlinx/coroutines/CoroutineScope;)V
 	public fun intercept (Ljava/lang/Object;Lio/cratis/arc/queries/QueryContext;)Ljava/util/concurrent/CompletionStage;
 	public fun order ()I
 	public fun readModelType ()Ljava/lang/Class;
+}
+
+public final class io/cratis/arc/chronicle/ChronicleRehearsals {
+	public static final field Companion Lio/cratis/arc/chronicle/ChronicleRehearsals$Companion;
+	public static final field SEPARATOR C
+	public fun <init> ()V
+	public fun <init> (Lio/cratis/arc/rehearsals/Rehearsals;)V
+	public fun <init> (Lio/cratis/arc/rehearsals/Rehearsals;Lkotlin/jvm/functions/Function1;)V
+	public synthetic fun <init> (Lio/cratis/arc/rehearsals/Rehearsals;Lkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun contextOf (Lio/cratis/chronicle/events/EventContext;)Lio/cratis/arc/rehearsals/RehearsalContext;
+	public final fun eventStoreFor (Lio/cratis/chronicle/IEventStore;Lio/cratis/arc/rehearsals/RehearsalContext;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static final fun namespaceOf (Ljava/lang/String;Lio/cratis/arc/rehearsals/RehearsalName;)Ljava/lang/String;
+	public static final fun productionOf (Ljava/lang/String;)Ljava/lang/String;
+	public final fun register (Lio/cratis/chronicle/IEventStore;Lio/cratis/arc/rehearsals/RehearsalDefinition;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun registerAll (Lio/cratis/chronicle/IEventStore;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static final fun rehearsalOfNamespace (Ljava/lang/String;)Ljava/lang/String;
+}
+
+public final class io/cratis/arc/chronicle/ChronicleRehearsals$Companion {
+	public final fun namespaceOf (Ljava/lang/String;Lio/cratis/arc/rehearsals/RehearsalName;)Ljava/lang/String;
+	public final fun productionOf (Ljava/lang/String;)Ljava/lang/String;
+	public final fun rehearsalOfNamespace (Ljava/lang/String;)Ljava/lang/String;
 }
 
 public final class io/cratis/arc/chronicle/ChronicleScenarioEvent {
@@ -129,8 +158,10 @@ public final class io/cratis/arc/chronicle/EventsWithConcurrencyScopesBuilder {
 }
 
 public final class io/cratis/arc/chronicle/EventsWithConcurrencyScopesCommandResponseValueHandler : io/cratis/arc/commands/CommandResponseValueHandler {
+	public fun <init> (Lio/cratis/arc/chronicle/TenantEventStoreResolver;)V
 	public fun <init> (Lio/cratis/arc/chronicle/TenantEventStoreResolver;Lio/cratis/arc/chronicle/ChronicleCommandTransaction;)V
-	public synthetic fun <init> (Lio/cratis/arc/chronicle/TenantEventStoreResolver;Lio/cratis/arc/chronicle/ChronicleCommandTransaction;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lio/cratis/arc/chronicle/TenantEventStoreResolver;Lio/cratis/arc/chronicle/ChronicleCommandTransaction;Lio/cratis/arc/chronicle/ChronicleRehearsals;)V
+	public synthetic fun <init> (Lio/cratis/arc/chronicle/TenantEventStoreResolver;Lio/cratis/arc/chronicle/ChronicleCommandTransaction;Lio/cratis/arc/chronicle/ChronicleRehearsals;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun <init> (Lio/cratis/chronicle/IEventStore;)V
 	public fun <init> (Lio/cratis/chronicle/IEventStore;Lio/cratis/arc/chronicle/ChronicleCommandTransaction;)V
 	public fun canHandle (Lio/cratis/arc/commands/CommandContext;Ljava/lang/Object;)Z
@@ -141,6 +172,12 @@ public abstract interface annotation class io/cratis/arc/chronicle/ExecuteComman
 	public abstract fun roles ()[Ljava/lang/String;
 }
 
+public final class io/cratis/arc/chronicle/RehearsalReactors {
+	public fun <init> (Lio/cratis/arc/chronicle/ChronicleRehearsals;)V
+	public final fun contextOf (Lio/cratis/chronicle/events/EventContext;)Lio/cratis/arc/rehearsals/RehearsalContext;
+	public final fun runIn (Lio/cratis/chronicle/events/EventContext;Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
 public abstract interface class io/cratis/arc/chronicle/TenantEventStoreProvider {
 	public abstract fun provide (Ljava/lang/String;)Lio/cratis/chronicle/IEventStore;
 }
@@ -149,16 +186,161 @@ public abstract interface class io/cratis/arc/chronicle/TenantEventStoreResolver
 	public abstract fun resolve (Ljava/lang/String;)Lio/cratis/chronicle/IEventStore;
 }
 
+public final class io/cratis/arc/chronicle/auditing/AvailabilityOverridesUsed {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lio/cratis/arc/chronicle/auditing/AvailabilityOverridesUsed;
+	public static synthetic fun copy$default (Lio/cratis/arc/chronicle/auditing/AvailabilityOverridesUsed;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lio/cratis/arc/chronicle/auditing/AvailabilityOverridesUsed;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDetail ()Ljava/lang/String;
+	public final fun getRehearsal ()Ljava/lang/String;
+	public final fun getTenant ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/cratis/arc/chronicle/auditing/ChronicleAudit : io/cratis/arc/auditing/Audit {
+	public static final field ANONYMOUS_EVENT_SOURCE Ljava/lang/String;
+	public static final field Companion Lio/cratis/arc/chronicle/auditing/ChronicleAudit$Companion;
+	public fun <init> (Lio/cratis/arc/auditing/Audit;Lio/cratis/arc/chronicle/TenantEventStoreResolver;Lkotlinx/coroutines/CoroutineScope;)V
+	public fun record (Lio/cratis/arc/auditing/AuditRecord;)V
+	public static final fun toEvent (Lio/cratis/arc/auditing/AuditRecord;)Ljava/lang/Object;
+}
+
+public final class io/cratis/arc/chronicle/auditing/ChronicleAudit$Companion {
+	public final fun toEvent (Lio/cratis/arc/auditing/AuditRecord;)Ljava/lang/Object;
+}
+
+public final class io/cratis/arc/chronicle/auditing/NonDefaultContextAccepted {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lio/cratis/arc/chronicle/auditing/NonDefaultContextAccepted;
+	public static synthetic fun copy$default (Lio/cratis/arc/chronicle/auditing/NonDefaultContextAccepted;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lio/cratis/arc/chronicle/auditing/NonDefaultContextAccepted;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDetail ()Ljava/lang/String;
+	public final fun getRehearsal ()Ljava/lang/String;
+	public final fun getTenant ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/cratis/arc/chronicle/auditing/RehearsalRevalidationRefused {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun component4 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lio/cratis/arc/chronicle/auditing/RehearsalRevalidationRefused;
+	public static synthetic fun copy$default (Lio/cratis/arc/chronicle/auditing/RehearsalRevalidationRefused;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lio/cratis/arc/chronicle/auditing/RehearsalRevalidationRefused;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDetail ()Ljava/lang/String;
+	public final fun getRefusal ()Ljava/lang/String;
+	public final fun getRehearsal ()Ljava/lang/String;
+	public final fun getTenant ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/cratis/arc/chronicle/auditing/RehearsalSelectionConfirmed {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lio/cratis/arc/chronicle/auditing/RehearsalSelectionConfirmed;
+	public static synthetic fun copy$default (Lio/cratis/arc/chronicle/auditing/RehearsalSelectionConfirmed;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lio/cratis/arc/chronicle/auditing/RehearsalSelectionConfirmed;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDetail ()Ljava/lang/String;
+	public final fun getRehearsal ()Ljava/lang/String;
+	public final fun getTenant ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/cratis/arc/chronicle/auditing/RehearsalSelectionRefused {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun component4 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lio/cratis/arc/chronicle/auditing/RehearsalSelectionRefused;
+	public static synthetic fun copy$default (Lio/cratis/arc/chronicle/auditing/RehearsalSelectionRefused;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lio/cratis/arc/chronicle/auditing/RehearsalSelectionRefused;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDetail ()Ljava/lang/String;
+	public final fun getRefusal ()Ljava/lang/String;
+	public final fun getRehearsal ()Ljava/lang/String;
+	public final fun getTenant ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/cratis/arc/chronicle/auditing/TenantRevalidationRefused {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lio/cratis/arc/chronicle/auditing/TenantRevalidationRefused;
+	public static synthetic fun copy$default (Lio/cratis/arc/chronicle/auditing/TenantRevalidationRefused;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lio/cratis/arc/chronicle/auditing/TenantRevalidationRefused;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDetail ()Ljava/lang/String;
+	public final fun getRehearsal ()Ljava/lang/String;
+	public final fun getTenant ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/cratis/arc/chronicle/auditing/TenantSelectionConfirmed {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lio/cratis/arc/chronicle/auditing/TenantSelectionConfirmed;
+	public static synthetic fun copy$default (Lio/cratis/arc/chronicle/auditing/TenantSelectionConfirmed;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lio/cratis/arc/chronicle/auditing/TenantSelectionConfirmed;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDetail ()Ljava/lang/String;
+	public final fun getRehearsal ()Ljava/lang/String;
+	public final fun getTenant ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/cratis/arc/chronicle/auditing/TenantSelectionRefused {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lio/cratis/arc/chronicle/auditing/TenantSelectionRefused;
+	public static synthetic fun copy$default (Lio/cratis/arc/chronicle/auditing/TenantSelectionRefused;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lio/cratis/arc/chronicle/auditing/TenantSelectionRefused;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDetail ()Ljava/lang/String;
+	public final fun getRehearsal ()Ljava/lang/String;
+	public final fun getTenant ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public class io/cratis/arc/chronicle/springboot/ChronicleArcAuditAutoConfiguration {
+	public fun <init> ()V
+	public fun chronicleAudit (Lorg/springframework/beans/factory/ObjectProvider;Lio/cratis/arc/springboot/ArcApplicationCoroutineScope;Lorg/springframework/beans/factory/ObjectProvider;)Lio/cratis/arc/auditing/Audit;
+}
+
 public class io/cratis/arc/chronicle/springboot/ChronicleArcAutoConfiguration {
 	public fun <init> ()V
 	public fun arcReadModelNamingPolicy (Lio/cratis/arc/naming/NamingPolicy;)Lio/cratis/chronicle/readModels/ReadModelNamingPolicy;
 	public fun chronicleCommandExecutionScope (Lio/cratis/arc/chronicle/ChronicleCommandTransaction;)Lio/cratis/arc/chronicle/ChronicleCommandExecutionScope;
-	public fun chronicleCommandResponseValueHandler (Lio/cratis/arc/chronicle/TenantEventStoreResolver;Lio/cratis/arc/commands/CommandHandlerRegistry;Lio/cratis/arc/chronicle/ChronicleCommandTransaction;)Lio/cratis/arc/chronicle/ChronicleCommandResponseValueHandler;
-	public fun chronicleCommandSideEffectHandler (Lio/cratis/arc/commands/CommandPipeline;Lio/cratis/arc/commands/CommandHandlerRegistry;Lio/cratis/arc/commands/ServiceResolver;Lio/cratis/arc/springboot/ArcApplicationCoroutineScope;)Lio/cratis/arc/chronicle/ChronicleCommandSideEffectHandler;
+	public fun chronicleCommandResponseValueHandler (Lio/cratis/arc/chronicle/TenantEventStoreResolver;Lio/cratis/arc/commands/CommandHandlerRegistry;Lio/cratis/arc/chronicle/ChronicleCommandTransaction;Lio/cratis/arc/chronicle/ChronicleRehearsals;)Lio/cratis/arc/chronicle/ChronicleCommandResponseValueHandler;
+	public fun chronicleCommandSideEffectHandler (Lio/cratis/arc/commands/CommandPipeline;Lio/cratis/arc/commands/CommandHandlerRegistry;Lio/cratis/arc/commands/ServiceResolver;Lio/cratis/arc/springboot/ArcApplicationCoroutineScope;Lio/cratis/arc/chronicle/ChronicleRehearsals;)Lio/cratis/arc/chronicle/ChronicleCommandSideEffectHandler;
 	public fun chronicleCommandTransaction ()Lio/cratis/arc/chronicle/ChronicleCommandTransaction;
-	public fun chronicleReadModelForCommandResolver (Lio/cratis/chronicle/ChronicleOptions;Lio/cratis/arc/chronicle/TenantEventStoreResolver;Lio/cratis/arc/springboot/ArcApplicationCoroutineScope;)Lio/cratis/arc/chronicle/ChronicleReadModelForCommandResolver;
-	public fun chronicleReadModelInterceptor (Lio/cratis/chronicle/ChronicleOptions;Lio/cratis/arc/chronicle/TenantEventStoreResolver;Lio/cratis/arc/springboot/ArcApplicationCoroutineScope;)Lio/cratis/arc/chronicle/ChronicleReadModelInterceptor;
-	public fun eventsWithConcurrencyScopesCommandResponseValueHandler (Lio/cratis/arc/chronicle/TenantEventStoreResolver;Lio/cratis/arc/chronicle/ChronicleCommandTransaction;)Lio/cratis/arc/chronicle/EventsWithConcurrencyScopesCommandResponseValueHandler;
+	public fun chronicleReadModelForCommandResolver (Lio/cratis/chronicle/ChronicleOptions;Lio/cratis/arc/chronicle/TenantEventStoreResolver;Lio/cratis/arc/springboot/ArcApplicationCoroutineScope;Lio/cratis/arc/chronicle/ChronicleRehearsals;)Lio/cratis/arc/chronicle/ChronicleReadModelForCommandResolver;
+	public fun chronicleReadModelInterceptor (Lio/cratis/chronicle/ChronicleOptions;Lio/cratis/arc/chronicle/TenantEventStoreResolver;Lio/cratis/arc/springboot/ArcApplicationCoroutineScope;Lio/cratis/arc/chronicle/ChronicleRehearsals;)Lio/cratis/arc/chronicle/ChronicleReadModelInterceptor;
+	public fun chronicleRehearsals (Lorg/springframework/beans/factory/ObjectProvider;)Lio/cratis/arc/chronicle/ChronicleRehearsals;
+	public fun eventsWithConcurrencyScopesCommandResponseValueHandler (Lio/cratis/arc/chronicle/TenantEventStoreResolver;Lio/cratis/arc/chronicle/ChronicleCommandTransaction;Lio/cratis/arc/chronicle/ChronicleRehearsals;)Lio/cratis/arc/chronicle/EventsWithConcurrencyScopesCommandResponseValueHandler;
+	public fun rehearsalReactors (Lio/cratis/arc/chronicle/ChronicleRehearsals;)Lio/cratis/arc/chronicle/RehearsalReactors;
 	public fun tenantEventStoreResolver (Lio/cratis/chronicle/IEventStore;Lorg/springframework/beans/factory/ObjectProvider;)Lio/cratis/arc/chronicle/TenantEventStoreResolver;
 }
 

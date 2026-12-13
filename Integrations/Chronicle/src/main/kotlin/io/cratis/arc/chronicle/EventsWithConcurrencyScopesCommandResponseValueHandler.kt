@@ -13,10 +13,14 @@ import io.cratis.chronicle.IEventStore
 import io.cratis.chronicle.events.EventType
 import kotlinx.coroutines.CancellationException
 
-/** Appends [EventsWithConcurrencyScopes] as one atomic Chronicle batch. */
-public class EventsWithConcurrencyScopesCommandResponseValueHandler(
+/**
+ * Appends [EventsWithConcurrencyScopes] as one atomic Chronicle batch; a command running in a rehearsal appends to the
+ * rehearsal's event store, through [rehearsals].
+ */
+public class EventsWithConcurrencyScopesCommandResponseValueHandler @JvmOverloads constructor(
     private val eventStoreResolver: TenantEventStoreResolver,
-    private val transactions: ChronicleCommandTransaction? = null
+    private val transactions: ChronicleCommandTransaction? = null,
+    private val rehearsals: ChronicleRehearsals = ChronicleRehearsals()
 ) : CommandResponseValueHandler {
     /** Creates a handler backed by one tenant-safe event store. */
     public constructor(eventStore: IEventStore) : this(tenantEventStoreResolver(eventStore))
@@ -49,10 +53,8 @@ public class EventsWithConcurrencyScopesCommandResponseValueHandler(
         return appendResultsToCommandResult(context, results, response.events.size)
     }
 
-    private fun resolveEventStore(context: CommandContext): IEventStore? = try {
-        eventStoreResolver.resolve(context.tenantNamespace)?.takeIf { eventStore ->
-            context.tenantNamespace == null || eventStore.namespace == context.tenantNamespace
-        }
+    private suspend fun resolveEventStore(context: CommandContext): IEventStore? = try {
+        resolveRehearsalEventStore(eventStoreResolver, rehearsals, context.tenantNamespace, context.rehearsal)
     } catch (exception: CancellationException) {
         throw exception
     } catch (_: Exception) {

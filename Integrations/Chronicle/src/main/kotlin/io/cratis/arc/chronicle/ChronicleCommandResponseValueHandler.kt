@@ -19,11 +19,13 @@ import kotlinx.coroutines.CancellationException
 /**
  * Appends Chronicle events returned by Arc command handlers using the captured [CommandContext.commandKey].
  * Manually constructed contexts must capture or explicitly supply that key for plain events; routing never resolves it again.
+ * A command running in a rehearsal appends to the rehearsal's event store, through [rehearsals].
  */
-public class ChronicleCommandResponseValueHandler(
+public class ChronicleCommandResponseValueHandler @JvmOverloads constructor(
     private val eventStoreResolver: TenantEventStoreResolver,
     private val commandHandlers: CommandHandlerRegistry,
-    private val transactions: ChronicleCommandTransaction?
+    private val transactions: ChronicleCommandTransaction?,
+    private val rehearsals: ChronicleRehearsals = ChronicleRehearsals()
 ) : CommandResponseValueHandler {
     /** Creates a handler without transactional enrollment. */
     public constructor(
@@ -124,10 +126,8 @@ public class ChronicleCommandResponseValueHandler(
         return appendResultsToCommandResult(context, results, events.size)
     }
 
-    private fun resolveEventStore(context: CommandContext): IEventStore? = try {
-        eventStoreResolver.resolve(context.tenantNamespace)?.takeIf { eventStore ->
-            context.tenantNamespace == null || eventStore.namespace == context.tenantNamespace
-        }
+    private suspend fun resolveEventStore(context: CommandContext): IEventStore? = try {
+        resolveRehearsalEventStore(eventStoreResolver, rehearsals, context.tenantNamespace, context.rehearsal)
     } catch (exception: CancellationException) {
         throw exception
     } catch (_: Exception) {

@@ -5,6 +5,7 @@ package io.cratis.arc.commands
 
 import io.cratis.arc.authorization.ArcPrincipal
 import io.cratis.arc.metadata.CommandEventMetadata
+import io.cratis.arc.rehearsals.RehearsalContext
 import io.cratis.arc.results.ValidationResultSeverity
 import java.util.Collections
 import java.util.LinkedHashMap
@@ -41,6 +42,14 @@ public class CommandContext @JvmOverloads constructor(
 ) {
     private var executionTokenValue: CommandExecutionToken? = null
     private var eventMetadataValue: CommandEventMetadata? = null
+    private var rehearsalValue: RehearsalContext = RehearsalContext.PRODUCTION
+
+    /**
+     * The rehearsal the command runs in, captured from the coroutine when the pipeline created the context; production
+     * for a manually created context. Integrations that do not run in the command's coroutine read it from here.
+     */
+    public val rehearsal: RehearsalContext
+        get() = rehearsalValue
 
     /** Opaque identity of this pipeline execution frame, or `null` for a manually created context. */
     public val executionToken: CommandExecutionToken?
@@ -61,6 +70,10 @@ public class CommandContext @JvmOverloads constructor(
     internal fun attachEventMetadata(metadata: CommandEventMetadata?): CommandContext = apply {
         check(eventMetadataValue == null) { "Command event metadata can only be attached once." }
         eventMetadataValue = metadata
+    }
+
+    internal fun attachRehearsal(rehearsal: RehearsalContext): CommandContext = apply {
+        rehearsalValue = rehearsal
     }
 
     internal fun attachExecutionToken(token: CommandExecutionToken): CommandContext = apply {
@@ -85,6 +98,7 @@ public class CommandContext @JvmOverloads constructor(
         providedValues,
         commandKey
     ).also { copy ->
+        copy.attachRehearsal(rehearsalValue)
         eventMetadataValue?.let(copy::attachEventMetadata)
         executionTokenValue?.let(copy::attachExecutionToken)
     }
@@ -104,6 +118,7 @@ public class CommandContext @JvmOverloads constructor(
         values,
         commandKey
     ).also { copy ->
+        copy.attachRehearsal(rehearsalValue)
         eventMetadataValue?.let(copy::attachEventMetadata)
         executionTokenValue?.let(copy::attachExecutionToken)
     }

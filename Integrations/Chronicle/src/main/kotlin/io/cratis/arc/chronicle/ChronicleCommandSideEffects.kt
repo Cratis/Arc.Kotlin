@@ -10,6 +10,7 @@ import io.cratis.arc.commands.CommandHandlerRegistry
 import io.cratis.arc.commands.CommandPipeline
 import io.cratis.arc.commands.CommandResponseValues
 import io.cratis.arc.commands.ServiceResolver
+import io.cratis.arc.rehearsals.withRehearsal
 import io.cratis.arc.results.CommandResult
 import io.cratis.chronicle.events.EventContext
 import io.cratis.chronicle.identity.Identity
@@ -28,12 +29,16 @@ public annotation class ExecuteCommandsAsSystem(vararg val roles: String)
  * an unannotated reactor
  * uses the event's causing identity with no roles, while an annotated reactor gets only its declared
  * system roles.
+ *
+ * The commands run in the rehearsal of the event, so they append to the rehearsal's event store and resolve the
+ * rehearsal's configuration; events of production run in production.
  */
-public class ChronicleCommandSideEffectHandler(
+public class ChronicleCommandSideEffectHandler @JvmOverloads constructor(
     private val pipeline: CommandPipeline,
     private val commandHandlers: CommandHandlerRegistry,
     private val serviceResolver: ServiceResolver,
-    private val coroutineScope: CoroutineScope
+    private val coroutineScope: CoroutineScope,
+    private val rehearsals: ChronicleRehearsals = ChronicleRehearsals()
 ) {
     /** Whether [value] is one Arc command or a non-empty homogeneous command collection. */
     public fun canHandle(value: Any?): Boolean = commands(value) != null
@@ -49,7 +54,7 @@ public class ChronicleCommandSideEffectHandler(
             "The Chronicle side effect is not a registered Arc command or command collection."
         )
         val principal = principalFor(reactorType, eventContext)
-        val namespace = eventContext.namespace.takeIf(String::isNotBlank)
+        val namespace = eventContext.namespace.takeIf(String::isNotBlank)?.let(ChronicleRehearsals::productionOf)
         val options = CommandExecutionOptions(
             correlationId = eventContext.correlationId,
             principal = principal,
@@ -60,11 +65,13 @@ public class ChronicleCommandSideEffectHandler(
             tenantId = namespace,
             tenantNamespace = namespace
         )
-        commands.forEach { command ->
-            val result = pipeline.execute(command, options)
-            if (!result.isSuccess) return result
+        return withRehearsal(rehearsals.contextOf(eventContext)) {
+            for (command in commands) {
+                val result = pipeline.execute(command, options)
+                if (!result.isSuccess) return@withRehearsal result
+            }
+            CommandResult.success(eventContext.correlationId)
         }
-        return CommandResult.success(eventContext.correlationId)
     }
 
     /** Java-friendly asynchronous form of [execute]. */

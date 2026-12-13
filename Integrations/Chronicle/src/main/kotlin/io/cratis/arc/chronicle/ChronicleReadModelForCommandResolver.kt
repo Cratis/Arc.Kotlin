@@ -10,12 +10,16 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionStage
 import kotlinx.coroutines.CoroutineScope
 
-/** Resolves Chronicle-owned command read models by the command key through `IReadModelsService`. */
+/**
+ * Resolves Chronicle-owned command read models by the command key through `IReadModelsService`; a command running in a
+ * rehearsal reads the rehearsal's read model, which Chronicle overlays on production.
+ */
 public class ChronicleReadModelForCommandResolver @JvmOverloads constructor(
     readModelTypes: Iterable<Class<*>>,
     private val eventStoreResolver: TenantEventStoreResolver,
     private val coroutineScope: CoroutineScope,
-    private val ownership: ReadModelForCommandOwnership = ReadModelForCommandOwnership.DECLARED
+    private val ownership: ReadModelForCommandOwnership = ReadModelForCommandOwnership.DECLARED,
+    private val rehearsals: ChronicleRehearsals = ChronicleRehearsals()
 ) : CanResolveReadModelForCommand {
     private val types: Set<Class<*>> = java.util.Collections.unmodifiableSet(LinkedHashSet(readModelTypes.toList()))
 
@@ -48,17 +52,13 @@ public class ChronicleReadModelForCommandResolver @JvmOverloads constructor(
                     "Command key for '${readModelType.name}' must be backed by a nonblank String, UUID, or number."
                 )
             )
-        val eventStore = try {
-            eventStoreResolver.resolve(commandContext.tenantNamespace)?.takeIf { store ->
-                commandContext.tenantNamespace == null || store.namespace == commandContext.tenantNamespace
-            }
-        } catch (exception: Exception) {
-            return CompletableFuture.failedFuture(exception)
-        } ?: return CompletableFuture.failedFuture(
-            IllegalStateException("A Chronicle event store is unavailable for the command tenant namespace.")
-        )
-
         return coroutineScope.asCompletionStage {
+            val eventStore = resolveRehearsalEventStore(
+                eventStoreResolver,
+                rehearsals,
+                commandContext.tenantNamespace,
+                commandContext.rehearsal
+            ) ?: throw IllegalStateException("A Chronicle event store is unavailable for the command tenant namespace.")
             @Suppress("UNCHECKED_CAST")
             eventStore.readModels.getInstanceByKey(readModelType.kotlin as kotlin.reflect.KClass<Any>, eventSourceId)
         }

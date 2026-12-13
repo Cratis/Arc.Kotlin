@@ -192,7 +192,8 @@ private class StagedChronicleRootUnitOfWork(
         check(establishedNamespace == null || establishedNamespace == namespace) {
             "One Arc command execution root cannot enroll events in more than one Chronicle namespace."
         }
-        check(tenantNamespace == null || namespace == tenantNamespace) {
+        // A rehearsal's event store is addressed as `{namespace}~{rehearsal}`; its tenant namespace is the production one.
+        check(tenantNamespace == null || ChronicleRehearsals.productionOf(namespace) == tenantNamespace) {
             "The Chronicle event-store namespace does not match the command execution root tenant namespace."
         }
 
