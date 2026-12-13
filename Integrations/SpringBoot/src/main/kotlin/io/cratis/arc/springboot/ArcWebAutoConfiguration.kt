@@ -44,6 +44,7 @@ import io.cratis.arc.switching.SwitchingPolicy
 import io.cratis.arc.tenancy.AsyncTenantsProvider
 import io.cratis.arc.tenancy.TenantIdResolver
 import io.cratis.arc.tenancy.TenantsProvider
+import io.cratis.arc.rehearsals.ForwardedRehearsalProof
 import jakarta.servlet.DispatcherType
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
@@ -59,6 +60,7 @@ import org.springframework.boot.web.servlet.FilterRegistrationBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingClass
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.beans.factory.ObjectProvider
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication
@@ -85,6 +87,7 @@ private const val QUERY_HEALTH_ROUTE = "/.cratis/queries/health"
 private const val IDENTITY_ARTIFACT = "Arc identity"
 private const val ARC_AUTHENTICATION_FILTER_ORDER = -90
 private const val ARC_REHEARSAL_FILTER_ORDER = -89
+private const val ARC_FORWARDED_IDENTITY_FILTER_ORDER = -95
 private const val IDENTITY_SCHEMA_ARTIFACT = "Arc identity details schema"
 
 /** Servlet-only dynamic command and one-shot query endpoint hosting. */
@@ -548,6 +551,53 @@ public class ArcWebAutoConfiguration {
         @Bean
         @ConditionalOnMissingBean
         public fun arcPrincipalFactory(): ArcPrincipalFactory = ServletArcPrincipalFactory()
+    }
+
+    /**
+     * Verifies the AuthProxy signed forwarded identity (v1 and v3) when `cratis.arc.forwarded-identity.enabled` is on.
+     * The host then counts as behind AuthProxy: a rehearsal and availability overrides are trusted only under a v3 proof.
+     */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnProperty(prefix = "cratis.arc.forwarded-identity", name = ["enabled"], havingValue = "true")
+    @EnableConfigurationProperties(ArcForwardedIdentityProperties::class)
+    public class ForwardedIdentity {
+        /** Verifies forwarded-identity envelopes; fails startup when the configuration is not valid. */
+        @Bean
+        @ConditionalOnMissingBean
+        internal fun arcForwardedIdentityVerifier(
+            forwardedIdentity: ArcForwardedIdentityProperties,
+            properties: ArcProperties,
+            environment: Environment
+        ): ForwardedIdentityVerifier {
+            check(!environment.getProperty("cratis.arc.platform-identity.enabled", Boolean::class.java, false)) {
+                "cratis.arc.forwarded-identity.enabled and cratis.arc.platform-identity.enabled cannot both be on: " +
+                    "signed forwarded identity has no unsigned fallback."
+            }
+            return forwardedIdentityVerifier(
+                forwardedIdentity,
+                properties.tenancy.headerName?.takeIf(String::isNotBlank) ?: properties.tenantHeader
+            )
+        }
+
+        /** Establishes the identity of a request from its verified envelope, before Arc authentication. */
+        @Bean("arcForwardedIdentityFilterRegistration")
+        @ConditionalOnMissingBean(name = ["arcForwardedIdentityFilterRegistration"])
+        internal fun arcForwardedIdentityFilterRegistration(
+            verifier: ForwardedIdentityVerifier
+        ): FilterRegistrationBean<ArcForwardedIdentityFilter> = FilterRegistrationBean(ArcForwardedIdentityFilter(verifier)).also { registration ->
+            registration.setName("arcForwardedIdentityFilter")
+            registration.order = ARC_FORWARDED_IDENTITY_FILTER_ORDER
+            registration.setDispatcherTypes(DispatcherType.REQUEST, DispatcherType.ASYNC)
+            registration.isAsyncSupported = true
+            registration.addUrlPatterns("/*")
+        }
+
+        /** What a v3 proof covers of the rehearsal; a v1 proof covers nothing of it. */
+        @Bean
+        @ConditionalOnMissingBean
+        public fun arcRehearsalProofVerifier(): ArcRehearsalProofVerifier = ArcRehearsalProofVerifier { request ->
+            request.getAttribute(ArcForwardedIdentityAttributes.REHEARSAL_PROOF) as? ForwardedRehearsalProof
+        }
     }
 }
 

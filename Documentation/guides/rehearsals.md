@@ -102,7 +102,7 @@ The `x-cratis-branch` header is never read.
 
 Availability overrides outside Development apply only inside a rehearsal that declares `allowsOverrides`, for callers who pass its override gates; production always runs as declared, and overrides sent there are dropped.
 
-A host counts as behind AuthProxy when `cratis.arc.platform-identity.enabled` is on or an `ArcRehearsalProofVerifier` bean is registered. Without a verifier of the AuthProxy forwarded-identity proof, such a host refuses every rehearsal header and drops every override.
+A host counts as behind AuthProxy when `cratis.arc.forwarded-identity.enabled` or `cratis.arc.platform-identity.enabled` is on, or an `ArcRehearsalProofVerifier` bean is registered. With [signed forwarded identity](security.mdx#verify-the-authproxy-signed-forwarded-identity) on, Arc verifies the AuthProxy proof itself and trusts a rehearsal only under a v3 proof. Without a verifier, such a host refuses every rehearsal header and drops every override.
 
 The rehearsal follows the request into its handler, its query and its observable query, and every coroutine they start. Read it with `currentRehearsal()`, and run work the application starts itself in a rehearsal, such as handling an event of it, with `withRehearsal(context) { ... }`.
 
@@ -159,4 +159,4 @@ Register your own `Audit` bean to send records elsewhere. Only a valid rehearsal
 
 ## What Arc for Kotlin does not do yet
 
-Arc for Kotlin does not verify the AuthProxy forwarded-identity proof itself, does not let a token claim or client registration choose a rehearsal, and does not overlay read models or link rehearsals to Chronicle. The `Chronicle` setting of a rehearsal is declared, not acted on.
+Arc for Kotlin does not let a token claim or client registration choose a rehearsal, and does not overlay read models or link rehearsals to Chronicle. The `Chronicle` setting of a rehearsal is declared, not acted on.

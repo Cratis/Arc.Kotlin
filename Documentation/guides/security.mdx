@@ -199,3 +199,47 @@ For an application-owned chain, explicitly add the provided filter after your ex
 authentication mechanisms and before `AnonymousAuthenticationFilter`, as in this configuration:
 
 <ArcBackendTabs snippet="guides/security/platform-filter-chain" variants="kotlin,java" />
+
+## Verify the AuthProxy signed forwarded identity
+
+Behind AuthProxy, let Arc verify the identity AuthProxy signs instead of trusting unsigned platform
+headers. AuthProxy signs each forwarded request with HMAC-SHA256 under a key it shares with this
+application, and Arc verifies it as Arc on .NET does: the envelope
+`x-cratis-forwarded-identity-signature: v1.<kid>.<ts>.<nonce>.<mac>` (or `v3`), the canonical bytes of
+the audience, key, timestamp, nonce, method, escaped path and every covered header, a timestamp from 60
+seconds back to 30 seconds ahead, and a process-local check that each nonce is used once. The tests
+verify the published v1, v3 and nonce B vectors of that contract.
+
+```yaml
+cratis:
+  arc:
+    forwarded-identity:
+      enabled: true
+      audience: my-app
+      keys:
+        - key-id: k1
+```
+
+Supply each key's `secret-base64` from a secret provider, for example the environment variable
+`CRATIS_ARC_FORWARDEDIDENTITY_KEYS_0_SECRETBASE64`, never from a committed file. Each secret is exactly
+32 random bytes, standard-base64 encoded; configure one to eight keys with distinct identifiers. An
+invalid configuration fails startup with a message naming the setting, never the secret. Signed
+forwarded identity has no unsigned fallback, so it cannot be combined with
+`cratis.arc.platform-identity.enabled`.
+
+A verified request gets an authenticated Arc principal: the name, identifier, roles and claims of
+`x-ms-client-principal`, bound to `x-ms-client-principal-id`. A request whose forwarded identity does
+not verify gets no identity from it and is otherwise handled as it would be without those headers. The
+principal is an Arc principal, used by Arc endpoints and `/.cratis/me`; it is not installed into a
+Spring Security chain. Requests on behalf of another identity (`x-cratis-on-behalf*` headers) are not
+supported and never get an identity.
+
+With signed forwarded identity on, the host counts as behind AuthProxy for
+[rehearsals](rehearsals.md). A v3 proof also covers `x-cratis-rehearsal`,
+`x-cratis-availability-overrides` and `x-cratis-availability-override-permission`, and Arc trusts the
+rehearsal, the overrides and the permission only under it. A rehearsal header under a v1 proof, or
+without a proof, is refused with `403` and `{"refusal": "not-proven"}`, and overrides are dropped.
+
+Replay detection is per process: replicas and restarts do not share it. Use TLS, restrict direct
+backend ingress, and provision service-specific secrets; a verifier that holds a shared key can also
+forge identities.

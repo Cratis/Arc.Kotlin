@@ -57,6 +57,16 @@ final class RehearsalConfigurationJavaConformanceTest {
         switching.setAllowRehearsalSwitching(true);
         assertTrue(switching.toOptions().isSelectionOffered());
 
+        ArcForwardedIdentityProperties forwarded = new ArcForwardedIdentityProperties();
+        ArcForwardedIdentityProperties.Key key = new ArcForwardedIdentityProperties.Key();
+        key.setKeyId("k1");
+        key.setSecretBase64("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=");
+        forwarded.setEnabled(true);
+        forwarded.setAudience("arc-test");
+        forwarded.setKeys(java.util.List.of(key));
+        assertEquals("k1", forwarded.getKeys().get(0).getKeyId());
+        assertTrue(!key.toString().contains("AAECAw"));
+
         ArcRehearsalProofVerifier verifier = request -> request.getHeader("x-proof") == null
             ? null
             : new ForwardedRehearsalProof(request.getHeader("x-proof"), null, "none");
