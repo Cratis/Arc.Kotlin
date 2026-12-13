@@ -97,6 +97,12 @@ public class ChronicleRehearsals @JvmOverloads constructor(
     public fun contextOf(branch: IBranch): RehearsalContext =
         contextOfRehearsal(branch.origin.takeUnless { it.equals(MAIN_ORIGIN, ignoreCase = true) })
 
+    /**
+     * The rehearsal context work delivered from [namespace] runs in: the rehearsal the namespace addresses, or production
+     * for a production namespace or a branch of production. An undeclared rehearsal still runs in its own rehearsal.
+     */
+    public fun contextOfNamespace(namespace: String): RehearsalContext = contextOfRehearsal(rehearsalOfNamespace(namespace))
+
     /** The declared rehearsal named [name], case-insensitively, or `null` when the application does not declare it. */
     public fun find(name: String): RehearsalDefinition? = rehearsals.find(name)
 
