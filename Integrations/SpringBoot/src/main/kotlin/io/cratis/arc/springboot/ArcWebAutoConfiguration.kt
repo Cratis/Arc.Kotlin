@@ -559,7 +559,7 @@ public class ArcWebAutoConfiguration {
      */
     @Configuration(proxyBeanMethods = false)
     @ConditionalOnProperty(prefix = "cratis.arc.forwarded-identity", name = ["enabled"], havingValue = "true")
-    @EnableConfigurationProperties(ArcForwardedIdentityProperties::class)
+    @EnableConfigurationProperties(ArcForwardedIdentityProperties::class, ArcOnBehalfOfProperties::class)
     public class ForwardedIdentity {
         /** Verifies forwarded-identity envelopes; fails startup when the configuration is not valid. */
         @Bean
@@ -583,8 +583,17 @@ public class ArcWebAutoConfiguration {
         @Bean("arcForwardedIdentityFilterRegistration")
         @ConditionalOnMissingBean(name = ["arcForwardedIdentityFilterRegistration"])
         internal fun arcForwardedIdentityFilterRegistration(
-            verifier: ForwardedIdentityVerifier
-        ): FilterRegistrationBean<ArcForwardedIdentityFilter> = FilterRegistrationBean(ArcForwardedIdentityFilter(verifier)).also { registration ->
+            verifier: ForwardedIdentityVerifier,
+            onBehalfOf: ArcOnBehalfOfProperties,
+            properties: ArcProperties
+        ): FilterRegistrationBean<ArcForwardedIdentityFilter> = FilterRegistrationBean(
+            ArcForwardedIdentityFilter(
+                verifier,
+                // On-behalf forwards are verified only when enabled; the configuration is checked at startup.
+                if (onBehalfOf.isEnabled) OnBehalfOfVerifier.from(onBehalfOf) else null,
+                properties.tenancy.headerName?.takeIf(String::isNotBlank) ?: properties.tenantHeader
+            )
+        ).also { registration ->
             registration.setName("arcForwardedIdentityFilter")
             registration.order = ARC_FORWARDED_IDENTITY_FILTER_ORDER
             registration.setDispatcherTypes(DispatcherType.REQUEST, DispatcherType.ASYNC)

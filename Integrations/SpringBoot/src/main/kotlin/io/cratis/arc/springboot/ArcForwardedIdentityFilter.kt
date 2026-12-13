@@ -16,6 +16,7 @@ import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 import java.util.Base64
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 import org.slf4j.LoggerFactory
 import tools.jackson.core.StreamReadConstraints
 import tools.jackson.core.StreamReadFeature
@@ -35,12 +36,20 @@ internal object ArcForwardedIdentityAttributes {
 /**
  * Establishes the identity of a request from the AuthProxy signed forwarded identity, and records what a v3 proof covers
  * of the rehearsal. There is no unsigned fallback: a request carrying forwarded-identity headers that do not verify gets no
- * identity from them, and is otherwise handled as it would be without them. Requests on behalf of another identity are not
- * supported and never get an identity.
+ * identity from them, and is otherwise handled as it would be without them.
+ *
+ * A request on behalf of another user, an AuthProxy on-behalf session, gets an identity only when on-behalf forwarding is
+ * enabled ([onBehalfOf]) and its RS256 assertion verifies against the signed headers: the represented user is the
+ * principal and the actor acts on its behalf. Such a request runs in the rehearsal its session is pinned to, without
+ * availability overrides.
  */
 internal class ArcForwardedIdentityFilter(
-    private val verifier: ForwardedIdentityVerifier
+    private val verifier: ForwardedIdentityVerifier,
+    private val onBehalfOf: OnBehalfOfVerifier? = null,
+    private val tenantHeader: String? = null
 ) : Filter {
+    private val tenantHeaderName = tenantHeader?.lowercase(Locale.ROOT)
+
     override fun doFilter(request: ServletRequest, response: ServletResponse, chain: FilterChain) {
         val httpRequest = request as? HttpServletRequest
         if (httpRequest != null && httpRequest.getAttribute(ArcForwardedIdentityAttributes.DECIDED) == null) {
@@ -59,26 +68,72 @@ internal class ArcForwardedIdentityFilter(
             logger.info("forwarded-identity-rejected")
             return
         }
-        if (candidate.headers.keys.any { it.startsWith(ON_BEHALF_HEADER_PREFIX) }) {
-            logger.info("forwarded-identity-invalid-actor")
-            return
-        }
-        val principal = ForwardedClientPrincipal.read(candidate.headers) ?: run {
+        val represented = ForwardedClientPrincipal.read(candidate.headers) ?: run {
             logger.info("forwarded-identity-rejected")
             return
+        }
+        val onBehalf = candidate.headers.keys.any { it.startsWith(ON_BEHALF_HEADER_PREFIX) }
+        var assertion: OnBehalfOfAssertion? = null
+        var principal = represented
+        if (onBehalf) {
+            val attached = attachActor(request, candidate, represented) ?: return
+            assertion = attached.first
+            principal = attached.second
         }
         if (!verifier.reserve(candidate)) {
             logger.info("forwarded-identity-rejected")
             return
         }
+        if (assertion != null && onBehalfOf?.record(assertion) != true) {
+            rejectOnBehalf<Unit>(OnBehalfOfFailures.REPLAYED)
+            return
+        }
         request.setAttribute(ArcAuthenticationAttributes.PRINCIPAL, principal)
         if (candidate.envelope.coversRehearsal) {
             fun value(name: String) = candidate.headers[name]?.takeIf(String::isNotEmpty)
+            // An on-behalf session runs in the rehearsal it is pinned to; AuthProxy forwards no overrides with it.
+            val overrides = if (onBehalf) null else value(AVAILABILITY_OVERRIDES_HEADER)
             request.setAttribute(
                 ArcForwardedIdentityAttributes.REHEARSAL_PROOF,
-                ForwardedRehearsalProof(value(REHEARSAL_HEADER), value(AVAILABILITY_OVERRIDES_HEADER), value(AVAILABILITY_OVERRIDE_PERMISSION_HEADER))
+                ForwardedRehearsalProof(value(REHEARSAL_HEADER), overrides, value(AVAILABILITY_OVERRIDE_PERMISSION_HEADER))
             )
         }
+    }
+
+    // Verifies the on-behalf forward of a verified candidate and attaches its actor; null after logging a rejection.
+    private fun attachActor(
+        request: HttpServletRequest,
+        candidate: ForwardedIdentityCandidate,
+        represented: ArcPrincipal
+    ): Pair<OnBehalfOfAssertion, ArcPrincipal>? {
+        val verifier = onBehalfOf ?: return rejectOnBehalf(OnBehalfOfFailures.NOT_ENABLED)
+        val forward = OnBehalfOfForward(
+            principal = candidate.headers[CLIENT_PRINCIPAL_HEADER].orEmpty(),
+            principalId = candidate.headers[CLIENT_PRINCIPAL_ID_HEADER].orEmpty(),
+            actor = candidate.headers[ON_BEHALF_ACTOR_HEADER],
+            assertion = candidate.headers[ON_BEHALF_ASSERTION_HEADER],
+            // The tenant Arc resolves comes from the request, covered by the envelope or not, so the assertion is checked
+            // against every value the request carries; a repeated header never matches.
+            tenant = tenantHeaderName?.let { name -> request.getHeaders(name)?.toList()?.joinToString(",")?.takeIf(String::isNotEmpty) },
+            method = request.method.orEmpty(),
+            path = request.requestURI.orEmpty()
+        )
+        val verification = verifier.verify(forward, represented.id)
+        val assertion = verification.assertion ?: return rejectOnBehalf(verification.failure ?: OnBehalfOfFailures.MALFORMED_ASSERTION)
+        val actor = ForwardedClientPrincipal.readActor(forward.actor.orEmpty()) ?: return rejectOnBehalf(OnBehalfOfFailures.INVALID_ACTOR)
+        if (actor.id != assertion.actorSubject) return rejectOnBehalf(OnBehalfOfFailures.ACTOR_MISMATCH)
+        if (actor.id == represented.id) return rejectOnBehalf(OnBehalfOfFailures.ACTOR_IS_REPRESENTED_USER)
+        return assertion to represented.withActor(actor)
+    }
+
+    // The first rejected forward in a process is a warning; later ones are debug, so forged headers cannot flood the logs.
+    private fun <T> rejectOnBehalf(reason: String): T? {
+        if (onBehalfRejected.compareAndSet(false, true)) {
+            logger.warn("forwarded-identity-on-behalf-rejected: {}", reason)
+        } else {
+            logger.debug("forwarded-identity-on-behalf-rejected: {}", reason)
+        }
+        return null
     }
 
     // Every observed value of every header by lowercase name; names differing only in case are one header.
@@ -93,6 +148,7 @@ internal class ArcForwardedIdentityFilter(
 
     private companion object {
         val logger = LoggerFactory.getLogger(ArcForwardedIdentityFilter::class.java)
+        val onBehalfRejected = AtomicBoolean()
     }
 }
 
@@ -121,14 +177,31 @@ internal object ForwardedClientPrincipal {
         val root = parse(headers[CLIENT_PRINCIPAL_HEADER] ?: return null) ?: return null
         val subject = ForwardedIdentityVerifier.decodeHeaderValue(headers[CLIENT_PRINCIPAL_ID_HEADER] ?: return null) ?: return null
         val userId = root.get("userId")?.takeIf(JsonNode::isString)?.stringValue()
-        val userDetails = root.get("userDetails")?.takeIf(JsonNode::isString)?.stringValue() ?: return null
-        val provider = root.get("identityProvider")?.takeIf(JsonNode::isString)?.stringValue()
-        val claimsNode = root.get("claims")?.takeIf(JsonNode::isArray) ?: return null
-        val rolesNode = root.get("userRoles")?.takeIf(JsonNode::isArray) ?: return null
         if (userId.isNullOrBlank() || subject.isBlank() || userId != subject) return null
+        return principalOf(root, subject, strict = true)
+    }
+
+    /**
+     * The actor the `x-cratis-on-behalf-actor` [header] holds, a client principal of the same shape, or `null` when it
+     * has no `userId`. Its roles never authorize the request.
+     */
+    fun readActor(header: String): ArcPrincipal? {
+        val root = parse(header) ?: return null
+        val userId = root.get("userId")?.takeIf(JsonNode::isString)?.stringValue()
+        if (userId.isNullOrBlank()) return null
+        return principalOf(root, userId, strict = false)
+    }
+
+    // A strict principal needs userDetails, claims and roles, as the represented user does; an actor may leave them out.
+    private fun principalOf(root: JsonNode, subject: String, strict: Boolean): ArcPrincipal? {
+        val userDetails = root.get("userDetails")?.takeIf(JsonNode::isString)?.stringValue()
+        val provider = root.get("identityProvider")?.takeIf(JsonNode::isString)?.stringValue()
+        val claimsNode = root.get("claims")?.takeIf(JsonNode::isArray)
+        val rolesNode = root.get("userRoles")?.takeIf(JsonNode::isArray)
+        if (strict && (userDetails == null || claimsNode == null || rolesNode == null)) return null
 
         val claims = ArrayList<IdentityClaim>()
-        for (entry in claimsNode) {
+        for (entry in claimsNode.orEmpty()) {
             val type = entry.get("typ")?.takeIf(JsonNode::isString)?.stringValue()
             val value = entry.get("val")?.takeIf(JsonNode::isString)?.stringValue()
             if (type.isNullOrEmpty() || value == null) return null
@@ -136,18 +209,20 @@ internal object ForwardedClientPrincipal {
             claims += IdentityClaim(type, value)
         }
         val userRoles = ArrayList<String>()
-        for (role in rolesNode) {
+        for (role in rolesNode.orEmpty()) {
             if (!role.isString) return null
             userRoles += role.stringValue()
         }
-        claims += IdentityClaim(NAME, userDetails)
+        userDetails?.let { claims += IdentityClaim(NAME, it) }
         claims += IdentityClaim(NAME_IDENTIFIER, subject)
         claims += IdentityClaim("sub", subject)
         if (!provider.isNullOrBlank()) claims += IdentityClaim(PROVIDER, provider)
         userRoles.forEach { claims += IdentityClaim(ROLE, it) }
         val roles = claims.filter { it.type == ROLE }.map(IdentityClaim::value).toCollection(LinkedHashSet())
-        return ArcPrincipal(userDetails, true, roles, subject, claims, AUTHENTICATION_SCHEME)
+        return ArcPrincipal(userDetails ?: subject, true, roles, subject, claims, AUTHENTICATION_SCHEME)
     }
+
+    private fun JsonNode?.orEmpty(): Iterable<JsonNode> = this ?: emptyList()
 
     private fun parse(header: String): JsonNode? = try {
         val bytes = Base64.getDecoder().decode(header)

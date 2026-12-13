@@ -62,7 +62,8 @@ public class DefaultAuthentication @JvmOverloads constructor(
                     )
                 )
             }
-            principal = next
+            // A transformation enriches the represented user; who acts on its behalf stays unless it says otherwise.
+            principal = if (next.actor == null && principal.actor != null && next.id == principal.id) next.withActor(principal.actor) else next
         }
         for (provider in rolesProviders) {
             val provided = provider.roles(principal, context)
@@ -75,7 +76,8 @@ public class DefaultAuthentication @JvmOverloads constructor(
                     roles = principal.roles + added,
                     id = principal.id,
                     claims = principal.claims,
-                    authenticationScheme = principal.authenticationScheme
+                    authenticationScheme = principal.authenticationScheme,
+                    actor = principal.actor
                 )
             }
         }

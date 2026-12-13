@@ -404,14 +404,18 @@ public final class io/cratis/arc/authorization/ArcPrincipal {
 	public fun <init> (Ljava/lang/String;ZLjava/util/Set;Ljava/lang/String;Ljava/util/List;)V
 	public fun <init> (Ljava/lang/String;ZLjava/util/Set;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;)V
 	public synthetic fun <init> (Ljava/lang/String;ZLjava/util/Set;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;ZLjava/util/Set;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Lio/cratis/arc/authorization/ArcPrincipal;)V
 	public static final fun anonymous ()Lio/cratis/arc/authorization/ArcPrincipal;
+	public final fun getActor ()Lio/cratis/arc/authorization/ArcPrincipal;
 	public final fun getAuthenticationScheme ()Ljava/lang/String;
 	public final fun getClaims ()Ljava/util/List;
 	public final fun getId ()Ljava/lang/String;
 	public final fun getName ()Ljava/lang/String;
 	public final fun getRoles ()Ljava/util/Set;
+	public final fun isActedOnBehalfOf ()Z
 	public final fun isAuthenticated ()Z
 	public final fun isInRole (Ljava/lang/String;)Z
+	public final fun withActor (Lio/cratis/arc/authorization/ArcPrincipal;)Lio/cratis/arc/authorization/ArcPrincipal;
 }
 
 public final class io/cratis/arc/authorization/ArcPrincipal$Companion {
