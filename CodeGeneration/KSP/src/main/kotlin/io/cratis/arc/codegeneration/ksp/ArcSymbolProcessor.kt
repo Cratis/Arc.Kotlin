@@ -109,6 +109,7 @@ internal class ArcSymbolProcessor(environment: SymbolProcessorEnvironment) : Sym
     private var moduleGenerated = false
     private var latestRoundFiles: List<KSFile> = emptyList()
     private var hasDeferredInputs = false
+    private val unresolvedInputs = sortedSetOf<String>()
 
     override val apiFeatures: ApiFeatures get() = ArcApiFeatures
 
@@ -133,6 +134,8 @@ internal class ArcSymbolProcessor(environment: SymbolProcessorEnvironment) : Sym
             SharedWireEdgeValidator(resolver, graphLogger, metadataCollector, fluentSnapshot.all).validate()
             reportUnreadableFluentMembers(resolver)
             hasDeferredInputs = hasDeferredInputs || deferred.isNotEmpty()
+            unresolvedInputs += responseHandlers.unresolvedNames
+            unresolvedInputs += deferred.map(::describeDeferred)
             return deferred.distinct()
         } finally {
             metadataCollector.releaseSymbols()
@@ -151,7 +154,15 @@ internal class ArcSymbolProcessor(environment: SymbolProcessorEnvironment) : Sym
         explicitQueryRoutes.clear()
         metadataCollector = MetadataCollector(graphLogger, binaryRecords = binaryRecords)
         hasDeferredInputs = false
+        unresolvedInputs.clear()
         latestRoundFiles = resolver.getAllFiles().toList()
+    }
+
+    private fun describeDeferred(symbol: KSAnnotated): String {
+        val declaration = symbol as? KSDeclaration ?: return symbol.toString()
+        return declaration.qualifiedName?.asString() ?: listOfNotNull(
+            declaration.parentDeclaration?.qualifiedName?.asString(), declaration.simpleName.asString()
+        ).joinToString(".")
     }
 
     private fun discoverFluentValidation(resolver: Resolver, deferred: MutableList<KSAnnotated>) {
@@ -183,6 +194,7 @@ internal class ArcSymbolProcessor(environment: SymbolProcessorEnvironment) : Sym
             val model = resolver.getClassDeclarationByName(resolver.getKSNameFromString(name))
             if (model == null) {
                 hasDeferredInputs = true
+                unresolvedInputs += name
             } else if (!model.validateForProcessing()) {
                 deferred += model
             } else if (metadataCollector.collectDeclaration(model, name)) {
@@ -221,7 +233,10 @@ internal class ArcSymbolProcessor(environment: SymbolProcessorEnvironment) : Sym
         names += discovered.filterIsInstance<KSClassDeclaration>().mapNotNull { it.qualifiedName?.asString() }
         val resolved = names.mapNotNull { name ->
             resolver.getClassDeclarationByName(resolver.getKSNameFromString(name)).also {
-                if (it == null) hasDeferredInputs = true
+                if (it == null) {
+                    hasDeferredInputs = true
+                    unresolvedInputs += name
+                }
             }
         }
         return resolved + discovered.filter { it !is KSClassDeclaration || it.qualifiedName == null }
@@ -235,8 +250,25 @@ internal class ArcSymbolProcessor(environment: SymbolProcessorEnvironment) : Sym
             writeResponseHandlerIndex(configuredName)
             if (hasArtifactsToGenerate()) generateModule(configuredName)
             moduleGenerated = true
+        } else if (configuredName != null && hasDeferredInputs && !moduleGenerated && !logger.hasErrors && !graphLogger.hasErrors) {
+            reportUnresolvedInputs(configuredName)
         }
         latestRoundFiles = emptyList()
+    }
+
+    // KSP2 drops symbols still deferred after the last round without a diagnostic. Without the module, invokers
+    // generated in earlier rounds would only fail later, as unresolved references to the metadata helper.
+    private fun reportUnresolvedInputs(configuredName: String) {
+        val names = unresolvedInputs
+        val listed = if (names.isEmpty()) "an input of this compilation" else
+            names.take(MAXIMUM_LISTED_UNRESOLVED_INPUTS).joinToString(", ") { "'$it'" } +
+                if (names.size > MAXIMUM_LISTED_UNRESOLVED_INPUTS) " and ${names.size - MAXIMUM_LISTED_UNRESOLVED_INPUTS} more" else ""
+        logger.error(
+            ArcDiagnostic.UNRESOLVED_INPUT,
+            "Arc could not resolve $listed when symbol processing ended, so the '$configuredName' artifact module, " +
+                "metadata and manifest were not generated. Make every type these declarations use resolvable from this " +
+                "compilation; KSP 2.3.13 can lose library types while KSP tasks run in parallel, so use KSP 2.3.14 or later."
+        )
     }
 
     private fun canGenerateModule(): Boolean =

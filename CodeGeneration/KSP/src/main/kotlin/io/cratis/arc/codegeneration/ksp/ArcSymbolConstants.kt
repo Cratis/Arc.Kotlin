@@ -11,6 +11,7 @@ internal val SHARED_WIRE_COLLECTION_TYPES = setOf(
     "java.util.List", "java.util.Set", "java.util.Collection"
 )
 internal const val MODULE_NAME_OPTION = "arc.moduleName"
+internal const val MAXIMUM_LISTED_UNRESOLVED_INPUTS = 10
 internal const val COMMAND_ANNOTATION = "io.cratis.arc.artifacts.Command"
 internal const val COMMAND_SIMPLE_NAME = "Command"
 internal const val COMMAND_EVENT_SOURCE_TYPE_ANNOTATION = "io.cratis.arc.artifacts.CommandEventSourceType"

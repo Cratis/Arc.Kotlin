@@ -26,6 +26,7 @@ sets are not numbered alike, because each follows what its own compiler can see.
 | Code | Severity | Description |
 | --- | --- | --- |
 | `ARCKSP0001` | Error | Invalid KSP configuration |
+| `ARCKSP0002` | Error | Declaration still unresolved when processing ends |
 | `ARCKSP0100` | Warning | Command-like type is missing @Command |
 | `ARCKSP0101` | Error | Unsupported command declaration |
 | `ARCKSP0102` | Error | Invalid command handle function |
@@ -74,3 +75,11 @@ If you hit `ARCKSP0001` the processor itself is misconfigured rather than your
 code being wrong — check that the `io.cratis.arc` Gradle plugin is applied and
 that KSP is on the compile path, as described in
 [getting started](../get-started/index.md).
+
+`ARCKSP0002` means a command, read model, validator or handler still referred to
+a type KSP could not resolve when processing ended. Arc then generates no
+artifact module, metadata or manifest for the compilation, and says so instead of
+leaving the already generated handlers pointing at a module that does not exist.
+Make every type the named declarations use resolvable from the compilation. KSP
+2.3.13 can lose library types while several KSP tasks run in the same Gradle
+build; use KSP 2.3.14 or later.
