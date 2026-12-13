@@ -14,7 +14,6 @@ import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSDeclaration
 import com.google.devtools.ksp.symbol.KSDeclarationContainer
 import com.google.devtools.ksp.symbol.Modifier
-import com.google.devtools.ksp.validate
 import io.cratis.arc.metadata.ValidationRuleDescriptor
 import io.cratis.fundamentals.strings.toCamelCase
 import java.io.File
@@ -46,7 +45,7 @@ internal class FluentValidationDiscovery(private val logger: ArcDiagnosticReport
                 logger.error(ArcDiagnostic.FLUENT_METADATA, "Fluent validator '$name' from the dependency index cannot be resolved; supply matching compile dependencies.")
                 continue
             }
-            if (!declaration.validate({ _, _ -> true }, enableNewFeatures = false)) { deferred += declaration; continue }
+            if (!declaration.validateForProcessing()) { deferred += declaration; continue }
             try {
                 require(name.matches(Regex("[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*"))) { "use a canonical ASCII validator type name" }
                 require(declaration.parentDeclaration == null && declaration.isPublic() && declaration.classKind == ClassKind.CLASS &&
@@ -64,7 +63,7 @@ internal class FluentValidationDiscovery(private val logger: ArcDiagnosticReport
                     model.classKind == ClassKind.CLASS && Modifier.ABSTRACT !in model.modifiers && Modifier.VALUE !in model.modifiers && model.typeParameters.isEmpty()) {
                     "select one public concrete non-generic non-value model"
                 }
-                if (!model.validate({ _, _ -> true }, enableNewFeatures = false)) { deferred += declaration; continue }
+                if (!model.validateForProcessing()) { deferred += declaration; continue }
                 val modelName = requireNotNull(model.qualifiedName).asString()
                 require(modelName.matches(Regex("[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*"))) { "use a canonical ASCII model type name" }
                 val imported = imports.singleOrNull { it.validator == name }

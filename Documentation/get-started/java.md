@@ -11,7 +11,7 @@ Use JDK 17 and Gradle 8.14.4. This tutorial follows the passing `Samples/Java/Sp
 
 Arc's libraries and Gradle plugin implementation are published to Maven Central under the `io.cratis` group; the `io.cratis.arc` plugin marker is `io.cratis.arc:io.cratis.arc.gradle.plugin`. Replace every `<version>` below with the same Arc release, for example the latest version listed for [`io.cratis:arc` on Maven Central](https://central.sonatype.com/artifact/io.cratis/arc). Inside this repository the local workspace version is `0.0.0-SNAPSHOT`, which is not published.
 
-Arc generates Kotlin implementations for Java models, so the build also uses Kotlin 2.4.20 and KSP 2.3.12 (KSP2). The Arc plugin supplies this tooling; you write no Kotlin. See the [compiler compatibility notes](index.md#compiler-compatibility), including the Gradle 8.14.4 requirement, when configuring the plugins manually or mixing Kotlin and Java sources.
+Arc generates Kotlin implementations for Java models, so the build also uses Kotlin 2.4.20 and KSP 2.3.14 (KSP2). The Arc plugin supplies this tooling; you write no Kotlin. See the [compiler compatibility notes](index.md#compiler-compatibility), including the Gradle 8.14.4 requirement, when configuring the plugins manually or mixing Kotlin and Java sources.
 
 ## Configure Gradle
 
@@ -60,7 +60,7 @@ dependencies {
 }
 ```
 
-For builds that do not use the Arc plugin, retain `repositories { mavenCentral() }` in `build.gradle.kts`, apply `java`, Kotlin/JVM `2.4.20`, KSP `2.3.12`, and Spring Boot directly; add `io.cratis:arc`, `io.cratis:arc-spring-boot-starter`, and `ksp("io.cratis:arc-ksp:<version>")`, then set `ksp { arg("arc.moduleName", "TaskApplication") }`. The plugin and manual setup produce the same generated contracts.
+For builds that do not use the Arc plugin, retain `repositories { mavenCentral() }` in `build.gradle.kts`, apply `java`, Kotlin/JVM `2.4.20`, KSP `2.3.14`, and Spring Boot directly; add `io.cratis:arc`, `io.cratis:arc-spring-boot-starter`, and `ksp("io.cratis:arc-ksp:<version>")`, then set `ksp { arg("arc.moduleName", "TaskApplication") }`. The plugin and manual setup produce the same generated contracts.
 
 Set the matching host convention in `src/main/resources/application.properties`:
 

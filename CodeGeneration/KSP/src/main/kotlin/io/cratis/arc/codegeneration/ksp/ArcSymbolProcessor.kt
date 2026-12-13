@@ -3,6 +3,7 @@
 
 package io.cratis.arc.codegeneration.ksp
 
+import com.google.devtools.ksp.ApiFeatures
 import com.google.devtools.ksp.getAllSuperTypes
 import com.google.devtools.ksp.isPublic
 import com.google.devtools.ksp.getDeclaredFunctions
@@ -27,7 +28,6 @@ import com.google.devtools.ksp.symbol.Modifier
 import com.google.devtools.ksp.symbol.Nullability
 import com.google.devtools.ksp.symbol.Origin
 import com.google.devtools.ksp.symbol.Variance
-import com.google.devtools.ksp.validate
 import io.cratis.arc.artifacts.ArcArtifactManifest
 import io.cratis.arc.metadata.AuthorizationMetadata
 import io.cratis.arc.metadata.CommandDescriptor
@@ -109,6 +109,8 @@ internal class ArcSymbolProcessor(environment: SymbolProcessorEnvironment) : Sym
     private var moduleGenerated = false
     private var latestRoundFiles: List<KSFile> = emptyList()
     private var hasDeferredInputs = false
+
+    override val apiFeatures: ApiFeatures get() = ArcApiFeatures
 
     override fun process(resolver: Resolver): List<KSAnnotated> {
         beginRound(resolver)

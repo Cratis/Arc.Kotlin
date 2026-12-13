@@ -7,7 +7,7 @@ plugins {
     id("com.vanniktech.maven.publish")
 }
 
-val kspVersion = "2.3.13"
+val kspVersion = "2.3.14"
 val springDataVersion = "4.1.2"
 
 dependencies {
@@ -16,6 +16,10 @@ dependencies {
     // Whole-body syntax parsing and class-file annotation inspection, exact compiler baseline. Never an application dependency.
     implementation("org.jetbrains.kotlin:kotlin-compiler-embeddable:2.4.20")
     testImplementation("dev.zacsweers.kctfork:ksp:0.14.0")
+    // Compile tests run the same KSP2 runtime the Arc Gradle plugin applies, matching symbol-processing-api.
+    testRuntimeOnly("com.google.devtools.ksp:symbol-processing-aa-embeddable:$kspVersion")
+    testRuntimeOnly("com.google.devtools.ksp:symbol-processing-common-deps:$kspVersion")
+    testRuntimeOnly("com.google.devtools.ksp:symbol-processing:$kspVersion")
     testImplementation("jakarta.validation:jakarta.validation-api:3.1.1")
     testImplementation("org.hibernate.validator:hibernate-validator:9.1.6.Final")
     testImplementation("org.springframework.data:spring-data-commons:$springDataVersion")

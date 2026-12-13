@@ -16,7 +16,6 @@ import com.google.devtools.ksp.processing.SymbolProcessorProvider
 import com.google.devtools.ksp.symbol.KSAnnotated
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.Modifier
-import com.google.devtools.ksp.validate
 import com.tschuchort.compiletesting.KotlinCompilation
 import com.tschuchort.compiletesting.SourceFile
 import com.tschuchort.compiletesting.kspProcessorOptions
@@ -246,15 +245,15 @@ internal class ArcGeneratedMetadataFactoryCompilationTest {
             contextType: String
         ) {
             // validate() failures and unresolved signature types are fatal, never caught or deferred away.
-            assertTrue(declaration.validate({ _, _ -> true }, enableNewFeatures = false), declaration.qualifiedName?.asString())
+            assertTrue(declaration.validateForProcessing(), declaration.qualifiedName?.asString())
             assertTrue(Modifier.PUBLIC in declaration.modifiers)
             assertTrue(declaration.getConstructors().any { it.parameters.isEmpty() && Modifier.PUBLIC in it.modifiers })
             val metadata = declaration.getAllProperties().single { it.simpleName.asString() == property }
-            assertTrue(metadata.validate({ _, _ -> true }, enableNewFeatures = false))
+            assertTrue(metadata.validateForProcessing())
             assertFalse(metadata.type.resolve().isError)
             assertEquals(descriptorType, metadata.type.resolve().declaration.qualifiedName?.asString())
             val invocation = declaration.getDeclaredFunctions().single { it.simpleName.asString() == method }
-            assertTrue(invocation.validate({ _, _ -> true }, enableNewFeatures = false))
+            assertTrue(invocation.validateForProcessing())
             assertTrue(Modifier.SUSPEND in invocation.modifiers)
             assertEquals(contextType, invocation.parameters.single().type.resolve().declaration.qualifiedName?.asString())
             val returnType = requireNotNull(invocation.returnType).resolve()
