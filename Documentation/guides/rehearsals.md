@@ -102,7 +102,7 @@ The `x-cratis-branch` header is never read.
 
 Availability overrides outside Development apply only inside a rehearsal that declares `allowsOverrides`, for callers who pass its override gates; production always runs as declared, and overrides sent there are dropped.
 
-A host counts as behind AuthProxy when `cratis.arc.forwarded-identity.enabled` or `cratis.arc.platform-identity.enabled` is on, or an `ArcRehearsalProofVerifier` bean is registered. With [signed forwarded identity](security.mdx#verify-the-authproxy-signed-forwarded-identity) on, Arc verifies the AuthProxy proof itself and trusts a rehearsal only under a v3 proof. Without a verifier, such a host refuses every rehearsal header and drops every override.
+A host counts as behind AuthProxy when `cratis.arc.forwarded-identity.enabled` or `cratis.arc.platform-identity.enabled` is on, or an `ArcRehearsalProofVerifier` bean is registered. With [signed forwarded identity](security.mdx#verify-the-authproxy-signed-forwarded-identity) on, Arc verifies the AuthProxy proof itself and trusts a rehearsal only under a v3 proof. Without a verifier, such a host refuses every rehearsal header and drops every override. [Signed forwarded identity v2](security.mdx#verify-the-signed-forwarded-identity-v2) does not cover the rehearsal, so a host with only v2 on is not behind AuthProxy here, and a rehearsal header is decided by the switching policy, as on Arc for .NET.
 
 The rehearsal follows the request into its handler, its query and its observable query, and every coroutine they start. Read it with `currentRehearsal()`, and run work the application starts itself in a rehearsal, such as handling an event of it, with `withRehearsal(context) { ... }`.
 

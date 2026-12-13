@@ -930,6 +930,16 @@ SNIPPET_CONTEXTS: dict[str, SnippetContext] = {
             "import org.springframework.security.web.authentication.AnonymousAuthenticationFilter",
         ),
     ),
+    "guides/security/forwarded-identity-filter-chain": SnippetContext(
+        kind="member",
+        imports=(
+            "import io.cratis.arc.springboot.ArcForwardedIdentityAuthenticationFilter",
+            "import org.springframework.context.annotation.Bean",
+            "import org.springframework.security.config.annotation.web.builders.HttpSecurity",
+            "import org.springframework.security.web.SecurityFilterChain",
+            "import org.springframework.security.web.authentication.AnonymousAuthenticationFilter",
+        ),
+    ),
     "guides/security/authentication-handler": SnippetContext(
         kind="member",
         imports=(
@@ -2678,6 +2688,16 @@ JAVA_SNIPPET_CONTEXTS: dict[str, JavaSnippetContext] = {
         kind="member",
         imports=(
             "import io.cratis.arc.springboot.ArcPlatformAuthenticationFilter;",
+            "import org.springframework.context.annotation.Bean;",
+            "import org.springframework.security.config.annotation.web.builders.HttpSecurity;",
+            "import org.springframework.security.web.SecurityFilterChain;",
+            "import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;",
+        ),
+    ),
+    "guides/security/forwarded-identity-filter-chain": JavaSnippetContext(
+        kind="member",
+        imports=(
+            "import io.cratis.arc.springboot.ArcForwardedIdentityAuthenticationFilter;",
             "import org.springframework.context.annotation.Bean;",
             "import org.springframework.security.config.annotation.web.builders.HttpSecurity;",
             "import org.springframework.security.web.SecurityFilterChain;",

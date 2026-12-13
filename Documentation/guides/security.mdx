@@ -230,9 +230,10 @@ forwarded identity has no unsigned fallback, so it cannot be combined with
 A verified request gets an authenticated Arc principal: the name, identifier, roles and claims of
 `x-ms-client-principal`, bound to `x-ms-client-principal-id`. A request whose forwarded identity does
 not verify gets no identity from it and is otherwise handled as it would be without those headers. The
-principal is an Arc principal, used by Arc endpoints and `/.cratis/me`; it is not installed into a
-Spring Security chain. A request on behalf of another identity (`x-cratis-on-behalf*` headers) gets no
-identity unless on-behalf forwarding is enabled; see the next section.
+principal is an Arc principal, used by Arc endpoints and `/.cratis/me`; to make it the Spring Security
+authentication too, see [Install the forwarded identity into Spring Security](#install-the-forwarded-identity-into-spring-security).
+A request on behalf of another identity (`x-cratis-on-behalf*` headers) gets no identity unless
+on-behalf forwarding is enabled; see [Accept AuthProxy on-behalf sessions](#accept-authproxy-on-behalf-sessions).
 
 With signed forwarded identity on, the host counts as behind AuthProxy for
 [rehearsals](rehearsals.md). A v3 proof also covers `x-cratis-rehearsal`,
@@ -242,7 +243,113 @@ without a proof, is refused with `403` and `{"refusal": "not-proven"}`, and over
 
 Replay detection is per process: replicas and restarts do not share it. Use TLS, restrict direct
 backend ingress, and provision service-specific secrets; a verifier that holds a shared key can also
-forge identities.
+forge identities. To accept forwarded identity only from AuthProxy's own connections, require
+[client-certificate admission](#admit-the-forwarding-hop-by-its-client-certificate).
+
+## Verify the signed forwarded identity v2
+
+Version v2 replaces the shared HMAC key with an ES256 signature: AuthProxy signs with a P-256 private
+key, and Arc verifies with its public key, so a verifier can no longer forge identities. Arc verifies
+it as Arc on .NET does, and the tests check every case of the published v2 vectors, positive and
+negative, including the exact canonical bytes of each accepted case:
+
+- the envelope `x-cratis-forwarded-identity-signature: v2.<kid>.<ts>.<nonce>.<sig>`: a known key
+  identifier, a canonical decimal timestamp from 60 seconds back to 30 seconds ahead, a 16-byte nonce
+  and a 64-byte `r || s` signature, both canonical unpadded base64url;
+- the signature over the canonical bytes of the audience, key, timestamp, nonce, method, escaped path
+  and every covered header: the two `x-ms-client-principal` and `x-cratis-on-behalf` families, the
+  `x-cratis-*` credential context (`credential-kind`, `credential-id`, `issuer`, `subject`, `idp`,
+  `auth-time`, `acr`, `amr`, `act`, `grant-id`, `policy-epoch`, `sender-binding`,
+  `forwarded-token-sha256`, `token-scope`, `token-client-id`), the tenant and service headers, and the
+  configured tenancy header;
+- the client principal and its binding to `x-ms-client-principal-id` and `x-cratis-subject`, a
+  canonical UUID v4 person subject and the configured realm issuer;
+- a forwarded `Authorization: Bearer` token bound by its SHA-256 in
+  `x-cratis-forwarded-token-sha256`, then verified by its own verifier;
+- the nonce, reserved once per audience and key in the configured nonce store.
+
+v2 is accepted only from an [admitted forwarding hop](#admit-the-forwarding-hop-by-its-client-certificate),
+and only with a nonce store and a person directory:
+
+```yaml
+cratis:
+  arc:
+    forwarded-identity:
+      client-certificate:
+        required: true
+        trusted-certificate-authorities-path: /etc/authproxy/ca.pem
+        allowed-dns-names:
+          - authproxy.internal.example.com
+      v2:
+        enabled: true
+        audience: example-api
+        realm-issuer: https://identity.example.com
+        keys:
+          - key-id: k1
+```
+
+Supply each key's `public-key-pem` (`-----BEGIN PUBLIC KEY-----`) from configuration you control; a
+private key, or a key that is not P-256, fails startup. The audience is the catalog slug of this
+resource, never its URL. With several keys, AuthProxy can rotate without downtime.
+
+Register one `ForwardedCallerPersonDirectory` that maps a verified account key (realm issuer and
+subject) to the persisted person, and one `ForwardedIdentityNonceStore` shared by every replica that
+reserves `(aud, kid, nonce)` atomically through `timestamp + 60` seconds and survives restarts. For a
+single process, set `v2.process-local-nonce-store: true` instead; it is not replay protection across
+replicas or restarts. A store that cannot decide refuses the request. Without a directory, a store, or
+client-certificate admission, the application fails to start.
+
+```kotlin
+@Bean
+fun persons(people: People) = ForwardedCallerPersonDirectory { issuer, subject -> people.personFor(issuer, subject) }
+```
+
+A verified direct browser session becomes an authenticated Arc principal named after the person, with
+the claims of the verified caller: `sub`, `cratis:tenant`, `cratis:credential_kind`,
+`cratis:credential_id` and one `scope` per `x-cratis-token-scope` entry. The roles of
+`x-ms-client-principal` never authorize; add product roles with a roles provider. Tenant aliases must
+agree. A request forwarding a bearer token becomes the caller its own verifier establishes: register a
+`ForwardedBearerVerifier`, asked once with the PAT or OAuth kind Arc selects from the token, and Arc
+requires its account key to equal the envelope's. Without a verifier, a forwarded bearer gets no
+identity. An on-behalf session, an OAuth grant or a personal access token without a forwarded bearer,
+and machine or workload callers get no identity from v2, as on .NET. Any refusal leaves the request
+without identity and is logged at debug level with its fixed reason.
+
+v2 does not cover the rehearsal: a host with only v2 on is not behind AuthProxy for
+[rehearsals](rehearsals.md), so a rehearsal header is decided by the switching policy, exactly as on
+.NET. To refuse forwarded identity on an endpoint that accepts another credential, test the request's
+header names with `ForwardedIdentityV2Headers.includes(name, tenantHeader)`.
+
+## Admit the forwarding hop by its client certificate
+
+With `cratis.arc.forwarded-identity.client-certificate.required` on, forwarded identity of every
+version, on-behalf forwards included, is accepted only from an immediate TLS peer whose client
+certificate chains to an authority in the bundle at `trusted-certificate-authorities-path`, is valid
+now, allows client authentication, and names one of `allowed-dns-names` as a DNS subject alternative
+name. Plain HTTP, a missing certificate, an untrusted or expired one, and another name are refused: the
+request gets no identity, and a warning is logged at most once a minute per reason. The bundle is at
+most 1 MiB and is checked for changes every `reload-interval` (one minute); a replacement that cannot be
+read keeps the last good bundle.
+
+Arc does not change TLS settings. Configure the servlet container to request client certificates,
+for example `server.ssl.client-auth: want` with a trust store holding the same authorities, and prevent
+direct backend ingress that bypasses the TLS connection. A certificate forwarded in an HTTP header is
+not client-certificate authentication.
+
+## Install the forwarded identity into Spring Security
+
+The verified forwarded identity is an Arc principal. To make it the Spring Security authentication as
+well, so `authorizeHttpRequests`, method security and controllers see it, add the
+`ArcForwardedIdentityAuthenticationFilter` bean to each chain that accepts forwarded identity, before
+`AnonymousAuthenticationFilter`:
+
+<ArcBackendTabs snippet="guides/security/forwarded-identity-filter-chain" variants="kotlin,java" />
+
+The request is verified once, whichever filter sees it first, so a nonce is never reserved twice. A
+verified identity becomes an `ArcForwardedIdentityAuthentication` whose principal is the Arc principal
+and whose authorities are its roles prefixed with `ROLE_`; it never replaces an identity an earlier
+mechanism authenticated, and the context is kept in request attributes only, never the HTTP session. A
+request whose forwarded identity does not verify stays unauthenticated, so the chain's rules refuse it.
 
 ## Accept AuthProxy on-behalf sessions
 

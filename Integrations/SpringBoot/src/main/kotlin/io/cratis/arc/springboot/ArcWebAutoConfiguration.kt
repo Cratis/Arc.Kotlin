@@ -57,6 +57,7 @@ import kotlinx.coroutines.launch
 import org.slf4j.LoggerFactory
 import org.springframework.boot.autoconfigure.AutoConfiguration
 import org.springframework.boot.web.servlet.FilterRegistrationBean
+import org.springframework.boot.autoconfigure.condition.AnyNestedCondition
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingClass
@@ -66,7 +67,9 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Conditional
 import org.springframework.context.annotation.Configuration
+import org.springframework.context.annotation.ConfigurationCondition.ConfigurationPhase
 import org.springframework.core.Ordered
 import org.springframework.core.convert.ConversionService
 import org.springframework.context.ApplicationContext
@@ -554,46 +557,109 @@ public class ArcWebAutoConfiguration {
     }
 
     /**
-     * Verifies the AuthProxy signed forwarded identity (v1 and v3) when `cratis.arc.forwarded-identity.enabled` is on.
-     * The host then counts as behind AuthProxy: a rehearsal and availability overrides are trusted only under a v3 proof.
+     * Verifies the AuthProxy signed forwarded identity when `cratis.arc.forwarded-identity.enabled` (v1 and v3) or
+     * `cratis.arc.forwarded-identity.v2.enabled` (v2) is on, admitting the forwarding hop by its client certificate when
+     * `cratis.arc.forwarded-identity.client-certificate.required` is on. With v1 and v3 on, the host counts as behind
+     * AuthProxy: a rehearsal and availability overrides are trusted only under a v3 proof.
      */
     @Configuration(proxyBeanMethods = false)
-    @ConditionalOnProperty(prefix = "cratis.arc.forwarded-identity", name = ["enabled"], havingValue = "true")
+    @Conditional(ForwardedIdentityEnabledCondition::class)
     @EnableConfigurationProperties(ArcForwardedIdentityProperties::class, ArcOnBehalfOfProperties::class)
     public class ForwardedIdentity {
-        /** Verifies forwarded-identity envelopes; fails startup when the configuration is not valid. */
+        /** Verifies v1 and v3 forwarded-identity envelopes; fails startup when the configuration is not valid. */
         @Bean
         @ConditionalOnMissingBean
+        @ConditionalOnProperty(prefix = "cratis.arc.forwarded-identity", name = ["enabled"], havingValue = "true")
         internal fun arcForwardedIdentityVerifier(
             forwardedIdentity: ArcForwardedIdentityProperties,
             properties: ArcProperties,
             environment: Environment
         ): ForwardedIdentityVerifier {
-            check(!environment.getProperty("cratis.arc.platform-identity.enabled", Boolean::class.java, false)) {
-                "cratis.arc.forwarded-identity.enabled and cratis.arc.platform-identity.enabled cannot both be on: " +
-                    "signed forwarded identity has no unsigned fallback."
-            }
+            checkNoPlatformIdentity(environment)
             return forwardedIdentityVerifier(
                 forwardedIdentity,
                 properties.tenancy.headerName?.takeIf(String::isNotBlank) ?: properties.tenantHeader
             )
         }
 
+        /** Admits the forwarding hop by its client certificate; fails startup when required but not configured. */
+        @Bean
+        @ConditionalOnMissingBean
+        internal fun arcForwardedIdentityHop(forwardedIdentity: ArcForwardedIdentityProperties): ForwardedIdentityHop {
+            val certificate = forwardedIdentity.clientCertificate
+            return ForwardedIdentityHop(
+                ForwardedIdentityClientCertificateSettings(
+                    certificate.isRequired,
+                    certificate.trustedCertificateAuthoritiesPath,
+                    certificate.allowedDnsNames,
+                    certificate.reloadInterval
+                )
+            ).also(ForwardedIdentityHop::validate)
+        }
+
+        /** The single-process nonce store, only when the application opts in and registers no store of its own. */
+        @Bean
+        @ConditionalOnMissingBean(ForwardedIdentityNonceStore::class)
+        @ConditionalOnProperty(prefix = "cratis.arc.forwarded-identity.v2", name = ["process-local-nonce-store"], havingValue = "true")
+        public fun arcForwardedIdentityNonceStore(): ForwardedIdentityNonceStore = ProcessLocalForwardedIdentityNonceStore()
+
+        /** Verifies v2 envelopes; fails startup without a nonce store, a person directory or client-certificate admission. */
+        @Bean
+        @ConditionalOnMissingBean
+        @ConditionalOnProperty(prefix = "cratis.arc.forwarded-identity.v2", name = ["enabled"], havingValue = "true")
+        internal fun arcForwardedIdentityV2Authentication(
+            forwardedIdentity: ArcForwardedIdentityProperties,
+            nonces: ObjectProvider<ForwardedIdentityNonceStore>,
+            bearers: ObjectProvider<ForwardedBearerVerifier>,
+            persons: ObjectProvider<ForwardedCallerPersonDirectory>,
+            properties: ArcProperties,
+            environment: Environment
+        ): ForwardedIdentityV2Authentication {
+            checkNoPlatformIdentity(environment)
+            check(forwardedIdentity.clientCertificate.isRequired) {
+                "cratis.arc.forwarded-identity.v2 accepts identity only from an admitted forwarding hop: set " +
+                    "cratis.arc.forwarded-identity.client-certificate.required=true and configure its authorities and DNS names."
+            }
+            val nonceStore = checkNotNull(nonces.ifUnique) {
+                "Forwarded identity v2 requires an explicitly registered nonce store: register one ForwardedIdentityNonceStore bean, " +
+                    "or set cratis.arc.forwarded-identity.v2.process-local-nonce-store=true for a single process."
+            }
+            val personDirectory = checkNotNull(persons.ifUnique) {
+                "Forwarded identity v2 requires exactly one ForwardedCallerPersonDirectory bean mapping verified account keys to persons."
+            }
+            return ForwardedIdentityV2Authentication.from(
+                forwardedIdentity.v2,
+                properties.tenancy.headerName?.takeIf(String::isNotBlank) ?: properties.tenantHeader,
+                nonceStore,
+                bearers.ifUnique,
+                personDirectory
+            )
+        }
+
         /** Establishes the identity of a request from its verified envelope, before Arc authentication. */
+        @Bean("arcForwardedIdentityFilter")
+        @ConditionalOnMissingBean
+        internal fun arcForwardedIdentityFilter(
+            verifier: ObjectProvider<ForwardedIdentityVerifier>,
+            v2: ObjectProvider<ForwardedIdentityV2Authentication>,
+            hop: ForwardedIdentityHop,
+            onBehalfOf: ArcOnBehalfOfProperties,
+            properties: ArcProperties
+        ): ArcForwardedIdentityFilter = ArcForwardedIdentityFilter(
+            verifier.ifAvailable,
+            // On-behalf forwards are verified only when enabled; the configuration is checked at startup.
+            if (onBehalfOf.isEnabled) OnBehalfOfVerifier.from(onBehalfOf) else null,
+            properties.tenancy.headerName?.takeIf(String::isNotBlank) ?: properties.tenantHeader,
+            hop,
+            v2.ifAvailable
+        )
+
+        /** Runs the forwarded-identity filter in the servlet chain, unless a Spring Security chain already decided the request. */
         @Bean("arcForwardedIdentityFilterRegistration")
         @ConditionalOnMissingBean(name = ["arcForwardedIdentityFilterRegistration"])
         internal fun arcForwardedIdentityFilterRegistration(
-            verifier: ForwardedIdentityVerifier,
-            onBehalfOf: ArcOnBehalfOfProperties,
-            properties: ArcProperties
-        ): FilterRegistrationBean<ArcForwardedIdentityFilter> = FilterRegistrationBean(
-            ArcForwardedIdentityFilter(
-                verifier,
-                // On-behalf forwards are verified only when enabled; the configuration is checked at startup.
-                if (onBehalfOf.isEnabled) OnBehalfOfVerifier.from(onBehalfOf) else null,
-                properties.tenancy.headerName?.takeIf(String::isNotBlank) ?: properties.tenantHeader
-            )
-        ).also { registration ->
+            filter: ArcForwardedIdentityFilter
+        ): FilterRegistrationBean<ArcForwardedIdentityFilter> = FilterRegistrationBean(filter).also { registration ->
             registration.setName("arcForwardedIdentityFilter")
             registration.order = ARC_FORWARDED_IDENTITY_FILTER_ORDER
             registration.setDispatcherTypes(DispatcherType.REQUEST, DispatcherType.ASYNC)
@@ -601,13 +667,51 @@ public class ArcWebAutoConfiguration {
             registration.addUrlPatterns("/*")
         }
 
-        /** What a v3 proof covers of the rehearsal; a v1 proof covers nothing of it. */
+        /** What a v3 proof covers of the rehearsal; a v1 proof covers nothing of it, and v2 never covers it. */
         @Bean
         @ConditionalOnMissingBean
+        @ConditionalOnProperty(prefix = "cratis.arc.forwarded-identity", name = ["enabled"], havingValue = "true")
         public fun arcRehearsalProofVerifier(): ArcRehearsalProofVerifier = ArcRehearsalProofVerifier { request ->
             request.getAttribute(ArcForwardedIdentityAttributes.REHEARSAL_PROOF) as? ForwardedRehearsalProof
         }
+
+        /**
+         * Installs the verified forwarded identity into Spring Security chains that add this filter before
+         * `AnonymousAuthenticationFilter`, so `authorizeHttpRequests` and method security see the same principal as Arc.
+         */
+        @Configuration(proxyBeanMethods = false)
+        @ConditionalOnClass(name = ["org.springframework.security.core.Authentication", "org.springframework.web.filter.OncePerRequestFilter"])
+        public class SecurityChain {
+            /** The security-chain filter; add it to the chains that accept forwarded identity. */
+            @Bean("arcForwardedIdentityAuthenticationFilter")
+            @ConditionalOnMissingBean
+            internal fun arcForwardedIdentityAuthenticationFilter(filter: ArcForwardedIdentityFilter): ArcForwardedIdentityAuthenticationFilter =
+                ArcForwardedIdentityAuthenticationFilter(filter::establish)
+
+            /** Prevents Boot from running the security-chain filter a second time as a servlet filter. */
+            @Bean("arcForwardedIdentityAuthenticationFilterRegistration")
+            @ConditionalOnMissingBean(name = ["arcForwardedIdentityAuthenticationFilterRegistration"])
+            public fun arcForwardedIdentityAuthenticationFilterRegistration(
+                filter: ArcForwardedIdentityAuthenticationFilter
+            ): FilterRegistrationBean<ArcForwardedIdentityAuthenticationFilter> = FilterRegistrationBean(filter).also { it.isEnabled = false }
+        }
     }
+}
+
+private fun checkNoPlatformIdentity(environment: Environment) {
+    check(!environment.getProperty("cratis.arc.platform-identity.enabled", Boolean::class.java, false)) {
+        "cratis.arc.forwarded-identity and cratis.arc.platform-identity.enabled cannot both be on: " +
+            "signed forwarded identity has no unsigned fallback."
+    }
+}
+
+/** Matches when signed forwarded identity v1/v3 or v2 is enabled. */
+internal class ForwardedIdentityEnabledCondition : AnyNestedCondition(ConfigurationPhase.REGISTER_BEAN) {
+    @ConditionalOnProperty(prefix = "cratis.arc.forwarded-identity", name = ["enabled"], havingValue = "true")
+    internal class SignedV1OrV3
+
+    @ConditionalOnProperty(prefix = "cratis.arc.forwarded-identity.v2", name = ["enabled"], havingValue = "true")
+    internal class SignedV2
 }
 
 private class ArcQueryHealthHttpRequestHandler(
