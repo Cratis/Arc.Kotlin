@@ -70,7 +70,8 @@ private fun ArcPrincipal.withRequiredServletRoles(
         capturedRoles,
         id,
         claims,
-        authenticationScheme
+        authenticationScheme,
+        actor
     )
 }
 

@@ -52,12 +52,15 @@ public class ChronicleReadModelForCommandResolver @JvmOverloads constructor(
                     "Command key for '${readModelType.name}' must be backed by a nonblank String, UUID, or number."
                 )
             )
+        // The resolution runs in the application scope, so the branch of the command is captured on its thread first.
+        val branch = branchOnCurrentThread()
         return coroutineScope.asCompletionStage {
             val eventStore = resolveRehearsalEventStore(
                 eventStoreResolver,
                 rehearsals,
                 commandContext.tenantNamespace,
-                commandContext.rehearsal
+                commandContext.rehearsal,
+                branch
             ) ?: throw IllegalStateException("A Chronicle event store is unavailable for the command tenant namespace.")
             @Suppress("UNCHECKED_CAST")
             eventStore.readModels.getInstanceByKey(readModelType.kotlin as kotlin.reflect.KClass<Any>, eventSourceId)

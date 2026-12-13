@@ -54,7 +54,7 @@ public class EventsWithConcurrencyScopesCommandResponseValueHandler @JvmOverload
     }
 
     private suspend fun resolveEventStore(context: CommandContext): IEventStore? = try {
-        resolveRehearsalEventStore(eventStoreResolver, rehearsals, context.tenantNamespace, context.rehearsal)
+        resolveRehearsalEventStore(eventStoreResolver, rehearsals, context.tenantNamespace, context.rehearsal, currentBranch())
     } catch (exception: CancellationException) {
         throw exception
     } catch (_: Exception) {

@@ -11,6 +11,11 @@
       "description": "The AuthProxy signed forwarded identity, v1 and v3. Off by default."
     },
     {
+      "name": "cratis.arc.on-behalf-of",
+      "type": "io.cratis.arc.springboot.ArcOnBehalfOfProperties",
+      "description": "Accepting AuthProxy on-behalf forwards under the signed forwarded identity. Off by default."
+    },
+    {
       "name": "cratis.arc",
       "type": "io.cratis.arc.springboot.ArcProperties",
       "description": "Configuration for the Arc Spring Boot host."
@@ -69,6 +74,38 @@
       "name": "cratis.arc.forwarded-identity.keys",
       "type": "java.util.List<io.cratis.arc.springboot.ArcForwardedIdentityProperties$Key>",
       "description": "One to eight verification keys, each a key-id matching [A-Za-z0-9_-]{1,64} and a secret-base64 of exactly 32 random bytes. Configure the secrets through a secret provider."
+    },
+    {
+      "name": "cratis.arc.on-behalf-of.enabled",
+      "type": "java.lang.Boolean",
+      "defaultValue": false,
+      "description": "Accepts AuthProxy on-behalf forwards whose RS256 assertion verifies: the represented user is the principal and the actor acts on its behalf. Requires forwarded-identity.enabled."
+    },
+    {
+      "name": "cratis.arc.on-behalf-of.issuer",
+      "type": "java.lang.String",
+      "description": "The issuer an on-behalf assertion must carry in iss: AuthProxy's OnBehalf:Attestation:Issuer."
+    },
+    {
+      "name": "cratis.arc.on-behalf-of.audience",
+      "type": "java.lang.String",
+      "description": "The audience an on-behalf assertion must carry in aud: AuthProxy's OnBehalf:Attestation:Audience."
+    },
+    {
+      "name": "cratis.arc.on-behalf-of.service",
+      "type": "java.lang.String",
+      "description": "The name of this application in AuthProxy's Services configuration; when set, an on-behalf assertion must carry it in svc."
+    },
+    {
+      "name": "cratis.arc.on-behalf-of.clock-skew",
+      "type": "java.time.Duration",
+      "defaultValue": "30s",
+      "description": "The clock skew allowed when checking the nbf and exp of an on-behalf assertion."
+    },
+    {
+      "name": "cratis.arc.on-behalf-of.signing-keys",
+      "type": "java.util.List<io.cratis.arc.springboot.ArcOnBehalfOfProperties$SigningKey>",
+      "description": "The public keys an on-behalf assertion may be signed with, each a key-id matched against kid and a public-key-pem holding an RSA public key of at least 2048 bits. A private key is refused."
     },
     {
       "name": "cratis.arc.platform-identity.enabled",

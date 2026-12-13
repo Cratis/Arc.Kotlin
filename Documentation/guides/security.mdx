@@ -231,8 +231,8 @@ A verified request gets an authenticated Arc principal: the name, identifier, ro
 `x-ms-client-principal`, bound to `x-ms-client-principal-id`. A request whose forwarded identity does
 not verify gets no identity from it and is otherwise handled as it would be without those headers. The
 principal is an Arc principal, used by Arc endpoints and `/.cratis/me`; it is not installed into a
-Spring Security chain. Requests on behalf of another identity (`x-cratis-on-behalf*` headers) are not
-supported and never get an identity.
+Spring Security chain. A request on behalf of another identity (`x-cratis-on-behalf*` headers) gets no
+identity unless on-behalf forwarding is enabled; see the next section.
 
 With signed forwarded identity on, the host counts as behind AuthProxy for
 [rehearsals](rehearsals.md). A v3 proof also covers `x-cratis-rehearsal`,
@@ -243,3 +243,41 @@ without a proof, is refused with `403` and `{"refusal": "not-proven"}`, and over
 Replay detection is per process: replicas and restarts do not share it. Use TLS, restrict direct
 backend ingress, and provision service-specific secrets; a verifier that holds a shared key can also
 forge identities.
+
+## Accept AuthProxy on-behalf sessions
+
+In an AuthProxy on-behalf session, a support person or an agent acts on behalf of another user.
+AuthProxy forwards the represented user in `x-ms-client-principal`, who acts in
+`x-cratis-on-behalf-actor`, and an RS256 assertion binding the two in `x-cratis-on-behalf-assertion`,
+all inside the signed forwarded identity. Enable on-behalf forwarding next to signed forwarded
+identity, with AuthProxy's attestation issuer, audience and public signing key:
+
+```yaml
+cratis:
+  arc:
+    on-behalf-of:
+      enabled: true
+      issuer: https://authproxy.example.com
+      audience: my-app
+      service: my-app
+      signing-keys:
+        - key-id: on-behalf-1
+```
+
+Supply each key's `public-key-pem`, an RSA public key of at least 2048 bits, from configuration you
+control; a private key is refused at startup. Arc verifies the assertion as Arc on .NET does: the `kid`
+names a configured key and the RS256 signature verifies, `iss`, `aud` and (when `service` is set) `svc`
+match, `purpose` is `on-behalf-forward`, the assertion lives at most five minutes and is valid now
+(allowing `clock-skew`, 30 seconds by default), `principal_hash` and `sub` bind it to the exact
+`x-ms-client-principal` and its identifier, `actor_hash` and `act.sub` to the exact actor header,
+`tenant` to the tenant header when the request has one, `htm` and `htu` (when present) to the method
+and path the application received, and its `jti` is accepted once per process within its lifetime.
+The actor must be a client principal with a `userId` other than the represented user's.
+
+A verified forward makes the represented user the Arc principal, whose roles and claims authorize the
+request, with the actor as its `actor`; the actor's roles never authorize anything. A forward that
+does not verify, or any `x-cratis-on-behalf*` header while on-behalf forwarding is off, gets no
+identity, and the first rejection in a process is logged as a warning with its reason.
+
+An on-behalf session is pinned to a rehearsal the way it is pinned to a tenant: it runs in the
+rehearsal its v3 proof covers, and availability overrides are never applied to it.

@@ -33,8 +33,9 @@ public class ChronicleReadModelInterceptor @JvmOverloads constructor(
 
     override fun intercept(readModel: Any, context: QueryContext): CompletionStage<Any> {
         if (readModel.javaClass !in types) return CompletableFuture.completedFuture(readModel)
+        val branch = branchOnCurrentThread()
         return coroutineScope.asCompletionStage {
-            val eventStore = resolveRehearsalEventStore(eventStoreResolver, rehearsals, context.tenantNamespace, context.rehearsal)
+            val eventStore = resolveRehearsalEventStore(eventStoreResolver, rehearsals, context.tenantNamespace, context.rehearsal, branch)
                 ?: throw IllegalStateException("A Chronicle event store is unavailable for the query tenant namespace.")
             eventStore.readModels.release(readModel)
         }

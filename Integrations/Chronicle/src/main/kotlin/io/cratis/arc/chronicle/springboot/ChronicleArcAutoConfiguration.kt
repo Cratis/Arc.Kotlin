@@ -10,6 +10,7 @@ import io.cratis.arc.chronicle.ChronicleCommandTransaction
 import io.cratis.arc.chronicle.ChronicleReadModelForCommandResolver
 import io.cratis.arc.chronicle.ChronicleReadModelInterceptor
 import io.cratis.arc.chronicle.ChronicleRehearsals
+import io.cratis.arc.chronicle.RehearsalBranches
 import io.cratis.arc.chronicle.RehearsalReactors
 import io.cratis.arc.rehearsals.Rehearsals
 import io.cratis.arc.chronicle.EventsWithConcurrencyScopesCommandResponseValueHandler
@@ -88,6 +89,18 @@ public class ChronicleArcAutoConfiguration {
     @ConditionalOnMissingBean(ChronicleRehearsals::class)
     public fun chronicleRehearsals(rehearsals: ObjectProvider<Rehearsals>): ChronicleRehearsals =
         ChronicleRehearsals(rehearsals.getIfAvailable { Rehearsals.NONE })
+
+    /**
+     * The branches of the current tenant's production namespace, started from the rehearsal the work runs in; inject it as
+     * `IBranches` or [RehearsalBranches] to start, get and enter branches.
+     */
+    @Bean
+    @ConditionalOnBean(TenantEventStoreResolver::class)
+    @ConditionalOnMissingBean(RehearsalBranches::class)
+    public fun rehearsalBranches(
+        eventStoreResolver: TenantEventStoreResolver,
+        rehearsals: ChronicleRehearsals
+    ): RehearsalBranches = RehearsalBranches(eventStoreResolver, rehearsals)
 
     /** Runs reactor work in the rehearsal of the event it handles. */
     @Bean

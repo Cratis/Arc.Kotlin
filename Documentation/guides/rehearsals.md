@@ -167,8 +167,52 @@ With `io.cratis:arc-chronicle-spring-boot-starter`, a rehearsal is a Chronicle r
 - **Registration.** Each rehearsal is registered in the namespace before it is first used, with its merge setting: `chronicle { it.allowMerge() }` lets the rehearsal be merged into production. A failed registration is logged and tried again on the next use; Chronicle registers a rehearsal on its first append anyway, with merging off.
 - **Events.** Chronicle records the rehearsal on each event; `EventContext.rehearsal` names it.
 - **Reactors.** `ChronicleCommandSideEffectHandler` runs the commands a reactor hands off in the rehearsal of the event, so they append to the rehearsal and resolve its configuration. For other reactor work, inject `RehearsalReactors` and wrap it in `runIn(eventContext) { ... }`, so `RehearsalOptions.current()` and `RehearsalInstances.current()` resolve the rehearsal's configuration.
-- **Read models.** Chronicle projects a rehearsal's events into read models suffixed `~{rehearsal}` in the namespace's read-model database and overlays them on production. Arc reads Chronicle read models through Chronicle, which serves the overlay.
+- **Read models.** Chronicle projects a rehearsal's events into read models suffixed `~{rehearsal}` in the namespace's read-model database and overlays them on production. Arc reads Chronicle read models through Chronicle, which serves the overlay; read models the application reads itself go through a [read model overlay](#read-models-in-a-rehearsal-or-branch).
+
+## Read models in a rehearsal or branch
+
+A query running in a rehearsal reads the rehearsal's read models on top of production's: an instance the rehearsal has is read from the rehearsal, one it removed is hidden, and the rest is read from production. The overlay of the current work is `ReadModelOverlays.current()`: the one entered, otherwise that of the rehearsal the work runs in, otherwise production. Writes always go to production's collections and tables; Chronicle writes the read models of a rehearsal or branch itself.
+
+Chronicle keeps the read models of a rehearsal or branch next to production's, named `{name}~{suffix}`: the suffix of a rehearsal is its lowercased name, that of a branch ten characters of lowercase base32 derived from its identifier, and a branch of a rehearsal combines both, `{rehearsal}~{branch}`. What a rehearsal or branch removed is kept with its event store data, never with the read models:
+
+| Layer | Tombstones (MongoDB) | Tombstones (SQL) |
+| --- | --- | --- |
+| A rehearsal | `branch-tombstones` in `{event store}+es+{namespace}~{rehearsal}` | `BranchTombstones` in the rehearsal's database, `{database}+es+{event store}+{namespace}~{rehearsal}` |
+| A branch of production | `branch-tombstones~{branch}` in `{event store}+es+{namespace}` | `BranchTombstones~{branch}` in `{database}+es+{event store}+{namespace}` |
+| A branch of a rehearsal | `branch-tombstones~{branch}` in the rehearsal's database | `BranchTombstones~{branch}` in the rehearsal's database |
+
+**Spring Data MongoDB.** `io.cratis:arc-spring-data-mongodb` wraps every `MongoDatabaseFactory` bean, so templates and repositories read through the overlay: finds, counts, distinct values and aggregations run as one aggregation that unions the layers, keeps the nearest version of each document and hides what a layer removed, and only then applies the query's filter, sort, skip and limit, so paging and counts are those of the overlaid collection. Change streams watch the collections of every layer. Tombstones are read from the event store databases on the same client with `ChronicleMongoReadModelTombstones`; declare a `MongoReadModelTombstones` bean to read them elsewhere, or a bean named `arcMongoReadModelOverlays` to replace the wrapping. Wrap a factory or database the application creates itself with `MongoReadModelOverlays.wrap(...)`. A change stream does not watch the tombstones, and index hints are left out of overlaid reads.
+
+**Spring Data JPA.** `io.cratis:arc-spring-data-jpa` registers `ReadModelOverlayStatementInspector` as Hibernate's statement inspector (after one the application configures as an instance). Outside production, every table a query reads from is replaced by a derived table that reads each existing layer with `UNION ALL`, nearest first, hides a row a nearer layer has or removed, and reads production at a branch's fork point; the query's filter, sort, paging and counts apply to the overlaid rows. Composite keys are matched on Chronicle's canonical encoding in the `__compositeKey` column. Long names are clipped the way Chronicle clips them. No tombstones are read until you declare where they are, for instance for Chronicle on PostgreSQL:
+
+```kotlin
+@Bean
+fun tombstones(): JpaReadModelTombstones =
+    ChronicleJpaReadModelTombstones.postgreSql(serverUrl, "chronicle", "Shop", username, password)
+```
+
+A table without a primary key is read from production. Lookups that fail make the query fail rather than read production.
+
+## Branches
+
+A branch is a short-lived copy of production or of a rehearsal that work can run in, such as a simulation, and that Chronicle later merges or discards. With the Chronicle starter, inject `RehearsalBranches` (also an `IBranches`) to start, get and enter branches of the current tenant's production namespace:
+
+```kotlin
+val lease = BranchLease(Duration.ofHours(4), Duration.ofDays(1))
+val branch = branches.start(BranchName("Simulation"), BranchId(simulationId), lease, listOf("pricing"))
+val prices = branches.runIn(branch) {
+    commands.execute(ChangePrice(productId, price), options)
+    priceRepository.findAll()
+}
+branch.renew()
+branch.discard()
+```
+
+- **Identifier, lease and tags.** The application supplies the branch's identifier, its lease (how long it lives and how long an expired branch stays readable) and its tags. `get`, `getOpen`, and the branch's `renew`, `discard` and `merge` go to Chronicle, which allows merging only where it allows it.
+- **Origin.** A branch started while the work runs in a rehearsal is a branch of that rehearsal; otherwise it is a branch of production. A branch is never started from work running in a branch: `BranchCannotStartInABranch`.
+- **Never selected by a caller.** A branch is entered only by the application, with `runIn` (coroutines) or `callIn` (blocking Java work); the `x-cratis-branch` header is ignored.
+- **Work in a branch.** Arc commands it executes append to the branch's event store, read models it resolves by command key come from the branch, it resolves the configuration of the rehearsal the branch was started from, and its queries read the branch's read models: a branch of production over production as it was at the fork point, a branch of a rehearsal over the live rehearsal. To only read a branch, enter `withReadModelOverlay(branch.readModelOverlay()) { ... }`.
 
 ## What Arc for Kotlin does not do yet
 
-Arc for Kotlin does not let a token claim or client registration choose a rehearsal. Read models an application reads through Spring Data JPA or Spring Data MongoDB are not overlaid: such queries read production in a rehearsal. Reactors run in their event's rehearsal only through `RehearsalReactors` or the command side-effect handler; the Chronicle.Kotlin client offers no observer delivery scope Arc could install for every reactor.
+Arc for Kotlin does not let a token claim or client registration choose a rehearsal. Reactors run in their event's rehearsal only through `RehearsalReactors` or the command side-effect handler; the Chronicle.Kotlin client offers no observer delivery scope Arc could install for every reactor.

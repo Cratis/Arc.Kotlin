@@ -106,6 +106,30 @@ public final class io/cratis/arc/springboot/ArcObservableQueryTransport : java/l
 	public fun close ()V
 }
 
+public final class io/cratis/arc/springboot/ArcOnBehalfOfProperties {
+	public fun <init> ()V
+	public fun getAudience ()Ljava/lang/String;
+	public fun getClockSkew ()Ljava/time/Duration;
+	public fun getIssuer ()Ljava/lang/String;
+	public fun getService ()Ljava/lang/String;
+	public fun getSigningKeys ()Ljava/util/List;
+	public fun isEnabled ()Z
+	public fun setAudience (Ljava/lang/String;)V
+	public fun setClockSkew (Ljava/time/Duration;)V
+	public fun setEnabled (Z)V
+	public fun setIssuer (Ljava/lang/String;)V
+	public fun setService (Ljava/lang/String;)V
+	public fun setSigningKeys (Ljava/util/List;)V
+}
+
+public final class io/cratis/arc/springboot/ArcOnBehalfOfProperties$SigningKey {
+	public fun <init> ()V
+	public fun getKeyId ()Ljava/lang/String;
+	public fun getPublicKeyPem ()Ljava/lang/String;
+	public fun setKeyId (Ljava/lang/String;)V
+	public fun setPublicKeyPem (Ljava/lang/String;)V
+}
+
 public final class io/cratis/arc/springboot/ArcPlatformAuthenticationConverter : org/springframework/security/web/authentication/AuthenticationConverter {
 	public fun <init> (Lio/cratis/arc/springboot/ArcPlatformIdentityTrust;)V
 	public fun convert (Ljakarta/servlet/http/HttpServletRequest;)Lorg/springframework/security/core/Authentication;

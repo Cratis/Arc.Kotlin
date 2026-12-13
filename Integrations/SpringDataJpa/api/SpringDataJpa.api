@@ -167,7 +167,96 @@ public final class io/cratis/arc/springdata/jpa/TransactionAwareDatabaseChangeNo
 	public fun publish (Ljava/lang/Class;Ljava/lang/String;)V
 }
 
+public final class io/cratis/arc/springdata/jpa/overlays/ChronicleJpaReadModelTombstones : io/cratis/arc/springdata/jpa/overlays/JpaReadModelTombstones {
+	public static final field Companion Lio/cratis/arc/springdata/jpa/overlays/ChronicleJpaReadModelTombstones$Companion;
+	public static final field DEFAULT_NAMESPACE Ljava/lang/String;
+	public static final field TABLE_NAME Ljava/lang/String;
+	public fun <init> (Lio/cratis/arc/springdata/jpa/overlays/ChronicleJpaReadModelTombstones$DatabaseConnections;Ljava/lang/String;Ljava/lang/String;)V
+	public fun <init> (Lio/cratis/arc/springdata/jpa/overlays/ChronicleJpaReadModelTombstones$DatabaseConnections;Ljava/lang/String;Ljava/lang/String;Ljava/util/function/Supplier;)V
+	public fun <init> (Lio/cratis/arc/springdata/jpa/overlays/ChronicleJpaReadModelTombstones$DatabaseConnections;Ljava/lang/String;Ljava/lang/String;Ljava/util/function/Supplier;Z)V
+	public synthetic fun <init> (Lio/cratis/arc/springdata/jpa/overlays/ChronicleJpaReadModelTombstones$DatabaseConnections;Ljava/lang/String;Ljava/lang/String;Ljava/util/function/Supplier;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun databaseFor (Lio/cratis/arc/rehearsals/readmodels/ReadModelOverlayLayer;)Ljava/lang/String;
+	public static final fun postgreSql (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lio/cratis/arc/springdata/jpa/overlays/ChronicleJpaReadModelTombstones;
+	public static final fun postgreSql (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/function/Supplier;)Lio/cratis/arc/springdata/jpa/overlays/ChronicleJpaReadModelTombstones;
+	public fun removed (Lio/cratis/arc/rehearsals/readmodels/ReadModelOverlayLayer;Ljava/lang/String;)Ljava/util/Collection;
+	public final fun tableFor (Lio/cratis/arc/rehearsals/readmodels/ReadModelOverlayLayer;)Ljava/lang/String;
+}
+
+public final class io/cratis/arc/springdata/jpa/overlays/ChronicleJpaReadModelTombstones$Companion {
+	public final fun postgreSql (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lio/cratis/arc/springdata/jpa/overlays/ChronicleJpaReadModelTombstones;
+	public final fun postgreSql (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/function/Supplier;)Lio/cratis/arc/springdata/jpa/overlays/ChronicleJpaReadModelTombstones;
+	public static synthetic fun postgreSql$default (Lio/cratis/arc/springdata/jpa/overlays/ChronicleJpaReadModelTombstones$Companion;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/function/Supplier;ILjava/lang/Object;)Lio/cratis/arc/springdata/jpa/overlays/ChronicleJpaReadModelTombstones;
+}
+
+public abstract interface class io/cratis/arc/springdata/jpa/overlays/ChronicleJpaReadModelTombstones$DatabaseConnections {
+	public abstract fun open (Ljava/lang/String;)Ljava/sql/Connection;
+}
+
+public abstract interface class io/cratis/arc/springdata/jpa/overlays/JpaReadModelTombstones {
+	public static final field Companion Lio/cratis/arc/springdata/jpa/overlays/JpaReadModelTombstones$Companion;
+	public static final field NONE Lio/cratis/arc/springdata/jpa/overlays/JpaReadModelTombstones;
+	public abstract fun removed (Lio/cratis/arc/rehearsals/readmodels/ReadModelOverlayLayer;Ljava/lang/String;)Ljava/util/Collection;
+}
+
+public final class io/cratis/arc/springdata/jpa/overlays/JpaReadModelTombstones$Companion {
+}
+
+public final class io/cratis/arc/springdata/jpa/overlays/OverlayRemovedKey {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;)Lio/cratis/arc/springdata/jpa/overlays/OverlayRemovedKey;
+	public static synthetic fun copy$default (Lio/cratis/arc/springdata/jpa/overlays/OverlayRemovedKey;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lio/cratis/arc/springdata/jpa/overlays/OverlayRemovedKey;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getColumn ()Ljava/lang/String;
+	public final fun getValue ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/cratis/arc/springdata/jpa/overlays/OverlaySql {
+	public static final field COMPOSITE_KEY_COLUMN Ljava/lang/String;
+	public static final field INSTANCE Lio/cratis/arc/springdata/jpa/overlays/OverlaySql;
+	public static final field LAST_HANDLED_EVENT_SEQUENCE_NUMBER_COLUMN Ljava/lang/String;
+	public static final fun derivedTable (Lio/cratis/arc/springdata/jpa/overlays/OverlayTable;Ljava/util/List;Ljava/util/List;Ljava/lang/Long;Ljava/util/function/BiFunction;)Ljava/lang/String;
+}
+
+public final class io/cratis/arc/springdata/jpa/overlays/OverlayTable {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Z)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/util/List;
+	public final fun component4 ()Ljava/util/List;
+	public final fun component5 ()Z
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Z)Lio/cratis/arc/springdata/jpa/overlays/OverlayTable;
+	public static synthetic fun copy$default (Lio/cratis/arc/springdata/jpa/overlays/OverlayTable;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;ZILjava/lang/Object;)Lio/cratis/arc/springdata/jpa/overlays/OverlayTable;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getColumns ()Ljava/util/List;
+	public final fun getHasLastHandledEventSequenceNumber ()Z
+	public final fun getKeyColumns ()Ljava/util/List;
+	public final fun getName ()Ljava/lang/String;
+	public final fun getSchema ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/cratis/arc/springdata/jpa/overlays/OverlayTableNames {
+	public static final field INSTANCE Lio/cratis/arc/springdata/jpa/overlays/OverlayTableNames;
+	public static final fun of (Ljava/lang/String;Ljava/lang/String;Z)Ljava/lang/String;
+}
+
+public final class io/cratis/arc/springdata/jpa/overlays/ReadModelOverlayStatementInspector : org/hibernate/resource/jdbc/spi/StatementInspector {
+	public fun <init> (Ljavax/sql/DataSource;)V
+	public fun <init> (Ljavax/sql/DataSource;Lio/cratis/arc/springdata/jpa/overlays/JpaReadModelTombstones;)V
+	public fun <init> (Ljavax/sql/DataSource;Lio/cratis/arc/springdata/jpa/overlays/JpaReadModelTombstones;Ljava/util/function/Supplier;)V
+	public synthetic fun <init> (Ljavax/sql/DataSource;Lio/cratis/arc/springdata/jpa/overlays/JpaReadModelTombstones;Ljava/util/function/Supplier;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun inspect (Ljava/lang/String;)Ljava/lang/String;
+}
+
 public class io/cratis/arc/springdata/jpa/springboot/ArcSpringDataJpaAutoConfiguration {
+	public static final field STATEMENT_INSPECTOR Ljava/lang/String;
 	public fun <init> ()V
 	public fun arcDatabaseChangeNotifier (Lio/cratis/arc/springdata/jpa/JpaObservationOptions;)Lio/cratis/arc/springdata/jpa/TransactionAwareDatabaseChangeNotifier;
 	public fun arcJpaCommandExecutionScope (Lorg/springframework/transaction/PlatformTransactionManager;)Lio/cratis/arc/springdata/jpa/JpaCommandExecutionScope;
@@ -176,6 +265,8 @@ public class io/cratis/arc/springdata/jpa/springboot/ArcSpringDataJpaAutoConfigu
 	public fun arcJpaObservationOptions ()Lio/cratis/arc/springdata/jpa/JpaObservationOptions;
 	public fun arcJpaPersistenceUnitResolver (Ljakarta/persistence/EntityManagerFactory;Lorg/springframework/beans/factory/ObjectProvider;)Lio/cratis/arc/springdata/jpa/JpaPersistenceUnitResolver;
 	public fun arcJpaReadModelForCommandResolver (Lio/cratis/arc/springdata/jpa/JpaPersistenceUnitResolver;Lio/cratis/arc/springboot/ArcProperties;)Lio/cratis/arc/springdata/jpa/JpaReadModelForCommandResolver;
+	public fun arcJpaReadModelOverlays (Ljavax/sql/DataSource;Lorg/springframework/beans/factory/ObjectProvider;)Lorg/springframework/boot/hibernate/autoconfigure/HibernatePropertiesCustomizer;
+	public fun arcJpaReadModelTombstones ()Lio/cratis/arc/springdata/jpa/overlays/JpaReadModelTombstones;
 	public fun arcJpaRequiredTenancyPersistenceUnitGuard (Lorg/springframework/beans/factory/ObjectProvider;Lorg/springframework/beans/factory/ObjectProvider;Lorg/springframework/beans/factory/ObjectProvider;)Lorg/springframework/beans/factory/SmartInitializingSingleton;
 }
 

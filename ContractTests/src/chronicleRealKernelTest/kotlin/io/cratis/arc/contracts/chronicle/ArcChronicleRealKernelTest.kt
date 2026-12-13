@@ -12,8 +12,33 @@ import io.cratis.arc.rehearsals.RehearsalContext
 import io.cratis.arc.rehearsals.Rehearsals
 import io.cratis.arc.rehearsals.rehearsal
 import io.cratis.chronicle.ChronicleClient
+import io.cratis.arc.authorization.ArcPrincipal
+import io.cratis.arc.chronicle.BranchCannotStartInABranch
+import io.cratis.arc.chronicle.ChronicleCommandResponseValueHandler
+import io.cratis.arc.chronicle.RehearsalBranches
+import io.cratis.arc.chronicle.readModelOverlay
+import io.cratis.arc.chronicle.TenantEventStoreResolver
+import io.cratis.arc.commands.CommandContext
+import io.cratis.arc.commands.CommandExecutionOptions
+import io.cratis.arc.commands.CommandHandler
+import io.cratis.arc.commands.ConcurrentCommandHandlerRegistry
+import io.cratis.arc.commands.DefaultCommandPipeline
+import io.cratis.arc.commands.ServiceResolver
+import io.cratis.arc.metadata.CommandDescriptor
+import io.cratis.arc.rehearsals.readmodels.withReadModelOverlay
+import io.cratis.arc.rehearsals.withRehearsal
+import io.cratis.arc.springdata.mongodb.overlays.MongoReadModelOverlays
+import io.cratis.chronicle.branches.BranchId
+import io.cratis.chronicle.branches.BranchLease
+import io.cratis.chronicle.branches.BranchName
+import io.cratis.chronicle.branches.BranchStatus
+import com.mongodb.client.MongoClient
+import com.mongodb.client.MongoClients
+import org.springframework.data.mongodb.core.MongoTemplate
+import org.springframework.data.mongodb.core.SimpleMongoClientDatabaseFactory
 import io.cratis.arc.contracts.chronicle.slices.Author
 import io.cratis.arc.contracts.chronicle.slices.AuthorRegistered
+import io.cratis.arc.contracts.chronicle.slices.AuthorRetired
 import io.cratis.arc.contracts.chronicle.slices.BookReserved
 import io.cratis.arc.contracts.chronicle.slices.ISBN
 import io.cratis.arc.contracts.chronicle.slices.JavaPendingReservation
@@ -230,6 +255,127 @@ class ArcChronicleRealKernelTest {
             client.dispose()
         }
     }
+
+    @Test
+    fun `branches start from the work's origin, take commands and read through the branch overlay`() = runBlocking {
+        val eventStoreName = "ArcBranches" + UUID.randomUUID().toString().replace("-", "").take(8)
+        val client = ChronicleClient(
+            ChronicleOptions.fromConnectionString(connectionString)
+                .withArtifactsFrom("io.cratis.arc.contracts.chronicle.slices")
+        )
+        val mongo = MongoClients.create("mongodb://${kernel.host}:${kernel.getMappedPort(MONGO_PORT)}/?directConnection=true")
+        try {
+            val production = client.getEventStore(eventStoreName)
+            production.awaitRegistration()
+            val staging = rehearsal("Staging")
+            val rehearsals = ChronicleRehearsals(Rehearsals.of(staging))
+            val branches = RehearsalBranches(TenantEventStoreResolver { production }, rehearsals)
+            val lease = BranchLease(Duration.ofMinutes(30), Duration.ofHours(2))
+            val name = BranchName("Simulation")
+
+            val beforeFork = UUID.randomUUID().toString()
+            assertTrue(production.eventLog.append(beforeFork, AuthorRegistered("Before the fork")).isSuccess)
+            val branchId = BranchId("simulation-" + UUID.randomUUID())
+            val branch = branches.start(name, branchId, lease, listOf("pricing"))
+            assertEquals("Main", branch.origin)
+            assertEquals(listOf("pricing"), branch.tags)
+            assertEquals(branchId, branches.get(name, branchId)?.id)
+            assertTrue(branches.getOpen(name).any { it.id == branchId })
+
+            val branched = UUID.randomUUID().toString()
+            val result = branches.runIn(branch) { pipeline(production, rehearsals).execute(RegisterAuthor(branched, "In the branch"), options()) }
+            assertTrue(result.isSuccess, result.toString())
+            val afterFork = UUID.randomUUID().toString()
+            assertTrue(production.eventLog.append(afterFork, AuthorRegistered("After the fork")).isSuccess)
+
+            val refused = runCatching { branches.runIn(branch) { branches.start(name, BranchId("nested"), lease, emptyList()) } }
+            assertTrue(refused.exceptionOrNull() is BranchCannotStartInABranch, refused.toString())
+
+            val template = MongoTemplate(MongoReadModelOverlays.wrap(SimpleMongoClientDatabaseFactory(mongo, eventStoreName)))
+            val authors = awaitCollection(mongo, eventStoreName, setOf(beforeFork, afterFork), production)
+            val seenInBranch = awaitIds(setOf(beforeFork, branched)) {
+                withReadModelOverlay(branch.readModelOverlay()) { template.findAll(org.bson.Document::class.java, authors) }
+            }
+            assertEquals(setOf(beforeFork, branched), seenInBranch, "The branch did not read production at its fork point under its own author.")
+
+            // Retiring an author the branch only sees through from production makes Chronicle record a tombstone.
+            assertTrue(branch.getEventStore().eventLog.append(beforeFork, AuthorRetired("Only in the branch")).isSuccess)
+            val afterRetirement = awaitIds(setOf(branched)) {
+                withReadModelOverlay(branch.readModelOverlay()) { template.findAll(org.bson.Document::class.java, authors) }
+            }
+            assertEquals(setOf(branched), afterRetirement, "The branch's tombstone did not hide production's author.")
+            assertEquals(setOf(beforeFork, afterFork), ids(template.findAll(org.bson.Document::class.java, authors)), "Production saw the branch.")
+
+            val inStaging = rehearsals.eventStoreFor(production, RehearsalContext(staging))
+            val rehearsed = UUID.randomUUID().toString()
+            assertTrue(inStaging.eventLog.append(rehearsed, AuthorRegistered("In the rehearsal")).isSuccess)
+            val ofStaging = withRehearsal(RehearsalContext(staging)) {
+                branches.start(name, BranchId("staging-" + UUID.randomUUID()), lease, emptyList())
+            }
+            assertEquals("Staging", ofStaging.origin)
+            val seenInStagingBranch = awaitIds(setOf(beforeFork, afterFork, rehearsed)) {
+                withReadModelOverlay(ofStaging.readModelOverlay()) { template.findAll(org.bson.Document::class.java, authors) }
+            }
+            assertEquals(setOf(beforeFork, afterFork, rehearsed), seenInStagingBranch, "A branch of a rehearsal did not see the rehearsal live.")
+
+            // The branch of production is not discarded here: with a tombstone in it, Chronicle 19.243.0's storage
+            // cleanup does not answer within the call timeout. The branch of the rehearsal holds no tombstone.
+            assertEquals(BranchStatus.Discarded, ofStaging.discard().status)
+            assertTrue(branches.getOpen(name).none { it.id == ofStaging.id }, "A discarded branch is still open.")
+        } catch (throwable: Throwable) {
+            throw AssertionError("${throwable.message}\nKernel logs:\n${kernel.logs}", throwable)
+        } finally {
+            mongo.close()
+            client.dispose()
+        }
+    }
+
+    private data class RegisterAuthor(val id: String, val name: String)
+
+    private fun pipeline(production: IEventStore, rehearsals: ChronicleRehearsals): DefaultCommandPipeline {
+        val registry = ConcurrentCommandHandlerRegistry()
+        registry.register(object : CommandHandler {
+            override val commandType: Class<*> = RegisterAuthor::class.java
+            override val metadata: CommandDescriptor = CommandDescriptor("RegisterAuthor", RegisterAuthor::class.java.name)
+            override fun resolveCommandKey(command: Any): Any? = (command as RegisterAuthor).id
+            override suspend fun invoke(context: CommandContext): Any = AuthorRegistered((context.command as RegisterAuthor).name)
+        })
+        val handler = ChronicleCommandResponseValueHandler(TenantEventStoreResolver { production }, registry, null, rehearsals)
+        return DefaultCommandPipeline(registry, responseValueHandlers = listOf(handler))
+    }
+
+    private fun options() = CommandExecutionOptions(UUID.randomUUID(), ArcPrincipal.anonymous(), NoServices, null, null)
+
+    private object NoServices : ServiceResolver {
+        override fun <T : Any> resolve(type: Class<T>): T? = null
+    }
+
+    /** The collection the authors are projected into, once production's two authors are there. */
+    private suspend fun awaitCollection(mongo: MongoClient, database: String, expected: Set<String>, production: IEventStore): String {
+        repeat(150) {
+            val authors = production.readModels.getInstances(Author::class).map { it.id }.toSet()
+            if (authors.containsAll(expected)) {
+                mongo.getDatabase(database).listCollectionNames()
+                    .filter { !it.contains('~') && it.contains("author", ignoreCase = true) }
+                    .firstOrNull()
+                    ?.let { return it }
+            }
+            delay(200)
+        }
+        throw AssertionError("The authors were not projected; collections: ${mongo.getDatabase(database).listCollectionNames().toList()}")
+    }
+
+    private suspend fun awaitIds(expected: Set<String>, read: suspend () -> List<org.bson.Document>): Set<String> {
+        var seen: Set<String> = emptySet()
+        repeat(150) {
+            seen = ids(read())
+            if (seen == expected) return seen
+            delay(200)
+        }
+        return seen
+    }
+
+    private fun ids(documents: List<org.bson.Document>): Set<String> = documents.map { it["_id"].toString() }.toSet()
 
     /** Waits for the active to-do projection, which Chronicle updates asynchronously. */
     private suspend fun awaitToDo(store: IEventStore, expected: Set<ReservationDueForExpiry>) {
@@ -582,6 +728,7 @@ class ArcChronicleRealKernelTest {
 
     companion object {
         private const val KERNEL_PORT = 35000
+        private const val MONGO_PORT = 27017
         private const val TENANT_HEADER = "x-cratis-tenant-id"
         private lateinit var kernel: GenericContainer<*>
         private lateinit var connectionString: String
@@ -595,7 +742,7 @@ class ArcChronicleRealKernelTest {
             require("@sha256:" in image) { "The Chronicle kernel image must be pinned by digest: '$image'." }
             try {
                 kernel = GenericContainer<Nothing>(DockerImageName.parse(image)).apply {
-                    withExposedPorts(KERNEL_PORT)
+                    withExposedPorts(KERNEL_PORT, MONGO_PORT)
                     waitingFor(
                         Wait.forHttp("/health")
                             .forPort(KERNEL_PORT)
