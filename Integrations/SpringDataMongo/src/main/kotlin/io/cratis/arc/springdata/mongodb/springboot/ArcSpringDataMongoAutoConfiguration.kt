@@ -20,10 +20,14 @@ import io.cratis.arc.springdata.mongodb.ReconnectingMongoChangeStreamWatcher
 import io.cratis.arc.springdata.mongodb.SpringDataMongoChangeStreamSource
 import io.cratis.arc.springdata.mongodb.TenantAwareMongoOperationsAdapter
 import io.cratis.arc.springdata.mongodb.TenantAwareMongoOperationsResolver
+import io.cratis.arc.springdata.mongodb.overlays.ChronicleMongoReadModelTombstones
+import io.cratis.arc.springdata.mongodb.overlays.MongoReadModelOverlays
+import io.cratis.arc.springdata.mongodb.overlays.MongoReadModelTombstones
 import io.cratis.arc.springboot.ArcAutoConfiguration
 import java.lang.reflect.Modifier
 import org.springframework.beans.factory.ObjectProvider
 import org.springframework.beans.factory.SmartInitializingSingleton
+import org.springframework.beans.factory.config.BeanPostProcessor
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.autoconfigure.AutoConfiguration
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean
@@ -35,6 +39,7 @@ import org.springframework.boot.data.mongodb.autoconfigure.DataMongoAutoConfigur
 import org.springframework.boot.mongodb.autoconfigure.MongoAutoConfiguration
 import org.springframework.boot.transaction.autoconfigure.TransactionAutoConfiguration
 import org.springframework.context.annotation.Bean
+import org.springframework.data.mongodb.MongoDatabaseFactory
 import org.springframework.data.mongodb.MongoTransactionManager
 import org.springframework.data.mongodb.core.MongoOperations
 import org.springframework.data.mongodb.core.MongoTemplate
@@ -51,6 +56,14 @@ import org.springframework.data.mongodb.core.mapping.MongoMappingContext
 )
 @ConditionalOnClass(MongoOperations::class, MongoMappingContext::class)
 public class ArcSpringDataMongoAutoConfiguration {
+    /**
+     * Reads the tombstones Chronicle keeps for what a rehearsal or branch removed; backs off for an application's own
+     * [MongoReadModelTombstones].
+     */
+    @Bean
+    @ConditionalOnMissingBean(MongoReadModelTombstones::class)
+    public fun arcMongoReadModelTombstones(): MongoReadModelTombstones = ChronicleMongoReadModelTombstones()
+
     /** Supplies bounded defaults for MongoDB change-stream observations. */
     @Bean
     @ConditionalOnMissingBean(MongoObservationOptions::class)
@@ -274,6 +287,26 @@ public class ArcSpringDataMongoAutoConfiguration {
         check(operations.mongoDatabaseFactory === managers.single().resourceFactory) {
             "MongoDB command transactions require MongoTemplate and MongoTransactionManager to share one resource factory."
         }
+    }
+
+    public companion object {
+        /**
+         * Wraps every [MongoDatabaseFactory] bean so templates and repositories in a rehearsal or branch read the read
+         * models of the rehearsal or branch on top of production's; see [MongoReadModelOverlays]. Declare a bean named
+         * `arcMongoReadModelOverlays` to replace it, for instance with one that wraps nothing.
+         */
+        @Bean("arcMongoReadModelOverlays")
+        @ConditionalOnMissingBean(name = ["arcMongoReadModelOverlays"])
+        @JvmStatic
+        public fun arcMongoReadModelOverlays(tombstones: ObjectProvider<MongoReadModelTombstones>): BeanPostProcessor =
+            object : BeanPostProcessor {
+                override fun postProcessAfterInitialization(bean: Any, beanName: String): Any =
+                    if (bean is MongoDatabaseFactory) {
+                        MongoReadModelOverlays.wrap(bean, tombstones.getIfAvailable { ChronicleMongoReadModelTombstones() })
+                    } else {
+                        bean
+                    }
+            }
     }
 }
 

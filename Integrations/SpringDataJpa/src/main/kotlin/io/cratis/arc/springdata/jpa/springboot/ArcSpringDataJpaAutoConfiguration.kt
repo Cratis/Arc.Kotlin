@@ -16,9 +16,13 @@ import io.cratis.arc.springdata.jpa.JpaPersistenceUnit
 import io.cratis.arc.springdata.jpa.JpaPersistenceUnitResolver
 import io.cratis.arc.springdata.jpa.JpaReadModelForCommandResolver
 import io.cratis.arc.springdata.jpa.TransactionAwareDatabaseChangeNotifier
+import io.cratis.arc.springdata.jpa.overlays.JpaReadModelTombstones
+import io.cratis.arc.springdata.jpa.overlays.ReadModelOverlayStatementInspector
 import io.cratis.arc.springboot.ArcAutoConfiguration
 import io.cratis.arc.springboot.ArcProperties
 import jakarta.persistence.EntityManagerFactory
+import javax.sql.DataSource
+import org.hibernate.resource.jdbc.spi.StatementInspector
 import org.springframework.beans.factory.ObjectProvider
 import org.springframework.beans.factory.SmartInitializingSingleton
 import org.springframework.boot.autoconfigure.AutoConfiguration
@@ -28,6 +32,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.boot.autoconfigure.condition.ConditionalOnSingleCandidate
 import org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration
+import org.springframework.boot.hibernate.autoconfigure.HibernatePropertiesCustomizer
 import org.springframework.boot.transaction.autoconfigure.TransactionAutoConfiguration
 import org.springframework.context.annotation.Bean
 import org.springframework.orm.jpa.JpaTransactionManager
@@ -39,6 +44,41 @@ import org.springframework.transaction.PlatformTransactionManager
 )
 @ConditionalOnClass(EntityManagerFactory::class, PlatformTransactionManager::class)
 public class ArcSpringDataJpaAutoConfiguration {
+    /**
+     * Where the read model instances a rehearsal or branch removed are recorded; none until the application declares
+     * where, for instance with [io.cratis.arc.springdata.jpa.overlays.ChronicleJpaReadModelTombstones.postgreSql].
+     */
+    @Bean
+    @ConditionalOnMissingBean(JpaReadModelTombstones::class)
+    public fun arcJpaReadModelTombstones(): JpaReadModelTombstones = JpaReadModelTombstones.NONE
+
+    /**
+     * Makes Hibernate queries in a rehearsal or branch read the rehearsal's or branch's rows on top of production's,
+     * through [ReadModelOverlayStatementInspector]. An inspector the application configures itself with
+     * `spring.jpa.properties.hibernate.session_factory.statement_inspector` runs first. Declare a bean named
+     * `arcJpaReadModelOverlays` to replace it, for instance with one that does nothing.
+     */
+    @Bean("arcJpaReadModelOverlays")
+    @ConditionalOnClass(HibernatePropertiesCustomizer::class)
+    @ConditionalOnSingleCandidate(DataSource::class)
+    @ConditionalOnMissingBean(name = ["arcJpaReadModelOverlays"])
+    public fun arcJpaReadModelOverlays(
+        dataSource: DataSource,
+        tombstones: ObjectProvider<JpaReadModelTombstones>
+    ): HibernatePropertiesCustomizer = HibernatePropertiesCustomizer { properties ->
+        val overlays = ReadModelOverlayStatementInspector(dataSource, tombstones.getIfAvailable { JpaReadModelTombstones.NONE })
+        val configured = properties[STATEMENT_INSPECTOR]
+        properties[STATEMENT_INSPECTOR] = when (configured) {
+            null -> overlays
+            is StatementInspector -> StatementInspector { sql -> overlays.inspect(configured.inspect(sql)) }
+            else -> throw IllegalStateException(
+                "Arc reads JPA read models in rehearsals and branches through a Hibernate statement inspector, but " +
+                    "'$STATEMENT_INSPECTOR' is configured as '$configured'. Register the inspector as an instance, " +
+                    "or declare a bean named 'arcJpaReadModelOverlays' to replace Arc's."
+            )
+        }
+    }
+
     /** Supplies finite buffering and coalescing defaults for JPA observations. */
     @Bean
     @ConditionalOnMissingBean(JpaObservationOptions::class)
@@ -225,5 +265,9 @@ public class ArcSpringDataJpaAutoConfiguration {
             JpaPersistenceUnit.fixed(entityManagerFactory, transactionManager)
         }
         return FixedJpaPersistenceUnitResolver(persistenceUnit)
+    }
+
+    private companion object {
+        const val STATEMENT_INSPECTOR = "hibernate.session_factory.statement_inspector"
     }
 }

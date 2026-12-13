@@ -18,6 +18,8 @@ val defaultChronicleKernelImage =
     "cratis/chronicle:19.239.0-development@sha256:28a3889c5f4e0887e0607f24f900e9357cdc9b67c28a691d555139899d57901d"
 val defaultMongoReplicaSetImage =
     "mongo:8.2@sha256:e0ce8c35124d4a9f9785532d1f268f39e9728ffa1cb38f46fa482436424c4bd3"
+val defaultPostgreSqlImage =
+    "postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6"
 
 val chronicleRealKernelTest by sourceSets.creating {
     compileClasspath += sourceSets.main.get().output
@@ -35,6 +37,15 @@ val mongoReplicaSetTest by sourceSets.creating {
 configurations[mongoReplicaSetTest.implementationConfigurationName]
     .extendsFrom(configurations.testImplementation.get())
 configurations[mongoReplicaSetTest.runtimeOnlyConfigurationName]
+    .extendsFrom(configurations.testRuntimeOnly.get())
+
+val postgreSqlTest by sourceSets.creating {
+    compileClasspath += sourceSets.main.get().output
+    runtimeClasspath += sourceSets.main.get().output
+}
+configurations[postgreSqlTest.implementationConfigurationName]
+    .extendsFrom(configurations.testImplementation.get())
+configurations[postgreSqlTest.runtimeOnlyConfigurationName]
     .extendsFrom(configurations.testRuntimeOnly.get())
 
 // Documentation/validate-client-snippets.py generates the documentation snippets into
@@ -100,6 +111,12 @@ dependencies {
     add(mongoReplicaSetTest.implementationConfigurationName, "org.testcontainers:testcontainers:$testcontainersVersion")
     add(mongoReplicaSetTest.implementationConfigurationName, "org.testcontainers:testcontainers-mongodb:$testcontainersVersion")
     add(mongoReplicaSetTest.runtimeOnlyConfigurationName, "org.junit.platform:junit-platform-launcher")
+
+    add(postgreSqlTest.implementationConfigurationName, project(":Integrations:SpringDataJpa"))
+    add(postgreSqlTest.implementationConfigurationName, "org.junit.jupiter:junit-jupiter:6.1.3")
+    add(postgreSqlTest.implementationConfigurationName, "org.testcontainers:testcontainers:$testcontainersVersion")
+    add(postgreSqlTest.runtimeOnlyConfigurationName, "org.postgresql:postgresql:42.7.14")
+    add(postgreSqlTest.runtimeOnlyConfigurationName, "org.junit.platform:junit-platform-launcher")
 }
 
 val fluentCompilerTools by configurations.creating { isCanBeConsumed = false; isCanBeResolved = true }
@@ -249,6 +266,19 @@ val mongoReplicaSetTestTask = tasks.register<Test>("mongoReplicaSetTest") {
     systemProperty(
         "arc.mongo.replicaset.image",
         providers.gradleProperty("mongoReplicaSetImage").getOrElse(defaultMongoReplicaSetImage)
+    )
+}
+
+val postgreSqlTestTask = tasks.register<Test>("postgreSqlTest") {
+    group = "verification"
+    description = "Proves JPA read model overlays for rehearsals and branches against a real pinned PostgreSQL server"
+    testClassesDirs = postgreSqlTest.output.classesDirs
+    classpath = postgreSqlTest.runtimeClasspath
+    useJUnitPlatform()
+    shouldRunAfter(tasks.test)
+    systemProperty(
+        "arc.postgresql.image",
+        providers.gradleProperty("postgreSqlImage").getOrElse(defaultPostgreSqlImage)
     )
 }
 

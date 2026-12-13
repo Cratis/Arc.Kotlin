@@ -3336,13 +3336,19 @@ public final class io/cratis/arc/rehearsals/RehearsalContext$Companion {
 public final class io/cratis/arc/rehearsals/RehearsalContexts {
 	public static final fun currentRehearsal (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static final fun currentRehearsalContext (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static final fun enter (Lio/cratis/arc/rehearsals/RehearsalContext;)Ljava/lang/AutoCloseable;
+	public static final fun onCurrentThread ()Lio/cratis/arc/rehearsals/RehearsalContext;
 	public static final fun withRehearsal (Lio/cratis/arc/rehearsals/RehearsalContext;Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
-public final class io/cratis/arc/rehearsals/RehearsalCoroutineContext : kotlin/coroutines/AbstractCoroutineContextElement {
+public final class io/cratis/arc/rehearsals/RehearsalCoroutineContext : kotlin/coroutines/AbstractCoroutineContextElement, kotlinx/coroutines/ThreadContextElement {
 	public static final field Key Lio/cratis/arc/rehearsals/RehearsalCoroutineContext$Key;
 	public fun <init> (Lio/cratis/arc/rehearsals/RehearsalContext;)V
 	public final fun getRehearsal ()Lio/cratis/arc/rehearsals/RehearsalContext;
+	public fun restoreThreadContext (Lkotlin/coroutines/CoroutineContext;Lio/cratis/arc/rehearsals/RehearsalContext;)V
+	public synthetic fun restoreThreadContext (Lkotlin/coroutines/CoroutineContext;Ljava/lang/Object;)V
+	public fun updateThreadContext (Lkotlin/coroutines/CoroutineContext;)Lio/cratis/arc/rehearsals/RehearsalContext;
+	public synthetic fun updateThreadContext (Lkotlin/coroutines/CoroutineContext;)Ljava/lang/Object;
 }
 
 public final class io/cratis/arc/rehearsals/RehearsalCoroutineContext$Key : kotlin/coroutines/CoroutineContext$Key {
@@ -3604,6 +3610,78 @@ public final class io/cratis/arc/rehearsals/SelectionPurpose : java/lang/Enum {
 
 public final class io/cratis/arc/rehearsals/SelectionPurpose$Companion {
 	public final fun fromWire (Ljava/lang/String;)Lio/cratis/arc/rehearsals/SelectionPurpose;
+}
+
+public final class io/cratis/arc/rehearsals/readmodels/ReadModelOverlay {
+	public static final field BRANCH_SUFFIX_LENGTH I
+	public static final field Companion Lio/cratis/arc/rehearsals/readmodels/ReadModelOverlay$Companion;
+	public static final field PRODUCTION Lio/cratis/arc/rehearsals/readmodels/ReadModelOverlay;
+	public static final field SEPARATOR C
+	public fun <init> (Ljava/util/List;)V
+	public fun <init> (Ljava/util/List;Ljava/lang/Long;)V
+	public synthetic fun <init> (Ljava/util/List;Ljava/lang/Long;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun apply (Ljava/lang/String;I)Ljava/lang/String;
+	public static final fun branchSuffixFor (Ljava/lang/String;)Ljava/lang/String;
+	public fun equals (Ljava/lang/Object;)Z
+	public static final fun forBranch (Ljava/lang/String;Lio/cratis/arc/rehearsals/RehearsalName;)Lio/cratis/arc/rehearsals/readmodels/ReadModelOverlay;
+	public static final fun forBranch (Ljava/lang/String;Lio/cratis/arc/rehearsals/RehearsalName;Ljava/lang/Long;)Lio/cratis/arc/rehearsals/readmodels/ReadModelOverlay;
+	public static final fun forRehearsal (Lio/cratis/arc/rehearsals/RehearsalName;)Lio/cratis/arc/rehearsals/readmodels/ReadModelOverlay;
+	public final fun getForkPoint ()Ljava/lang/Long;
+	public final fun getLayers ()Ljava/util/List;
+	public final fun getSuffixes ()Ljava/util/List;
+	public fun hashCode ()I
+	public final fun isProduction ()Z
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/cratis/arc/rehearsals/readmodels/ReadModelOverlay$Companion {
+	public final fun branchSuffixFor (Ljava/lang/String;)Ljava/lang/String;
+	public final fun forBranch (Ljava/lang/String;Lio/cratis/arc/rehearsals/RehearsalName;)Lio/cratis/arc/rehearsals/readmodels/ReadModelOverlay;
+	public final fun forBranch (Ljava/lang/String;Lio/cratis/arc/rehearsals/RehearsalName;Ljava/lang/Long;)Lio/cratis/arc/rehearsals/readmodels/ReadModelOverlay;
+	public static synthetic fun forBranch$default (Lio/cratis/arc/rehearsals/readmodels/ReadModelOverlay$Companion;Ljava/lang/String;Lio/cratis/arc/rehearsals/RehearsalName;Ljava/lang/Long;ILjava/lang/Object;)Lio/cratis/arc/rehearsals/readmodels/ReadModelOverlay;
+	public final fun forRehearsal (Lio/cratis/arc/rehearsals/RehearsalName;)Lio/cratis/arc/rehearsals/readmodels/ReadModelOverlay;
+}
+
+public final class io/cratis/arc/rehearsals/readmodels/ReadModelOverlayKeys {
+	public static final field COMPOSITE_KEY_PREFIX Ljava/lang/String;
+	public static final field INSTANCE Lio/cratis/arc/rehearsals/readmodels/ReadModelOverlayKeys;
+	public static final fun isCompositeKey (Ljava/lang/String;)Z
+	public static final fun parse (Ljava/lang/String;Ljava/lang/Class;)Ljava/lang/Object;
+}
+
+public final class io/cratis/arc/rehearsals/readmodels/ReadModelOverlayLayer {
+	public static final field Companion Lio/cratis/arc/rehearsals/readmodels/ReadModelOverlayLayer$Companion;
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun eventStoreName (Ljava/lang/String;)Ljava/lang/String;
+	public final fun eventStoreNamespace (Ljava/lang/String;)Ljava/lang/String;
+	public static final fun forBranch (Ljava/lang/String;Lio/cratis/arc/rehearsals/RehearsalName;)Lio/cratis/arc/rehearsals/readmodels/ReadModelOverlayLayer;
+	public static final fun forRehearsal (Lio/cratis/arc/rehearsals/RehearsalName;)Lio/cratis/arc/rehearsals/readmodels/ReadModelOverlayLayer;
+	public final fun getBranch ()Ljava/lang/String;
+	public final fun getRehearsal ()Ljava/lang/String;
+	public final fun getSuffix ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/cratis/arc/rehearsals/readmodels/ReadModelOverlayLayer$Companion {
+	public final fun forBranch (Ljava/lang/String;Lio/cratis/arc/rehearsals/RehearsalName;)Lio/cratis/arc/rehearsals/readmodels/ReadModelOverlayLayer;
+	public final fun forRehearsal (Lio/cratis/arc/rehearsals/RehearsalName;)Lio/cratis/arc/rehearsals/readmodels/ReadModelOverlayLayer;
+}
+
+public final class io/cratis/arc/rehearsals/readmodels/ReadModelOverlayLayerIsEmpty : java/lang/IllegalArgumentException {
+	public fun <init> ()V
+}
+
+public final class io/cratis/arc/rehearsals/readmodels/ReadModelOverlayScopes {
+	public static final fun withReadModelOverlay (Lio/cratis/arc/rehearsals/readmodels/ReadModelOverlay;Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class io/cratis/arc/rehearsals/readmodels/ReadModelOverlays {
+	public static final field INSTANCE Lio/cratis/arc/rehearsals/readmodels/ReadModelOverlays;
+	public static final fun asContextElement (Lio/cratis/arc/rehearsals/readmodels/ReadModelOverlay;)Lkotlin/coroutines/CoroutineContext$Element;
+	public static final fun current ()Lio/cratis/arc/rehearsals/readmodels/ReadModelOverlay;
+	public static final fun enter (Lio/cratis/arc/rehearsals/readmodels/ReadModelOverlay;)Ljava/lang/AutoCloseable;
 }
 
 public final class io/cratis/arc/results/ChangeSet {

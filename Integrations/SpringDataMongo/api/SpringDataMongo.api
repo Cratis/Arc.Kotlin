@@ -198,7 +198,46 @@ public final class io/cratis/arc/springdata/mongodb/TenantMongoOperations {
 	public final fun getTenantId ()Ljava/lang/String;
 }
 
+public final class io/cratis/arc/springdata/mongodb/overlays/ChronicleMongoReadModelTombstones : io/cratis/arc/springdata/mongodb/overlays/MongoReadModelTombstones {
+	public static final field COLLECTION_NAME Ljava/lang/String;
+	public static final field Companion Lio/cratis/arc/springdata/mongodb/overlays/ChronicleMongoReadModelTombstones$Companion;
+	public static final field DEFAULT_NAMESPACE Ljava/lang/String;
+	public fun <init> ()V
+	public fun <init> (Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun location (Lcom/mongodb/client/MongoDatabase;Lio/cratis/arc/rehearsals/readmodels/ReadModelOverlayLayer;)Lcom/mongodb/MongoNamespace;
+	public fun removed (Lcom/mongodb/client/MongoDatabase;Lio/cratis/arc/rehearsals/readmodels/ReadModelOverlayLayer;Ljava/lang/String;Ljava/util/function/Function;)Ljava/util/Collection;
+}
+
+public final class io/cratis/arc/springdata/mongodb/overlays/ChronicleMongoReadModelTombstones$Companion {
+}
+
+public final class io/cratis/arc/springdata/mongodb/overlays/MongoOverlayPipeline {
+	public static final field INSTANCE Lio/cratis/arc/springdata/mongodb/overlays/MongoOverlayPipeline;
+	public static final field LAST_HANDLED_EVENT_SEQUENCE_NUMBER_FIELD Ljava/lang/String;
+	public static final field LAYER_FIELD Ljava/lang/String;
+	public static final fun idsFor (Ljava/util/Collection;)Ljava/util/Set;
+	public static final fun stages (Ljava/lang/String;Lio/cratis/arc/rehearsals/readmodels/ReadModelOverlay;Ljava/util/List;)Ljava/util/List;
+}
+
+public final class io/cratis/arc/springdata/mongodb/overlays/MongoReadModelOverlays {
+	public static final field INSTANCE Lio/cratis/arc/springdata/mongodb/overlays/MongoReadModelOverlays;
+	public static final fun isWrapped (Ljava/lang/Object;)Z
+	public static final fun wrap (Lcom/mongodb/client/MongoDatabase;Ljava/util/function/Function;)Lcom/mongodb/client/MongoDatabase;
+	public static final fun wrap (Lcom/mongodb/client/MongoDatabase;Ljava/util/function/Function;Lio/cratis/arc/springdata/mongodb/overlays/MongoReadModelTombstones;)Lcom/mongodb/client/MongoDatabase;
+	public static final fun wrap (Lorg/springframework/data/mongodb/MongoDatabaseFactory;)Lorg/springframework/data/mongodb/MongoDatabaseFactory;
+	public static final fun wrap (Lorg/springframework/data/mongodb/MongoDatabaseFactory;Lio/cratis/arc/springdata/mongodb/overlays/MongoReadModelTombstones;)Lorg/springframework/data/mongodb/MongoDatabaseFactory;
+	public static synthetic fun wrap$default (Lcom/mongodb/client/MongoDatabase;Ljava/util/function/Function;Lio/cratis/arc/springdata/mongodb/overlays/MongoReadModelTombstones;ILjava/lang/Object;)Lcom/mongodb/client/MongoDatabase;
+	public static synthetic fun wrap$default (Lorg/springframework/data/mongodb/MongoDatabaseFactory;Lio/cratis/arc/springdata/mongodb/overlays/MongoReadModelTombstones;ILjava/lang/Object;)Lorg/springframework/data/mongodb/MongoDatabaseFactory;
+}
+
+public abstract interface class io/cratis/arc/springdata/mongodb/overlays/MongoReadModelTombstones {
+	public abstract fun location (Lcom/mongodb/client/MongoDatabase;Lio/cratis/arc/rehearsals/readmodels/ReadModelOverlayLayer;)Lcom/mongodb/MongoNamespace;
+	public abstract fun removed (Lcom/mongodb/client/MongoDatabase;Lio/cratis/arc/rehearsals/readmodels/ReadModelOverlayLayer;Ljava/lang/String;Ljava/util/function/Function;)Ljava/util/Collection;
+}
+
 public class io/cratis/arc/springdata/mongodb/springboot/ArcSpringDataMongoAutoConfiguration {
+	public static final field Companion Lio/cratis/arc/springdata/mongodb/springboot/ArcSpringDataMongoAutoConfiguration$Companion;
 	public fun <init> ()V
 	public fun arcMongoChangeStreamSource (Lio/cratis/arc/springdata/mongodb/MongoOperationsResolver;Lio/cratis/arc/springdata/mongodb/MongoObservationOptions;)Lio/cratis/arc/springdata/mongodb/MongoChangeStreamSource;
 	public fun arcMongoChangeStreamWatcher (Lio/cratis/arc/springdata/mongodb/MongoChangeStreamSource;Lio/cratis/arc/springdata/mongodb/MongoObservationOptions;)Lio/cratis/arc/springdata/mongodb/MongoChangeStreamWatcher;
@@ -209,6 +248,12 @@ public class io/cratis/arc/springdata/mongodb/springboot/ArcSpringDataMongoAutoC
 	public fun arcMongoObservationOptions ()Lio/cratis/arc/springdata/mongodb/MongoObservationOptions;
 	public fun arcMongoOperationsResolver (Lorg/springframework/data/mongodb/core/MongoOperations;)Lio/cratis/arc/springdata/mongodb/MongoOperationsResolver;
 	public fun arcMongoReadModelForCommandResolver (Lorg/springframework/data/mongodb/core/mapping/MongoMappingContext;Lorg/springframework/beans/factory/ObjectProvider;Lorg/springframework/beans/factory/ObjectProvider;Z)Lio/cratis/arc/springdata/mongodb/MongoReadModelForCommandResolver;
+	public static final fun arcMongoReadModelOverlays (Lorg/springframework/beans/factory/ObjectProvider;)Lorg/springframework/beans/factory/config/BeanPostProcessor;
+	public fun arcMongoReadModelTombstones ()Lio/cratis/arc/springdata/mongodb/overlays/MongoReadModelTombstones;
 	public fun arcTenantContextMongoAccess (Lio/cratis/arc/springdata/mongodb/TenantAwareMongoOperationsResolver;Lio/cratis/arc/naming/NamingPolicy;)Lio/cratis/arc/springdata/mongodb/TenantContextMongoAccess;
+}
+
+public final class io/cratis/arc/springdata/mongodb/springboot/ArcSpringDataMongoAutoConfiguration$Companion {
+	public final fun arcMongoReadModelOverlays (Lorg/springframework/beans/factory/ObjectProvider;)Lorg/springframework/beans/factory/config/BeanPostProcessor;
 }
 
