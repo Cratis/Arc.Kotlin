@@ -126,10 +126,10 @@ class ArcChronicleRealKernelTest {
             )
             val javaDue = store.readModels.getInstanceByKey(JavaPendingReservation::class, due)
             assertEquals(listOf("978-0-00-000001-1", member, dueAt),
-                listOf(javaDue?.isbn?.value, javaDue?.memberId, javaDue?.expiresAt))
+                listOf(javaDue?.isbn?.value(), javaDue?.memberId, javaDue?.expiresAt))
             val javaPending = store.readModels.getInstanceByKey(JavaPendingReservation::class, later)
             assertEquals(listOf("978-0-00-000002-2", member, laterAt),
-                listOf(javaPending?.isbn?.value, javaPending?.memberId, javaPending?.expiresAt))
+                listOf(javaPending?.isbn?.value(), javaPending?.memberId, javaPending?.expiresAt))
             awaitToDo(store, setOf(ReservationDueForExpiry(due, dueAt), ReservationDueForExpiry(later, laterAt)))
 
             assertTrue(store.eventLog.append(due, ReservationExpired(ISBN("978-0-00-000001-1"), member)).isSuccess)

@@ -23,7 +23,6 @@ import io.cratis.arc.results.ValidationResult
 import io.cratis.arc.results.ValidationResultReasons
 import io.cratis.arc.results.ValidationResultSeverity
 import io.cratis.chronicle.IEventStore
-import io.cratis.chronicle.concepts.ConceptAs as ChronicleConceptAs
 import io.cratis.chronicle.eventSequences.AppendError
 import io.cratis.chronicle.eventSequences.AppendOptions
 import io.cratis.chronicle.eventSequences.AppendResult
@@ -260,7 +259,7 @@ internal class ChronicleCommandResponseValueHandlerTests {
             uuid,
             42,
             ArcOrderId(uuid),
-            ChronicleOrderId(12L)
+            OrderNumber(12L)
         )
         val expected = listOf("string-key", uuid.toString(), "42", uuid.toString(), "12")
 
@@ -870,7 +869,9 @@ internal class ChronicleCommandResponseValueHandlerTests {
         override fun value(): UUID = id
     }
 
-    private data class ChronicleOrderId(override val value: Long) : ChronicleConceptAs<Long>
+    private data class OrderNumber(private val id: Long) : ArcConceptAs<Long> {
+        override fun value(): Long = id
+    }
 
     private data object UnsupportedKey
 

@@ -4,7 +4,6 @@
 package io.cratis.arc.chronicle
 
 import io.cratis.fundamentals.concepts.ConceptAs as ArcConceptAs
-import io.cratis.chronicle.concepts.ConceptAs as ChronicleConceptAs
 import java.util.UUID
 
 internal fun Any?.toChronicleKey(): String? = when (this) {
@@ -13,6 +12,5 @@ internal fun Any?.toChronicleKey(): String? = when (this) {
     is UUID -> toString()
     is Number -> toString().takeIf { it.isNotBlank() && it.none(Char::isISOControl) }
     is ArcConceptAs<*> -> value().toChronicleKey()
-    is ChronicleConceptAs<*> -> value.toChronicleKey()
     else -> null
 }

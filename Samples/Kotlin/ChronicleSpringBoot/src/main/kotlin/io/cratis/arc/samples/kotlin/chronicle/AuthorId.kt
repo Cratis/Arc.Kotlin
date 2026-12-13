@@ -3,12 +3,10 @@
 
 package io.cratis.arc.samples.kotlin.chronicle
 
-import io.cratis.fundamentals.concepts.ConceptAs as ArcConceptAs
-import io.cratis.chronicle.concepts.ConceptAs as ChronicleConceptAs
+import io.cratis.fundamentals.concepts.ConceptAs
 import java.util.UUID
 
 /** A UUID-backed command key: a `Guid` in the generated proxy, a string event source id in Chronicle. */
-public data class AuthorId(private val id: UUID) : ArcConceptAs<UUID>, ChronicleConceptAs<UUID> {
+public data class AuthorId(private val id: UUID) : ConceptAs<UUID> {
     override fun value(): UUID = id
-    override val value: UUID get() = id
 }

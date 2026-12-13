@@ -15,7 +15,7 @@ plugins {
 val springDataVersion = "4.1.2"
 val testcontainersVersion = "2.0.5"
 val defaultChronicleKernelImage =
-    "cratis/chronicle:19.22.2-development@sha256:83e33a9ac7b5ded1b31801083498782d370e5b4ac86b7cc2447165b08e48057f"
+    "cratis/chronicle:19.239.0-development@sha256:28a3889c5f4e0887e0607f24f900e9357cdc9b67c28a691d555139899d57901d"
 val defaultMongoReplicaSetImage =
     "mongo:8.2@sha256:e0ce8c35124d4a9f9785532d1f268f39e9728ffa1cb38f46fa482436424c4bd3"
 

@@ -7,7 +7,5 @@ import io.cratis.fundamentals.concepts.ConceptAs;
 import java.util.UUID;
 
 /** A UUID-backed command key: a {@code Guid} in the generated proxy, a string event source id in Chronicle. */
-public record AuthorId(UUID value) implements ConceptAs<UUID>, io.cratis.chronicle.concepts.ConceptAs<UUID> {
-    @Override
-    public UUID getValue() { return value; }
+public record AuthorId(UUID value) implements ConceptAs<UUID> {
 }

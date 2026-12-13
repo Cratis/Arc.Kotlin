@@ -7,26 +7,16 @@ import java.util.UUID;
 import org.springframework.stereotype.Component;
 
 // Members/MemberId.java
-public record MemberId(UUID value) implements ConceptAs<UUID>, io.cratis.chronicle.concepts.ConceptAs<UUID> {
+public record MemberId(UUID value) implements ConceptAs<UUID> {
     public static final MemberId NOT_SET = new MemberId(new UUID(0, 0));
 
     public static MemberId newId() {
         return new MemberId(UUID.randomUUID());
     }
-
-    @Override
-    public UUID getValue() {
-        return value;
-    }
 }
 
 // Members/MemberName.java
-public record MemberName(String value) implements ConceptAs<String>, io.cratis.chronicle.concepts.ConceptAs<String> {
-    @Override
-    public String getValue() {
-        return value;
-    }
-}
+public record MemberName(String value) implements ConceptAs<String> { }
 
 // Members/MemberNameValidator.java
 @Component
