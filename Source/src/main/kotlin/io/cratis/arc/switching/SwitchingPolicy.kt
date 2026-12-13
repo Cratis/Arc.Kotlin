@@ -4,19 +4,20 @@
 package io.cratis.arc.switching
 
 import io.cratis.arc.authorization.ArcPrincipal
+import io.cratis.arc.rehearsals.RehearsalAccess
 import io.cratis.arc.rehearsals.RehearsalDefinition
 
 /**
- * Decides, per request, whether a caller may select a rehearsal and how far it may override availability, on a host
- * reached without AuthProxy outside Development.
+ * Decides, per rehearsal, whether a caller may select it and how far the caller may override availability inside it.
  *
- * It is asked only when the application lock [SwitchingOptions.allowRehearsalSwitching] is open; it runs on the request
- * thread at request entry.
+ * It is asked outside Development on a host reached without AuthProxy (when the application lock
+ * [SwitchingOptions.allowRehearsalSwitching] is open), and by the confirmation endpoint AuthProxy calls. The default,
+ * [DefaultSwitchingPolicy], decides from what the rehearsal declares.
  */
 public interface SwitchingPolicy {
-    /** Whether [principal] may run its requests in [rehearsal]. */
-    public fun canSelectRehearsal(principal: ArcPrincipal, rehearsal: RehearsalDefinition): Boolean
+    /** Whether [principal], in the tenant [tenantId] (`null` when not known), may select [rehearsal]. */
+    public suspend fun accessTo(principal: ArcPrincipal, tenantId: String?, rehearsal: RehearsalDefinition): RehearsalAccess
 
-    /** How far [principal] may override availability for its own requests. */
-    public fun overridePermissionFor(principal: ArcPrincipal): AvailabilityOverridePermission
+    /** How far [principal], in the tenant [tenantId], may override availability inside [rehearsal]. */
+    public suspend fun overridePermissionFor(principal: ArcPrincipal, tenantId: String?, rehearsal: RehearsalDefinition): AvailabilityOverridePermission
 }

@@ -9,6 +9,9 @@ import io.cratis.arc.chronicle.ChronicleCommandSideEffectHandler
 import io.cratis.arc.chronicle.ChronicleCommandTransaction
 import io.cratis.arc.chronicle.ChronicleReadModelForCommandResolver
 import io.cratis.arc.chronicle.ChronicleReadModelInterceptor
+import io.cratis.arc.chronicle.ChronicleRehearsals
+import io.cratis.arc.chronicle.RehearsalReactors
+import io.cratis.arc.rehearsals.Rehearsals
 import io.cratis.arc.chronicle.EventsWithConcurrencyScopesCommandResponseValueHandler
 import io.cratis.arc.chronicle.TenantEventStoreProvider
 import io.cratis.arc.chronicle.TenantEventStoreResolver
@@ -77,6 +80,20 @@ public class ChronicleArcAutoConfiguration {
         provider: ObjectProvider<TenantEventStoreProvider>
     ): TenantEventStoreResolver = composeTenantEventStoreResolver(eventStore, provider.getIfAvailable())
 
+    /**
+     * Connects the declared rehearsals to Chronicle: work in a rehearsal appends to, and reads from, the rehearsal's event
+     * store, and each rehearsal is registered with its merge setting before it is first used.
+     */
+    @Bean
+    @ConditionalOnMissingBean(ChronicleRehearsals::class)
+    public fun chronicleRehearsals(rehearsals: ObjectProvider<Rehearsals>): ChronicleRehearsals =
+        ChronicleRehearsals(rehearsals.getIfAvailable { Rehearsals.NONE })
+
+    /** Runs reactor work in the rehearsal of the event it handles. */
+    @Bean
+    @ConditionalOnMissingBean(RehearsalReactors::class)
+    public fun rehearsalReactors(rehearsals: ChronicleRehearsals): RehearsalReactors = RehearsalReactors(rehearsals)
+
     /** Holds explicit per-command Chronicle units of work without thread-local state. */
     @Bean
     @ConditionalOnBean(TenantEventStoreResolver::class)
@@ -98,9 +115,10 @@ public class ChronicleArcAutoConfiguration {
     public fun chronicleCommandResponseValueHandler(
         eventStoreResolver: TenantEventStoreResolver,
         commandHandlers: CommandHandlerRegistry,
-        transactions: ChronicleCommandTransaction
+        transactions: ChronicleCommandTransaction,
+        rehearsals: ChronicleRehearsals
     ): ChronicleCommandResponseValueHandler =
-        ChronicleCommandResponseValueHandler(eventStoreResolver, commandHandlers, transactions)
+        ChronicleCommandResponseValueHandler(eventStoreResolver, commandHandlers, transactions, rehearsals)
 
     /** Handles cross-source event batches carrying exact concurrency scopes. */
     @Bean
@@ -108,9 +126,10 @@ public class ChronicleArcAutoConfiguration {
     @ConditionalOnMissingBean(EventsWithConcurrencyScopesCommandResponseValueHandler::class)
     public fun eventsWithConcurrencyScopesCommandResponseValueHandler(
         eventStoreResolver: TenantEventStoreResolver,
-        transactions: ChronicleCommandTransaction
+        transactions: ChronicleCommandTransaction,
+        rehearsals: ChronicleRehearsals
     ): EventsWithConcurrencyScopesCommandResponseValueHandler =
-        EventsWithConcurrencyScopesCommandResponseValueHandler(eventStoreResolver, transactions)
+        EventsWithConcurrencyScopesCommandResponseValueHandler(eventStoreResolver, transactions, rehearsals)
 
     /** Resolves Chronicle-discovered read models for command parameters with declared ownership. */
     @Bean
@@ -119,11 +138,14 @@ public class ChronicleArcAutoConfiguration {
     public fun chronicleReadModelForCommandResolver(
         options: ChronicleOptions,
         eventStoreResolver: TenantEventStoreResolver,
-        coroutineScope: ArcApplicationCoroutineScope
+        coroutineScope: ArcApplicationCoroutineScope,
+        rehearsals: ChronicleRehearsals
     ): ChronicleReadModelForCommandResolver = ChronicleReadModelForCommandResolver(
         options.artifacts.readModels.map { it.java },
         eventStoreResolver,
-        coroutineScope
+        coroutineScope,
+        io.cratis.arc.queries.ReadModelForCommandOwnership.DECLARED,
+        rehearsals
     )
 
     /** Releases compliance-protected values for Chronicle-discovered query read models. */
@@ -133,11 +155,13 @@ public class ChronicleArcAutoConfiguration {
     public fun chronicleReadModelInterceptor(
         options: ChronicleOptions,
         eventStoreResolver: TenantEventStoreResolver,
-        coroutineScope: ArcApplicationCoroutineScope
+        coroutineScope: ArcApplicationCoroutineScope,
+        rehearsals: ChronicleRehearsals
     ): ChronicleReadModelInterceptor = ChronicleReadModelInterceptor(
         options.artifacts.readModels.map { it.java },
         eventStoreResolver,
-        coroutineScope
+        coroutineScope,
+        rehearsals
     )
 
     /** Executes explicitly handed-off reactor command side effects without ambient privilege. */
@@ -153,11 +177,13 @@ public class ChronicleArcAutoConfiguration {
         pipeline: CommandPipeline,
         commandHandlers: CommandHandlerRegistry,
         serviceResolver: ServiceResolver,
-        coroutineScope: ArcApplicationCoroutineScope
+        coroutineScope: ArcApplicationCoroutineScope,
+        rehearsals: ChronicleRehearsals
     ): ChronicleCommandSideEffectHandler = ChronicleCommandSideEffectHandler(
         pipeline,
         commandHandlers,
         serviceResolver,
-        coroutineScope
+        coroutineScope,
+        rehearsals
     )
 }

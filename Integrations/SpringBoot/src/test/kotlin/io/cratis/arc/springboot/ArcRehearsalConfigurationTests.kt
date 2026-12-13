@@ -6,6 +6,11 @@ package io.cratis.arc.springboot
 import io.cratis.arc.auditing.Audit
 import io.cratis.arc.auditing.LoggingAudit
 import io.cratis.arc.authorization.ArcPrincipal
+import io.cratis.arc.authorization.AuthorizationPolicy
+import io.cratis.arc.authorization.AuthorizationResult
+import io.cratis.arc.availability.AvailabilityOptions
+import io.cratis.arc.availability.InMemoryAvailability
+import io.cratis.arc.rehearsals.RehearsalAccess
 import io.cratis.arc.rehearsals.RehearsalDefinition
 import io.cratis.arc.rehearsals.RehearsalName
 import io.cratis.arc.rehearsals.Rehearsals
@@ -15,6 +20,7 @@ import io.cratis.arc.springboot.rehearsals.RehearsalIntegration
 import io.cratis.arc.switching.AvailabilityOverridePermission
 import io.cratis.arc.switching.SwitchingPolicy
 import java.time.Duration
+import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -51,32 +57,49 @@ class ArcRehearsalConfigurationTests {
                 assertThat(context.getBean(Audit::class.java)).isInstanceOf(LoggingAudit::class.java)
                 val policy = context.getBean(SwitchingPolicy::class.java)
                 val caller = ArcPrincipal("ada", true)
-                assertFalse(policy.canSelectRehearsal(caller, rehearsal("Staging")))
-                assertEquals(AvailabilityOverridePermission.None, policy.overridePermissionFor(caller))
+                runBlocking {
+                    assertEquals(RehearsalAccess.Forbidden, policy.accessTo(caller, null, rehearsal("Staging")))
+                    assertEquals(AvailabilityOverridePermission.None, policy.overridePermissionFor(caller, null, rehearsal("Staging")))
+                }
+                assertFalse(context.getBean(ArcProperties::class.java).switching.toOptions().isSelectionOffered)
             }
     }
 
     @Test
-    fun `the switching settings configure the default policy`() {
+    fun `the default policy decides a rehearsal from the application's authorization policies and availability`() {
+        val staging = rehearsal("Staging") {
+            authorize("RehearsalUsers")
+            allowsOverrides(AvailabilityOverridePermission.Widen) { it.authorize("RehearsalUsers") }
+        }
         runner
-            .withPropertyValues(
-                "cratis.arc.switching.allow-rehearsal-switching=true",
-                "cratis.arc.switching.rehearsal-roles=Tester",
-                "cratis.arc.switching.override-permission=widen"
-            )
+            .withBean("RehearsalUsers", AuthorizationPolicy::class.java, {
+                AuthorizationPolicy { principal ->
+                    if (principal.isInRole("Tester")) AuthorizationResult.success() else AuthorizationResult.failure("Testers only.")
+                }
+            })
+            .withBean(AvailabilityOptions::class.java, { AvailabilityOptions(audienceSource = InMemoryAvailability().also { it.grantToUser("ada", "Rehearsers") }) })
+            .withPropertyValues("cratis.arc.switching.allow-rehearsal-switching=true")
             .run { context ->
                 val policy = context.getBean(SwitchingPolicy::class.java)
-                assertTrue(policy.canSelectRehearsal(ArcPrincipal("ada", true, setOf("Tester")), rehearsal("Staging")))
-                assertFalse(policy.canSelectRehearsal(ArcPrincipal("bob", true), rehearsal("Staging")))
-                assertEquals(AvailabilityOverridePermission.Widen, policy.overridePermissionFor(ArcPrincipal("bob", true)))
+                val tester = ArcPrincipal("ada", true, setOf("Tester"))
+                runBlocking {
+                    assertEquals(RehearsalAccess.Selectable, policy.accessTo(tester, null, staging))
+                    assertEquals(RehearsalAccess.Forbidden, policy.accessTo(ArcPrincipal("bob", true), null, staging))
+                    assertEquals(AvailabilityOverridePermission.Widen, policy.overridePermissionFor(tester, null, staging))
+                    val available = rehearsal("Demo") { availableFor("Rehearsers") }
+                    assertEquals(RehearsalAccess.Selectable, policy.accessTo(tester, null, available))
+                    assertEquals(RehearsalAccess.NotAvailable, policy.accessTo(ArcPrincipal("bob", true), null, available))
+                }
+                assertTrue(context.getBean(ArcProperties::class.java).switching.toOptions().isSelectionOffered)
             }
     }
 
     @Test
     fun `an application policy and audit replace the defaults`() {
         val policy = object : SwitchingPolicy {
-            override fun canSelectRehearsal(principal: ArcPrincipal, rehearsal: RehearsalDefinition) = true
-            override fun overridePermissionFor(principal: ArcPrincipal) = AvailabilityOverridePermission.Narrow
+            override suspend fun accessTo(principal: ArcPrincipal, tenantId: String?, rehearsal: RehearsalDefinition) = RehearsalAccess.Selectable
+            override suspend fun overridePermissionFor(principal: ArcPrincipal, tenantId: String?, rehearsal: RehearsalDefinition) =
+                AvailabilityOverridePermission.Narrow
         }
         val audit = Audit { }
         runner
@@ -97,13 +120,6 @@ class ArcRehearsalConfigurationTests {
                 assertThat(context).hasFailed()
                 assertThat(context.startupFailure).hasStackTraceContaining("The rehearsal 'STAGING' is declared more than once")
             }
-    }
-
-    @Test
-    fun `an unknown override permission fails startup`() {
-        runner
-            .withPropertyValues("cratis.arc.switching.override-permission=everything")
-            .run { context -> assertThat(context).hasFailed() }
     }
 
     @Test

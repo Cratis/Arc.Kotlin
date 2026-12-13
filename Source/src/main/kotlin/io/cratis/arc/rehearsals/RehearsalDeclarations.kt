@@ -14,6 +14,9 @@ package io.cratis.arc.rehearsals
  *     description("Against partners' test systems")
  *     grants("Preview")
  *     suspends("Payments/Settlement")
+ *     availableFor("Rehearsers")
+ *     authorize("RehearsalUsers")
+ *     allowsOverrides(AvailabilityOverridePermission.Narrow) { it.availableFor("Testers") }
  * }
  * ```
  */

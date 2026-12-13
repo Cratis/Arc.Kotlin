@@ -46,6 +46,25 @@ internal class QueryExtensionsTest {
     }
 
     @Test
+    fun `read model interceptors see the rehearsal the query runs in`() = runBlocking {
+        val seen = mutableListOf<String?>()
+        val interceptor = object : BlockingReadModelInterceptor<Model> {
+            override fun readModelType(): Class<Model> = Model::class.java
+            override fun interceptBlocking(readModel: Model, context: QueryContext): Model {
+                seen += context.rehearsal.name?.value()
+                return readModel
+            }
+        }
+        val pipeline = pipeline(performer(Model(1, "a")), interceptors = DefaultReadModelInterceptors(listOf(interceptor)))
+        val staging = io.cratis.arc.rehearsals.RehearsalContext(io.cratis.arc.rehearsals.rehearsal("Staging"))
+
+        pipeline.perform(request, options())
+        io.cratis.arc.rehearsals.withRehearsal(staging) { pipeline.perform(request, options()) }
+
+        assertEquals(listOf(null, "Staging"), seen)
+    }
+
+    @Test
     fun `query page rendering keeps provider owned paging`() = runBlocking {
         val page = QueryPage(listOf(Model(1, "one")), 2, 10, 21)
         val result = pipeline(performer(page)).perform(request, options())

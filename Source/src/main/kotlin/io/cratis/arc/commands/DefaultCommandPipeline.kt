@@ -20,6 +20,7 @@ import java.util.LinkedHashMap
 import java.util.concurrent.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
+import io.cratis.arc.rehearsals.currentRehearsalContext
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -197,7 +198,7 @@ public class DefaultCommandPipeline @JvmOverloads constructor(
         return if (result.isSuccess) result else result.withoutResponse()
     }
 
-    private fun createContext(
+    private suspend fun createContext(
         command: Any,
         handler: CommandHandler,
         options: CommandExecutionOptions
@@ -213,7 +214,7 @@ public class DefaultCommandPipeline @JvmOverloads constructor(
         exposeExceptionDetails = options.exposeExceptionDetails,
         values = buildContextValues(command),
         commandKey = handler.resolveCommandKey(command)
-    ).attachEventMetadata(eventMetadata(command, handler))
+    ).attachEventMetadata(eventMetadata(command, handler)).attachRehearsal(currentRehearsalContext())
 
     private fun eventMetadata(command: Any, handler: CommandHandler): CommandEventMetadata? {
         val declared = handler.metadata.eventMetadata

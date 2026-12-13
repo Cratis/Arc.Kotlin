@@ -10,12 +10,12 @@ import io.cratis.arc.rehearsals.Rehearsals;
 import io.cratis.arc.springboot.rehearsals.RehearsalConfiguration;
 import io.cratis.arc.springboot.rehearsals.RehearsalInstances;
 import io.cratis.arc.springboot.rehearsals.RehearsalOptions;
-import io.cratis.arc.switching.AvailabilityOverridePermission;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.env.MockEnvironment;
 import org.springframework.mock.web.MockHttpServletRequest;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class RehearsalConfigurationJavaConformanceTest {
     /** Options bound from {@code partner-api}. */
@@ -55,8 +55,17 @@ final class RehearsalConfigurationJavaConformanceTest {
     void switchingPropertiesAndProofVerifierAreJavaFriendly() {
         ArcSwitchingProperties switching = new ArcSwitchingProperties();
         switching.setAllowRehearsalSwitching(true);
-        switching.setOverridePermission(AvailabilityOverridePermission.Widen);
-        assertEquals(AvailabilityOverridePermission.Widen, switching.toOptions().getOverridePermission());
+        assertTrue(switching.toOptions().isSelectionOffered());
+
+        ArcForwardedIdentityProperties forwarded = new ArcForwardedIdentityProperties();
+        ArcForwardedIdentityProperties.Key key = new ArcForwardedIdentityProperties.Key();
+        key.setKeyId("k1");
+        key.setSecretBase64("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=");
+        forwarded.setEnabled(true);
+        forwarded.setAudience("arc-test");
+        forwarded.setKeys(java.util.List.of(key));
+        assertEquals("k1", forwarded.getKeys().get(0).getKeyId());
+        assertTrue(!key.toString().contains("AAECAw"));
 
         ArcRehearsalProofVerifier verifier = request -> request.getHeader("x-proof") == null
             ? null

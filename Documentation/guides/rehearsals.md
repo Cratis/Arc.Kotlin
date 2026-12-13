@@ -35,6 +35,38 @@ RehearsalDefinition staging() {
 
 A name starts with a letter, holds letters, digits and dashes, is at most 32 characters long, and is not `Production` or `Main` in any casing. Names are unique without regard to case: two rehearsals with the same name fail startup. Merging into production is off unless `chronicle { it.allowMerge() }` says otherwise.
 
+## Decide who may select a rehearsal
+
+Selecting a rehearsal is gated the way commands and queries are: availability first ("is it there for you"), then authorization ("are you allowed"). Both are declared on the rehearsal:
+
+```kotlin
+@Bean
+fun staging() = rehearsal("Staging") {
+    availableFor("Rehearsers")
+    authorize("RehearsalUsers")
+    allowsOverrides(AvailabilityOverridePermission.Narrow) { it.availableFor("Testers").authorize("RehearsalUsers") }
+}
+```
+
+```java
+RehearsalBuilder.rehearsal("Staging")
+    .availableFor("Rehearsers")
+    .authorize("RehearsalUsers")
+    .allowsOverrides(AvailabilityOverridePermission.Narrow, overrides -> overrides.availableFor("Testers").authorize("RehearsalUsers"))
+    .build();
+```
+
+| Builder | Meaning |
+| --- | --- |
+| `availableFor(audiences...)` | Callers holding any of the audiences may select it. |
+| `available(expression)` | Callers for whom an `AvailabilityExpression` holds may select it: audiences, exclusions, blocks and conditions, as on parts. |
+| `authorize(policy)` | Callers must satisfy the named Arc `AuthorizationPolicy` (a bean, keyed by its bean name). |
+| `allowsOverrides(permission) { ... }` | Callers who pass the gates inside the block may override availability in the rehearsal, as far as `narrow` or `widen` allows. |
+
+Every availability gate must hold, then the policy. The audiences are evaluated as in production: tenant, user and system grants only, never the rehearsal's own preset or rehearsal-level grants, so a rehearsal cannot grant access to itself. Availability gates need the application's [availability](availability.md); without it a rehearsal that declares them is available to nobody. A rehearsal that declares neither `available...` nor `authorize` cannot be selected by anyone outside Development; one that declares only one is decided by that one, and always needs an authenticated caller.
+
+A refusal tells who can help: `not-available` means the operator can grant the audiences, `forbidden` means the caller does not satisfy the policy and only the application owner can change that.
+
 ## Choose a rehearsal per request
 
 A client names the rehearsal in the `x-cratis-rehearsal` header. Whether Arc accepts it depends on how the host is reached:
@@ -43,23 +75,34 @@ A client names the rehearsal in the `x-cratis-rehearsal` header. Whether Arc acc
 | --- | --- |
 | Behind AuthProxy | Only what an `ArcRehearsalProofVerifier` proves AuthProxy wrote: the rehearsal, the overrides and the override permission. A rehearsal header without the proof is refused. |
 | Development | The headers as sent, from any caller, with the `widen` override permission. |
-| Anywhere else | The application lock `cratis.arc.switching.allow-rehearsal-switching` and the `SwitchingPolicy`. |
+| Anywhere else | The application lock `cratis.arc.switching.allow-rehearsal-switching`, then the rehearsal's gates through the `SwitchingPolicy`. |
 
-Open the application lock and name the roles that may select a rehearsal:
+Open the application lock:
 
 ```yaml
 cratis:
   arc:
     switching:
       allow-rehearsal-switching: true
-      rehearsal-roles: [Tester]
-      override-permission: narrow
-      override-roles: [Tester]
 ```
 
-No roles means any authenticated caller; an anonymous caller can never select a rehearsal outside Development. Register your own `SwitchingPolicy` bean to decide differently. A header sent twice, a name that is not valid, or a rehearsal the application does not declare is refused as well. The `x-cratis-branch` header is never read.
+The default `DefaultSwitchingPolicy` decides from what each rehearsal declares. Register your own `SwitchingPolicy` bean to decide differently; from Java, implement `AsyncSwitchingPolicy` and register it wrapped in `AsyncSwitchingPolicyAdapter`.
 
-A host counts as behind AuthProxy when `cratis.arc.platform-identity.enabled` is on or an `ArcRehearsalProofVerifier` bean is registered. Arc for Kotlin has no built-in verifier of the AuthProxy forwarded-identity proof, so without one such a host refuses every rehearsal header and drops every override.
+A refused request is answered with `403` and a JSON body naming the refusal:
+
+| `refusal` | Why |
+| --- | --- |
+| `not-available` | The rehearsal is not available to the caller. |
+| `forbidden` | The caller does not satisfy the rehearsal's policy, is anonymous, or the rehearsal declares no access. |
+| `switching-not-allowed` | The application lock is closed. |
+| `undeclared` | The application does not declare the rehearsal, the name is not valid, or the header was sent twice. |
+| `not-proven` | Behind AuthProxy, the rehearsal is not covered by its proof. |
+
+The `x-cratis-branch` header is never read.
+
+Availability overrides outside Development apply only inside a rehearsal that declares `allowsOverrides`, for callers who pass its override gates; production always runs as declared, and overrides sent there are dropped.
+
+A host counts as behind AuthProxy when `cratis.arc.forwarded-identity.enabled` or `cratis.arc.platform-identity.enabled` is on, or an `ArcRehearsalProofVerifier` bean is registered. With [signed forwarded identity](security.mdx#verify-the-authproxy-signed-forwarded-identity) on, Arc verifies the AuthProxy proof itself and trusts a rehearsal only under a v3 proof. Without a verifier, such a host refuses every rehearsal header and drops every override.
 
 The rehearsal follows the request into its handler, its query and its observable query, and every coroutine they start. Read it with `currentRehearsal()`, and run work the application starts itself in a rehearsal, such as handling an event of it, with `withRehearsal(context) { ... }`.
 
@@ -92,7 +135,7 @@ Inside a request, `partnerApi.current()` and `partnerClients.current()` answer f
 
 ## Override availability for one request
 
-A caller with an override permission can switch [availability](availability.md) audiences and parts for its own requests in `x-cratis-availability-overrides`. `narrow` switches off only; `widen` switches on and off. Overrides apply on top of the gates, the real grants and the rehearsal preset, and are never stored. A suspension, real or from the preset, is never overridable.
+A caller with an override permission inside its rehearsal (`widen` for everyone on a Development host) can switch [availability](availability.md) audiences and parts for its own requests in `x-cratis-availability-overrides`. `narrow` switches off only; `widen` switches on and off. Overrides apply on top of the gates, the real grants and the rehearsal preset, and are never stored. A suspension, real or from the preset, is never overridable.
 
 The value is `v1.<manifestVersion>.<bits>`: two bits per entry (`00` none, `01` on, `10` off), packed least significant bit first, in base64url without padding. The entries are the declared audiences prefixed `audience:`, then every module, feature and slice path prefixed `part:`, each sorted ordinal; the version is the first 16 hexadecimal characters of the SHA-256 of the entries joined by line feeds. Build it with `AvailabilityOverrideEncoding.encode(availabilityService.overrideManifest, switches)`. Overrides encoded against another manifest, with the reserved value `11`, or malformed, are dropped and logged; they never fail the request.
 
@@ -102,18 +145,30 @@ The value is `v1.<manifestVersion>.<bits>`: two bits per entry (`00` none, `01` 
 
 | Route | Answers |
 | --- | --- |
-| `GET /.cratis/me` | The identity, plus `rehearsal` (the current one or `null`) and `switching`: `tenant`, `rehearsal` and `user` as `selectable`, `fixed` or `not-allowed`, and `overrides` as the override permission. |
-| `GET /.cratis/rehearsals` | The declared rehearsals with `name`, `description`, `grants` and `suspends`. Open in Development, authenticated elsewhere. |
-| `GET /.cratis/rehearsals/selectable?purpose=select\|revalidate&rehearsal=<Name>` | `{ "rehearsals": [...], "overridePermission": "none\|narrow\|widen" }` for the caller. AuthProxy calls it to confirm a selection. It needs an authenticated caller and is mapped only when rehearsal switching or an override permission is configured. |
+| `GET /.cratis/me` | The identity, plus `rehearsal` (the current one or `null`) and `switching`: `tenant`, `rehearsal` and `user` as `selectable`, `fixed` or `not-allowed`, and `overrides` as the permission the request runs with (`none` in production outside Development). |
+| `GET /.cratis/rehearsals` | The declared rehearsals with `name`, `description`, `grants`, `suspends` and `access` for the caller: `selectable`, `not-available` or `forbidden`. Open in Development, authenticated elsewhere. |
+| `GET /.cratis/rehearsals/selectable?purpose=select\|revalidate&rehearsal=<Name>` | `{ "rehearsals": [...], "overridePermission": "none\|narrow\|widen", "refusal": ... }` for the caller: the selectable rehearsals, the permission inside the one asked for, and why that one is refused when it is. AuthProxy calls it to confirm a selection. It needs an authenticated caller and is mapped only when rehearsal switching is allowed. |
 
 `/.cratis/me` adds `rehearsal` and `switching` only when an identity details provider is registered, because the route exists only then.
 
 ## Audit who switched
 
-Arc records each confirmed or refused selection, each refused revalidation, each request a Development host or the switching policy let into a rehearsal, and each use of overrides. The default `Audit` writes an information entry to the `audit` logging category with a stable `eventId` (9100 to 9107) and the subject, tenant, rehearsal and detail as key-value pairs. With the [observability starter](observability.md) and the OpenTelemetry API on the classpath, each record is also a `cratis.audit` event on the current span, and every request span carries `cratis.tenant`, `cratis.rehearsal` and `cratis.selection.elevated`.
+Arc records each confirmed or refused selection, each refused revalidation, each request refused for its rehearsal (as a refused selection, for an authenticated caller naming a valid rehearsal), each request a Development host or the switching policy let into a rehearsal, and each use of overrides. A refusal carries why, in its wire form. The default `Audit` writes an information entry to the `audit` logging category with a stable `eventId` (9100 to 9107) and the subject, tenant, rehearsal, refusal and detail as key-value pairs; the span event carries the refusal as `cratis.audit.refusal`. With the [observability starter](observability.md) and the OpenTelemetry API on the classpath, each record is also a `cratis.audit` event on the current span, and every request span carries `cratis.tenant`, `cratis.rehearsal` and `cratis.selection.elevated`.
+
+With `io.cratis:arc-chronicle-spring-boot-starter`, each record is also appended to the production event log of its tenant as an event of the same name (`RehearsalSelectionRefused`, `NonDefaultContextAccepted`, ...) carrying the tenant, rehearsal, detail and refusal, keyed by the subject (`anonymous` without one), as Arc on .NET appends them. Audit events always go to production, so merging or deleting a rehearsal cannot lose them.
 
 Register your own `Audit` bean to send records elsewhere. Only a valid rehearsal name is recorded, and a failure to record is logged and never fails the request.
 
+## Work in a rehearsal with Chronicle
+
+With `io.cratis:arc-chronicle-spring-boot-starter`, a rehearsal is a Chronicle rehearsal of the tenant's namespace, through the Chronicle.Kotlin rehearsal API:
+
+- **Appending.** A command running in a rehearsal appends its events to the rehearsal's event store, `{namespace}~{rehearsal}`, never to production. Read models it resolves by command key, and compliance releases of the query's read models, come from the rehearsal's event store too.
+- **Registration.** Each rehearsal is registered in the namespace before it is first used, with its merge setting: `chronicle { it.allowMerge() }` lets the rehearsal be merged into production. A failed registration is logged and tried again on the next use; Chronicle registers a rehearsal on its first append anyway, with merging off.
+- **Events.** Chronicle records the rehearsal on each event; `EventContext.rehearsal` names it.
+- **Reactors.** `ChronicleCommandSideEffectHandler` runs the commands a reactor hands off in the rehearsal of the event, so they append to the rehearsal and resolve its configuration. For other reactor work, inject `RehearsalReactors` and wrap it in `runIn(eventContext) { ... }`, so `RehearsalOptions.current()` and `RehearsalInstances.current()` resolve the rehearsal's configuration.
+- **Read models.** Chronicle projects a rehearsal's events into read models suffixed `~{rehearsal}` in the namespace's read-model database and overlays them on production. Arc reads Chronicle read models through Chronicle, which serves the overlay.
+
 ## What Arc for Kotlin does not do yet
 
-Arc for Kotlin does not verify the AuthProxy forwarded-identity proof itself, does not let a token claim or client registration choose a rehearsal, and does not overlay read models or link rehearsals to Chronicle. The `Chronicle` setting of a rehearsal is declared, not acted on.
+Arc for Kotlin does not let a token claim or client registration choose a rehearsal. Read models an application reads through Spring Data JPA or Spring Data MongoDB are not overlaid: such queries read production in a rehearsal. Reactors run in their event's rehearsal only through `RehearsalReactors` or the command side-effect handler; the Chronicle.Kotlin client offers no observer delivery scope Arc could install for every reactor.

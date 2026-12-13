@@ -38,7 +38,7 @@ public class DefaultQueryPipeline @JvmOverloads constructor(
             serviceResolver = options.serviceResolver,
             allowedValidationSeverity = options.allowedValidationSeverity,
             exposeExceptionDetails = options.exposeExceptionDetails
-        )
+        ).attachRehearsal(io.cratis.arc.rehearsals.currentRehearsalContext())
         var result = executeFilters(context).filterValidation(options.allowedValidationSeverity)
         if (!result.isSuccess) return result
 

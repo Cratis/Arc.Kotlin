@@ -220,6 +220,7 @@ internal class ChronicleCommandSideEffectHandlerTests {
         every { this@mockk.namespace } returns namespace
         every { this@mockk.causedBy } returns identity
         every { this@mockk.causation } returns causation
+        every { this@mockk.rehearsal } returns null
     }
 
     private fun identity(subject: String, name: String): Identity = mockk {

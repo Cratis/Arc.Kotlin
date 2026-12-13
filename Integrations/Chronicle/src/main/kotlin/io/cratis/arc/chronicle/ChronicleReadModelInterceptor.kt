@@ -10,11 +10,15 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionStage
 import kotlinx.coroutines.CoroutineScope
 
-/** Releases compliance-protected values for Chronicle read models before Arc serves them. */
-public class ChronicleReadModelInterceptor(
+/**
+ * Releases compliance-protected values for Chronicle read models before Arc serves them, through the event store of the
+ * query's rehearsal.
+ */
+public class ChronicleReadModelInterceptor @JvmOverloads constructor(
     readModelTypes: Iterable<Class<*>>,
     private val eventStoreResolver: TenantEventStoreResolver,
-    private val coroutineScope: CoroutineScope
+    private val coroutineScope: CoroutineScope,
+    private val rehearsals: ChronicleRehearsals = ChronicleRehearsals()
 ) : InterceptReadModel<Any> {
     private val types: Set<Class<*>> = java.util.Collections.unmodifiableSet(LinkedHashSet(readModelTypes.toList()))
 
@@ -29,15 +33,10 @@ public class ChronicleReadModelInterceptor(
 
     override fun intercept(readModel: Any, context: QueryContext): CompletionStage<Any> {
         if (readModel.javaClass !in types) return CompletableFuture.completedFuture(readModel)
-        val eventStore = try {
-            eventStoreResolver.resolve(context.tenantNamespace)?.takeIf { store ->
-                context.tenantNamespace == null || store.namespace == context.tenantNamespace
-            }
-        } catch (exception: Exception) {
-            return CompletableFuture.failedFuture(exception)
-        } ?: return CompletableFuture.failedFuture(
-            IllegalStateException("A Chronicle event store is unavailable for the query tenant namespace.")
-        )
-        return coroutineScope.asCompletionStage { eventStore.readModels.release(readModel) }
+        return coroutineScope.asCompletionStage {
+            val eventStore = resolveRehearsalEventStore(eventStoreResolver, rehearsals, context.tenantNamespace, context.rehearsal)
+                ?: throw IllegalStateException("A Chronicle event store is unavailable for the query tenant namespace.")
+            eventStore.readModels.release(readModel)
+        }
     }
 }

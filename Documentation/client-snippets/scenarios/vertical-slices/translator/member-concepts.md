@@ -1,15 +1,13 @@
 ```kotlin
-import io.cratis.fundamentals.concepts.ConceptAs as ArcConceptAs
+import io.cratis.fundamentals.concepts.ConceptAs
 import io.cratis.arc.results.ValidationResult
 import io.cratis.arc.validation.FundamentalsConceptValidator
-import io.cratis.chronicle.concepts.ConceptAs as ChronicleConceptAs
 import java.util.UUID
 import org.springframework.stereotype.Component
 
 // Members/MemberId.kt
-data class MemberId(private val id: UUID) : ArcConceptAs<UUID>, ChronicleConceptAs<UUID> {
+data class MemberId(private val id: UUID) : ConceptAs<UUID> {
     override fun value(): UUID = id
-    override val value: UUID get() = id
 
     companion object {
         val NOT_SET = MemberId(UUID(0, 0))
@@ -18,9 +16,8 @@ data class MemberId(private val id: UUID) : ArcConceptAs<UUID>, ChronicleConcept
 }
 
 // Members/MemberName.kt
-data class MemberName(private val name: String) : ArcConceptAs<String>, ChronicleConceptAs<String> {
+data class MemberName(private val name: String) : ConceptAs<String> {
     override fun value(): String = name
-    override val value: String get() = name
 }
 
 @Component

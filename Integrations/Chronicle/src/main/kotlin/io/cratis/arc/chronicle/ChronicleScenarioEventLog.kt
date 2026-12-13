@@ -241,6 +241,9 @@ internal class ChronicleScenarioEventLog private constructor(
         eventTypes: List<KClass<*>>
     ) = Unit
 
+    override suspend fun copyForEventSource(sourceId: String, targetId: String, eventTypes: List<KClass<*>>): String =
+        throw UnsupportedOperationException("Copying the events of an event source is a kernel job; a command scenario does not run it.")
+
     private fun rejectBatch(
         events: List<PendingEvent>,
         failure: Failure

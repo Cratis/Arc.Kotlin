@@ -3,7 +3,7 @@
 
 package io.cratis.arc.contracts.chronicle.slices
 
-import io.cratis.chronicle.concepts.ConceptAs
+import io.cratis.fundamentals.concepts.ConceptAs
 import io.cratis.chronicle.events.EventType
 import io.cratis.chronicle.projections.FromEvent
 import io.cratis.chronicle.projections.FromEventSourceId
@@ -17,12 +17,11 @@ import java.util.UUID
 // real-kernel test proves what the Kotlin and Java tabs rely on: projection instances keyed by their
 // event source (Chronicle#3924), a passive projection resolved on demand by that key, and closing
 // events removing the instance from both. Deadlines are `java.time.Instant`, which the JVM client
-// serializes as ISO-8601 strings since Chronicle.Kotlin 6.9.0 (Cratis/Chronicle.Kotlin#104). The
-// concepts here implement only Chronicle's ConceptAs: the snippets also implement Arc's so commands
-// can take them, which the kernel never sees.
+// serializes as ISO-8601 strings since Chronicle.Kotlin 6.9.0 (Cratis/Chronicle.Kotlin#104). Arc and
+// Chronicle share the Fundamentals ConceptAs, so one concept serves commands and the kernel.
 
 data class ISBN(private val isbn: String) : ConceptAs<String> {
-    override val value: String get() = isbn
+    override fun value(): String = isbn
 
     companion object {
         val NOT_SET = ISBN("")
@@ -30,7 +29,7 @@ data class ISBN(private val isbn: String) : ConceptAs<String> {
 }
 
 data class MemberId(private val id: UUID) : ConceptAs<UUID> {
-    override val value: UUID get() = id
+    override fun value(): UUID = id
 
     companion object {
         val NOT_SET = MemberId(UUID(0, 0))

@@ -5,28 +5,17 @@ import java.time.Instant;
 import java.util.UUID;
 
 // Reservations/ReservationId.java
-public record ReservationId(UUID value)
-    implements ConceptAs<UUID>, io.cratis.chronicle.concepts.ConceptAs<UUID> {
+public record ReservationId(UUID value) implements ConceptAs<UUID> {
     public static final ReservationId NOT_SET = new ReservationId(new UUID(0, 0));
 
     public static ReservationId newId() {
         return new ReservationId(UUID.randomUUID());
     }
-
-    @Override
-    public UUID getValue() {
-        return value;
-    }
 }
 
 // Reservations/ISBN.java
-public record ISBN(String value) implements ConceptAs<String>, io.cratis.chronicle.concepts.ConceptAs<String> {
+public record ISBN(String value) implements ConceptAs<String> {
     public static final ISBN NOT_SET = new ISBN("");
-
-    @Override
-    public String getValue() {
-        return value;
-    }
 }
 
 // Reservations/BookReserved.java

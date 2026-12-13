@@ -176,13 +176,11 @@ FIXTURES: dict[str, DomainFixture] = {
         types=("AuthorId", "AuthorRegistered", "Author", "AuthorReducer"),
         imports=(
             "import io.cratis.fundamentals.concepts.ConceptAs as ArcConceptAs",
-            "import io.cratis.chronicle.concepts.ConceptAs as ChronicleConceptAs",
             "import java.util.UUID",
         ),
         declarations="""
-            data class AuthorId(private val id: UUID) : ArcConceptAs<UUID>, ChronicleConceptAs<UUID> {
+            data class AuthorId(private val id: UUID) : ArcConceptAs<UUID> {
                 override fun value(): UUID = id
-                override val value: UUID get() = id
             }
             data class AuthorRegistered(val name: String = "")
             data class Author(val id: String = "", val name: String = "")
@@ -457,15 +455,13 @@ FIXTURES: dict[str, DomainFixture] = {
             "import io.cratis.arc.artifacts.CommandKey",
             "import io.cratis.arc.authorization.AllowAnonymous",
             "import io.cratis.fundamentals.concepts.ConceptAs as ArcConceptAs",
-            "import io.cratis.chronicle.concepts.ConceptAs as ChronicleConceptAs",
             "import io.cratis.chronicle.events.EventType",
             "import java.time.Instant",
             "import java.util.UUID",
         ),
         declarations="""
-            data class AuthorId(private val id: UUID) : ArcConceptAs<UUID>, ChronicleConceptAs<UUID> {
+            data class AuthorId(private val id: UUID) : ArcConceptAs<UUID> {
                 override fun value(): UUID = id
-                override val value: UUID get() = id
 
                 companion object {
                     val NOT_SET = AuthorId(UUID(0, 0))
@@ -473,9 +469,8 @@ FIXTURES: dict[str, DomainFixture] = {
                 }
             }
 
-            data class AuthorName(private val name: String) : ArcConceptAs<String>, ChronicleConceptAs<String> {
+            data class AuthorName(private val name: String) : ArcConceptAs<String> {
                 override fun value(): String = name
-                override val value: String get() = name
             }
 
             @EventType
@@ -487,9 +482,8 @@ FIXTURES: dict[str, DomainFixture] = {
                 fun handle(): Pair<AuthorId, AuthorRegistered> = id to AuthorRegistered(firstName, lastName)
             }
 
-            data class MemberId(private val id: UUID) : ArcConceptAs<UUID>, ChronicleConceptAs<UUID> {
+            data class MemberId(private val id: UUID) : ArcConceptAs<UUID> {
                 override fun value(): UUID = id
-                override val value: UUID get() = id
 
                 companion object {
                     val NOT_SET = MemberId(UUID(0, 0))
@@ -497,9 +491,8 @@ FIXTURES: dict[str, DomainFixture] = {
                 }
             }
 
-            data class MemberName(private val name: String) : ArcConceptAs<String>, ChronicleConceptAs<String> {
+            data class MemberName(private val name: String) : ArcConceptAs<String> {
                 override fun value(): String = name
-                override val value: String get() = name
             }
 
             @EventType
@@ -511,9 +504,8 @@ FIXTURES: dict[str, DomainFixture] = {
                 fun handle(): Pair<MemberId, MemberRegistered> = id to MemberRegistered(firstName, lastName)
             }
 
-            data class ReservationId(private val id: UUID) : ArcConceptAs<UUID>, ChronicleConceptAs<UUID> {
+            data class ReservationId(private val id: UUID) : ArcConceptAs<UUID> {
                 override fun value(): UUID = id
-                override val value: UUID get() = id
 
                 companion object {
                     val NOT_SET = ReservationId(UUID(0, 0))
@@ -521,9 +513,8 @@ FIXTURES: dict[str, DomainFixture] = {
                 }
             }
 
-            data class ISBN(private val isbn: String) : ArcConceptAs<String>, ChronicleConceptAs<String> {
+            data class ISBN(private val isbn: String) : ArcConceptAs<String> {
                 override fun value(): String = isbn
-                override val value: String get() = isbn
 
                 companion object {
                     val NOT_SET = ISBN("")
@@ -1941,8 +1932,7 @@ JAVA_FIXTURES: dict[str, JavaFixture] = {
         types=("AuthorId", "AuthorRegistered", "Author", "AuthorReducer"),
         imports=(JAVA_IMPORT_CONCEPT_AS, JAVA_IMPORT_UUID),
         declarations="""
-            public record AuthorId(UUID value) implements ConceptAs<UUID>, io.cratis.chronicle.concepts.ConceptAs<UUID> {
-                public UUID getValue() { return value; }
+            public record AuthorId(UUID value) implements ConceptAs<UUID> {
             }
             public record AuthorRegistered(String name) { }
             public record Author(String id, String name) { }
@@ -2193,14 +2183,12 @@ JAVA_FIXTURES: dict[str, JavaFixture] = {
             "import kotlin.Pair;",
         ),
         declarations="""
-            record AuthorId(UUID value) implements ConceptAs<UUID>, io.cratis.chronicle.concepts.ConceptAs<UUID> {
+            record AuthorId(UUID value) implements ConceptAs<UUID> {
                 public static final AuthorId NOT_SET = new AuthorId(new UUID(0, 0));
                 public static AuthorId newId() { return new AuthorId(UUID.randomUUID()); }
-                @Override public UUID getValue() { return value; }
             }
 
-            record AuthorName(String value) implements ConceptAs<String>, io.cratis.chronicle.concepts.ConceptAs<String> {
-                @Override public String getValue() { return value; }
+            record AuthorName(String value) implements ConceptAs<String> {
             }
 
             @EventType
@@ -2214,14 +2202,12 @@ JAVA_FIXTURES: dict[str, JavaFixture] = {
                 }
             }
 
-            record MemberId(UUID value) implements ConceptAs<UUID>, io.cratis.chronicle.concepts.ConceptAs<UUID> {
+            record MemberId(UUID value) implements ConceptAs<UUID> {
                 public static final MemberId NOT_SET = new MemberId(new UUID(0, 0));
                 public static MemberId newId() { return new MemberId(UUID.randomUUID()); }
-                @Override public UUID getValue() { return value; }
             }
 
-            record MemberName(String value) implements ConceptAs<String>, io.cratis.chronicle.concepts.ConceptAs<String> {
-                @Override public String getValue() { return value; }
+            record MemberName(String value) implements ConceptAs<String> {
             }
 
             @EventType
@@ -2236,15 +2222,13 @@ JAVA_FIXTURES: dict[str, JavaFixture] = {
             }
 
             record ReservationId(UUID value)
-                implements ConceptAs<UUID>, io.cratis.chronicle.concepts.ConceptAs<UUID> {
+                implements ConceptAs<UUID> {
                 public static final ReservationId NOT_SET = new ReservationId(new UUID(0, 0));
                 public static ReservationId newId() { return new ReservationId(UUID.randomUUID()); }
-                @Override public UUID getValue() { return value; }
             }
 
-            record ISBN(String value) implements ConceptAs<String>, io.cratis.chronicle.concepts.ConceptAs<String> {
+            record ISBN(String value) implements ConceptAs<String> {
                 public static final ISBN NOT_SET = new ISBN("");
-                @Override public String getValue() { return value; }
             }
 
             @EventType

@@ -62,7 +62,10 @@ internal class ArcAuthenticationFilter(
             chain.doFilter(request, response)
             return
         }
-        if (httpRequest.getAttribute(AUTHENTICATION_DISPATCHED_ATTRIBUTE) == true) {
+        if (httpRequest.getAttribute(AUTHENTICATION_DISPATCHED_ATTRIBUTE) == true ||
+            (httpRequest.getAttribute(ArcAuthenticationAttributes.PRINCIPAL) as? ArcPrincipal)?.isAuthenticated == true
+        ) {
+            // Authenticated already: by Arc on an earlier dispatch, or by the verified forwarded identity.
             chain.doFilter(authenticatedRequest(httpRequest), response)
             return
         }

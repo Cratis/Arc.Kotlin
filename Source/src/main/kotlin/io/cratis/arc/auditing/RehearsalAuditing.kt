@@ -4,8 +4,10 @@
 package io.cratis.arc.auditing
 
 import io.cratis.arc.authorization.ArcPrincipal
+import io.cratis.arc.rehearsals.RehearsalAccess
 import io.cratis.arc.rehearsals.RehearsalContext
 import io.cratis.arc.rehearsals.RehearsalName
+import io.cratis.arc.rehearsals.RehearsalRefusal
 import io.cratis.arc.rehearsals.RehearsalTrust
 import io.cratis.arc.rehearsals.SelectableRehearsals
 import io.cratis.arc.rehearsals.SelectionPurpose
@@ -56,7 +58,19 @@ public class RehearsalAuditing @JvmOverloads constructor(
         } ?: return
         // Only a valid name is recorded, so a caller cannot write arbitrary text into the audit trail.
         val name = requested.takeIf(RehearsalName::isValid)
-        record(AuditRecord(action, subjectOf(principal), tenant, name, selectable.overridePermission))
+        val refusal = if (confirmed) null else selectable.refusal ?: RehearsalAccess.Forbidden.wireName
+        record(AuditRecord(action, subjectOf(principal), tenant, name, selectable.overridePermission, refusal))
+    }
+
+    /**
+     * Audits a request refused with 403 for the rehearsal it asked for, as a refused selection carrying the [refusal]. An
+     * anonymous caller, or a header that cannot name a rehearsal, is not audited, so neither can write entries into the
+     * audit trail.
+     */
+    public fun refused(principal: ArcPrincipal, tenant: String?, requested: String?, refusal: RehearsalRefusal) {
+        if (refusal == RehearsalRefusal.Malformed || !principal.isAuthenticated) return
+        val name = requested?.takeIf(RehearsalName::isValid) ?: return
+        record(AuditRecord(AuditAction.RehearsalSelectionRefused, subjectOf(principal), tenant, name, refusal = refusal.wireName))
     }
 
     private fun record(record: AuditRecord) {

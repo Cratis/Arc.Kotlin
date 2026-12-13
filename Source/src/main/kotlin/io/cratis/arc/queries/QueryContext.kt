@@ -5,6 +5,7 @@ package io.cratis.arc.queries
 
 import io.cratis.arc.authorization.ArcPrincipal
 import io.cratis.arc.commands.ServiceResolver
+import io.cratis.arc.rehearsals.RehearsalContext
 import io.cratis.arc.results.ValidationResultSeverity
 import java.util.UUID
 
@@ -22,5 +23,18 @@ public class QueryContext(
 ) {
     init {
         require(queryName == request.queryName) { "queryName must match request.queryName" }
+    }
+
+    private var rehearsalValue: RehearsalContext = RehearsalContext.PRODUCTION
+
+    /**
+     * The rehearsal the query runs in, captured from the coroutine when the pipeline created the context; production for a
+     * manually created context. Integrations that do not run in the query's coroutine read it from here.
+     */
+    public val rehearsal: RehearsalContext
+        get() = rehearsalValue
+
+    internal fun attachRehearsal(rehearsal: RehearsalContext): QueryContext = apply {
+        rehearsalValue = rehearsal
     }
 }

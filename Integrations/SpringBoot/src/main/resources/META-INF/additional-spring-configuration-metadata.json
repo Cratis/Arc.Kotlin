@@ -6,6 +6,11 @@
       "description": "Optional trusted-ingress platform identity bridge."
     },
     {
+      "name": "cratis.arc.forwarded-identity",
+      "type": "io.cratis.arc.springboot.ArcForwardedIdentityProperties",
+      "description": "The AuthProxy signed forwarded identity, v1 and v3. Off by default."
+    },
+    {
       "name": "cratis.arc",
       "type": "io.cratis.arc.springboot.ArcProperties",
       "description": "Configuration for the Arc Spring Boot host."
@@ -33,7 +38,7 @@
     {
       "name": "cratis.arc.switching",
       "type": "io.cratis.arc.springboot.ArcSwitchingProperties",
-      "description": "What a caller may switch outside Development: tenants, rehearsals, and availability overrides. Everything is off by default."
+      "description": "What a caller may switch outside Development: tenants and rehearsals. Everything is off by default; who may select a rehearsal and override availability inside it is declared on the rehearsal."
     }
   ],
   "properties": [
@@ -50,20 +55,20 @@
       "description": "The application lock for rehearsal selection outside Development."
     },
     {
-      "name": "cratis.arc.switching.rehearsal-roles",
-      "type": "java.util.List<java.lang.String>",
-      "description": "Roles that may select a rehearsal; any authenticated caller when empty."
+      "name": "cratis.arc.forwarded-identity.enabled",
+      "type": "java.lang.Boolean",
+      "defaultValue": false,
+      "description": "Verifies the AuthProxy signed forwarded identity (HMAC-SHA256, v1 and v3) and trusts a rehearsal only under a v3 proof. Cannot be combined with platform-identity.enabled."
     },
     {
-      "name": "cratis.arc.switching.override-permission",
-      "type": "io.cratis.arc.switching.AvailabilityOverridePermission",
-      "defaultValue": "none",
-      "description": "How far callers in the override roles may override availability: none, narrow (switch off only) or widen (switch on and off)."
+      "name": "cratis.arc.forwarded-identity.audience",
+      "type": "java.lang.String",
+      "description": "The audience the signer binds every envelope to: 1 to 128 printable ASCII characters."
     },
     {
-      "name": "cratis.arc.switching.override-roles",
-      "type": "java.util.List<java.lang.String>",
-      "description": "Roles that get the override permission; any authenticated caller when empty."
+      "name": "cratis.arc.forwarded-identity.keys",
+      "type": "java.util.List<io.cratis.arc.springboot.ArcForwardedIdentityProperties$Key>",
+      "description": "One to eight verification keys, each a key-id matching [A-Za-z0-9_-]{1,64} and a secret-base64 of exactly 32 random bytes. Configure the secrets through a secret provider."
     },
     {
       "name": "cratis.arc.platform-identity.enabled",

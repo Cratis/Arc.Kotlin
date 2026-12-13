@@ -4,6 +4,7 @@
 package io.cratis.arc.switching
 
 import io.cratis.arc.authorization.ArcPrincipal
+import io.cratis.arc.rehearsals.RehearsalContext
 import io.cratis.arc.rehearsals.RehearsalSelection
 import io.cratis.arc.rehearsals.Rehearsals
 
@@ -11,12 +12,15 @@ import io.cratis.arc.rehearsals.Rehearsals
 public class SwitchingDiscovery(
     private val selection: RehearsalSelection,
     private val rehearsals: Rehearsals,
-    private val policy: SwitchingPolicy,
     private val options: SwitchingOptions,
     private val isDevelopment: Boolean
 ) {
-    /** What [principal] can switch. */
-    public fun describe(principal: ArcPrincipal): SwitchingStatus {
+    /**
+     * What [principal], in the tenant [tenantId], can switch. `overrides` is the permission the request runs with: inside a
+     * rehearsal the one of [current], and `none` in production outside Development.
+     */
+    @JvmOverloads
+    public suspend fun describe(principal: ArcPrincipal, tenantId: String? = null, current: RehearsalContext = RehearsalContext.PRODUCTION): SwitchingStatus {
         val tenant = if (isDevelopment || options.allowTenantSwitching) SwitchingStatus.SELECTABLE else SwitchingStatus.FIXED
         val user = if (isDevelopment) SwitchingStatus.SELECTABLE else SwitchingStatus.FIXED
         val rehearsal: String
@@ -27,10 +31,10 @@ public class SwitchingDiscovery(
         } else {
             rehearsal = when {
                 rehearsals.isEmpty -> SwitchingStatus.FIXED
-                selection.selectableFor(principal).rehearsals.isNotEmpty() -> SwitchingStatus.SELECTABLE
+                selection.selectableFor(principal, tenantId).rehearsals.isNotEmpty() -> SwitchingStatus.SELECTABLE
                 else -> SwitchingStatus.NOT_ALLOWED
             }
-            overrides = if (principal.isAuthenticated) policy.overridePermissionFor(principal) else AvailabilityOverridePermission.None
+            overrides = if (current.rehearsal != null) current.overridePermission else AvailabilityOverridePermission.None
         }
         return SwitchingStatus(tenant, rehearsal, user, overrides.wireName)
     }

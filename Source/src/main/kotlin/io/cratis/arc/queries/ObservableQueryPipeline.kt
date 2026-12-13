@@ -86,7 +86,7 @@ public class DefaultObservableQueryPipeline @JvmOverloads constructor(
             options.serviceResolver,
             options.allowedValidationSeverity,
             options.exposeExceptionDetails
-        )
+        ).attachRehearsal(io.cratis.arc.rehearsals.currentRehearsalContext())
         val filterResult = executeFilters(context).filterValidation(options.allowedValidationSeverity)
         if (!filterResult.isSuccess) return ObservableQueryOpenResult.Failure(filterResult)
 

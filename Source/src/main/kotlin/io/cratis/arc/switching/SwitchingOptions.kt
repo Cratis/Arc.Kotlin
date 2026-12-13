@@ -6,24 +6,19 @@ package io.cratis.arc.switching
 /**
  * What the application lets a caller switch outside Development. Everything is off by default.
  *
- * Behind AuthProxy, the operator lock of AuthProxy must be open as well; both locks have to be open for a selection.
+ * Who may select a rehearsal, and override availability inside it, is declared on the rehearsal itself. Behind AuthProxy,
+ * the operator lock of AuthProxy must be open as well; both locks have to be open for a selection.
  */
 public data class SwitchingOptions @JvmOverloads constructor(
     /** Whether a caller may select another tenant than its own. */
     public val allowTenantSwitching: Boolean = false,
     /** Whether a caller may select a rehearsal. This is the application lock for rehearsal selection. */
-    public val allowRehearsalSwitching: Boolean = false,
-    /** The roles that may select a rehearsal; any authenticated caller when empty. */
-    public val rehearsalRoles: List<String> = emptyList(),
-    /** How far a caller in [overrideRoles] may override availability. */
-    public val overridePermission: AvailabilityOverridePermission = AvailabilityOverridePermission.None,
-    /** The roles that get the [overridePermission]; any authenticated caller when empty. */
-    public val overrideRoles: List<String> = emptyList()
+    public val allowRehearsalSwitching: Boolean = false
 ) {
-    /** Whether the rehearsal confirmation endpoint is offered: rehearsal switching or an override permission is configured. */
+    /** Whether the rehearsal confirmation endpoint is offered: rehearsal switching is allowed. */
     @get:JvmName("isSelectionOffered")
     public val isSelectionOffered: Boolean
-        get() = allowRehearsalSwitching || overridePermission != AvailabilityOverridePermission.None
+        get() = allowRehearsalSwitching
 
     public companion object {
         /** Nothing can be switched. */

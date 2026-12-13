@@ -13,7 +13,9 @@ public class RehearsalRequest @JvmOverloads constructor(
     /** The request headers by name; names are matched without regard to case, and every value of a header counts. */
     headers: Map<String, List<String>>,
     /** What AuthProxy wrote, when the host proved the request came through AuthProxy; `null` otherwise. */
-    public val proof: ForwardedRehearsalProof? = null
+    public val proof: ForwardedRehearsalProof? = null,
+    /** The tenant of the request, or `null` when it is not known; the audiences of a rehearsal's gates are decided in it. */
+    public val tenantId: String? = null
 ) {
     private val headers: Map<String, List<String>> = headers.entries
         .groupBy({ it.key.lowercase(Locale.ROOT) }, { it.value })
