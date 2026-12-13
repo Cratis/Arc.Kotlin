@@ -193,6 +193,26 @@ fun tombstones(): JpaReadModelTombstones =
 
 A table without a primary key is read from production. Lookups that fail make the query fail rather than read production.
 
+## Branches
+
+A branch is a short-lived copy of production or of a rehearsal that work can run in, such as a simulation, and that Chronicle later merges or discards. With the Chronicle starter, inject `RehearsalBranches` (also an `IBranches`) to start, get and enter branches of the current tenant's production namespace:
+
+```kotlin
+val lease = BranchLease(Duration.ofHours(4), Duration.ofDays(1))
+val branch = branches.start(BranchName("Simulation"), BranchId(simulationId), lease, listOf("pricing"))
+val prices = branches.runIn(branch) {
+    commands.execute(ChangePrice(productId, price), options)
+    priceRepository.findAll()
+}
+branch.renew()
+branch.discard()
+```
+
+- **Identifier, lease and tags.** The application supplies the branch's identifier, its lease (how long it lives and how long an expired branch stays readable) and its tags. `get`, `getOpen`, and the branch's `renew`, `discard` and `merge` go to Chronicle, which allows merging only where it allows it.
+- **Origin.** A branch started while the work runs in a rehearsal is a branch of that rehearsal; otherwise it is a branch of production. A branch is never started from work running in a branch: `BranchCannotStartInABranch`.
+- **Never selected by a caller.** A branch is entered only by the application, with `runIn` (coroutines) or `callIn` (blocking Java work); the `x-cratis-branch` header is ignored.
+- **Work in a branch.** Arc commands it executes append to the branch's event store, read models it resolves by command key come from the branch, it resolves the configuration of the rehearsal the branch was started from, and its queries read the branch's read models: a branch of production over production as it was at the fork point, a branch of a rehearsal over the live rehearsal. To only read a branch, enter `withReadModelOverlay(branch.readModelOverlay()) { ... }`.
+
 ## What Arc for Kotlin does not do yet
 
 Arc for Kotlin does not let a token claim or client registration choose a rehearsal. Reactors run in their event's rehearsal only through `RehearsalReactors` or the command side-effect handler; the Chronicle.Kotlin client offers no observer delivery scope Arc could install for every reactor.

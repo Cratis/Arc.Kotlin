@@ -15,6 +15,10 @@ import io.cratis.chronicle.readModels.ReadModel
 @EventType
 data class AuthorRegistered(val name: String = "")
 
+/** Removes the author from the list; in a rehearsal or branch Chronicle records a tombstone for it. */
+@EventType
+data class AuthorRetired(val reason: String = "")
+
 @ReadModel
 data class Author(val id: String = "", val name: String = "")
 
@@ -22,4 +26,7 @@ data class Author(val id: String = "", val name: String = "")
 class AuthorReducer {
     fun registered(event: AuthorRegistered, state: Author?, context: EventContext): Author =
         Author(id = context.eventSourceId, name = event.name)
+
+    @Suppress("UNUSED_PARAMETER")
+    fun retired(event: AuthorRetired, state: Author?, context: EventContext): Author? = null
 }

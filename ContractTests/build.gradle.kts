@@ -15,7 +15,7 @@ plugins {
 val springDataVersion = "4.1.2"
 val testcontainersVersion = "2.0.5"
 val defaultChronicleKernelImage =
-    "cratis/chronicle:19.239.0-development@sha256:28a3889c5f4e0887e0607f24f900e9357cdc9b67c28a691d555139899d57901d"
+    "cratis/chronicle:19.243.0-development@sha256:8064dd57c061e59155884fad146f40bcc951c7e06ccca5ae9557abc9e187e973"
 val defaultMongoReplicaSetImage =
     "mongo:8.2@sha256:e0ce8c35124d4a9f9785532d1f268f39e9728ffa1cb38f46fa482436424c4bd3"
 val defaultPostgreSqlImage =
@@ -88,6 +88,7 @@ dependencies {
     testImplementation("org.springframework.boot:spring-boot-starter-websocket:4.1.2")
 
     add(chronicleRealKernelTest.implementationConfigurationName, project(":Integrations:Chronicle"))
+    add(chronicleRealKernelTest.implementationConfigurationName, project(":Integrations:SpringDataMongo"))
     add(chronicleRealKernelTest.implementationConfigurationName, "org.junit.jupiter:junit-jupiter:6.1.3")
     add(chronicleRealKernelTest.implementationConfigurationName, "org.testcontainers:testcontainers:$testcontainersVersion")
     add(chronicleRealKernelTest.runtimeOnlyConfigurationName, "org.junit.platform:junit-platform-launcher")

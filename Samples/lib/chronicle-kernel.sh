@@ -2,19 +2,19 @@
 # Shared by Samples/*/ChronicleSpringBoot/run.sh — starts the pinned Chronicle development kernel
 # via Docker, waits for it to report healthy, and stops it again when the sample exits.
 #
-# The samples and ContractTests pin the same Chronicle 19.239.0 development kernel.
+# The samples and ContractTests pin the same Chronicle 19.243.0 development kernel.
 # Keep this image aligned with the version documented in both Chronicle sample READMEs.
 #
 # Source this file; it is not meant to be executed directly.
 
-CHRONICLE_KERNEL_IMAGE="cratis/chronicle:19.239.0-development@sha256:28a3889c5f4e0887e0607f24f900e9357cdc9b67c28a691d555139899d57901d"
+CHRONICLE_KERNEL_IMAGE="cratis/chronicle:19.243.0-development@sha256:8064dd57c061e59155884fad146f40bcc951c7e06ccca5ae9557abc9e187e973"
 
 start_chronicle_kernel() {
     local container_name="$1"
 
     if ! command -v docker &>/dev/null; then
         echo "Error: 'docker' not found in PATH." >&2
-        echo "Install Docker to use ./run.sh --chronicle, or start a compatible Chronicle 19.239.0 kernel" >&2
+        echo "Install Docker to use ./run.sh --chronicle, or start a compatible Chronicle 19.243.0 kernel" >&2
         echo "on localhost:35000 and follow the manual steps in the Kotlin or Java" >&2
         echo "ChronicleSpringBoot sample README (run ./gradlew :Samples:<Language>:ChronicleSpringBoot:bootRun)." >&2
         exit 1

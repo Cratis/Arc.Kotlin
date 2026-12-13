@@ -10,6 +10,7 @@ import io.cratis.arc.rehearsals.RehearsalTrust
 import io.cratis.arc.rehearsals.Rehearsals
 import io.cratis.chronicle.IEventStore
 import io.cratis.chronicle.branches
+import io.cratis.chronicle.branches.IBranch
 import io.cratis.chronicle.branches.IBranches
 import io.cratis.chronicle.events.EventContext
 import io.cratis.chronicle.spring.ResolvedEventStore
@@ -86,8 +87,23 @@ public class ChronicleRehearsals @JvmOverloads constructor(
      * rehearsal's configuration rather than production's. An undeclared rehearsal still runs in its own rehearsal, with no
      * preset. Production events run in production.
      */
-    public fun contextOf(context: EventContext): RehearsalContext {
-        val name = context.rehearsal?.value ?: rehearsalOfNamespace(context.namespace) ?: return RehearsalContext.PRODUCTION
+    public fun contextOf(context: EventContext): RehearsalContext =
+        contextOfRehearsal(context.rehearsal?.value ?: rehearsalOfNamespace(context.namespace))
+
+    /**
+     * The rehearsal context work in [branch] runs in: the rehearsal the branch was started from, so work in a branch of a
+     * rehearsal resolves the rehearsal's configuration; production for a branch of production.
+     */
+    public fun contextOf(branch: IBranch): RehearsalContext =
+        contextOfRehearsal(branch.origin.takeUnless { it.equals(MAIN_ORIGIN, ignoreCase = true) })
+
+    /** The declared rehearsal named [name], case-insensitively, or `null` when the application does not declare it. */
+    public fun find(name: String): RehearsalDefinition? = rehearsals.find(name)
+
+    internal fun branchesFor(store: IEventStore): IBranches = branchesOf(store)
+
+    private fun contextOfRehearsal(name: String?): RehearsalContext {
+        if (name == null) return RehearsalContext.PRODUCTION
         val definition = rehearsals.find(name) ?: RehearsalDefinition(RehearsalName(name))
         return RehearsalContext(definition, trust = RehearsalTrust.Scope)
     }
@@ -98,6 +114,9 @@ public class ChronicleRehearsals @JvmOverloads constructor(
 
         /** The separator between a namespace and its rehearsal and branch. */
         public const val SEPARATOR: Char = '~'
+
+        /** The origin of a branch started from production. */
+        public const val MAIN_ORIGIN: String = "Main"
 
         /** The namespace the rehearsal [rehearsal] of [namespace] is addressed as: `{namespace}~{rehearsal}`, lowercased. */
         @JvmStatic
