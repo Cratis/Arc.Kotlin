@@ -5,6 +5,7 @@ package io.cratis.arc.springboot
 
 import io.cratis.arc.auditing.RehearsalAuditing
 import io.cratis.arc.authorization.ArcPrincipal
+import io.cratis.arc.authorization.AuthorizationManifestService
 import io.cratis.arc.availability.AvailabilityService
 import io.cratis.arc.rehearsals.RehearsalAccess
 import io.cratis.arc.rehearsals.RehearsalModel
@@ -20,6 +21,7 @@ import tools.jackson.databind.ObjectMapper
 internal const val REHEARSALS_ROUTE = "/.cratis/rehearsals"
 internal const val SELECTABLE_REHEARSALS_ROUTE = "/.cratis/rehearsals/selectable"
 internal const val AVAILABILITY_MODEL_ROUTE = "/.cratis/availability/model"
+internal const val AUTHORIZATION_ROUTE = "/.cratis/authorization"
 
 /**
  * `GET /.cratis/rehearsals`: the declared rehearsals, their presets and, for the caller, whether it may select each one
@@ -106,6 +108,26 @@ internal class ArcAvailabilityModelHttpRequestHandler(
             return
         }
         writeJson(response, objectMapper, service.model(request.rehearsalContext()))
+    }
+}
+
+/**
+ * `GET /.cratis/authorization`: the roles the application declares and the roles, policies and anonymity of every command
+ * and query, in the shape Arc on .NET answers. Open in Development, authenticated elsewhere.
+ */
+internal class ArcAuthorizationManifestHttpRequestHandler(
+    private val service: AuthorizationManifestService,
+    private val isDevelopment: Boolean,
+    private val principalFactory: ArcPrincipalFactory,
+    private val objectMapper: ObjectMapper
+) : HttpRequestHandler {
+    override fun handleRequest(request: HttpServletRequest, response: HttpServletResponse) {
+        noStore(response)
+        if (!isDevelopment && !principalFactory.create(request, emptyList()).isAuthenticated) {
+            response.status = HttpServletResponse.SC_UNAUTHORIZED
+            return
+        }
+        writeJson(response, objectMapper, service.manifest())
     }
 }
 

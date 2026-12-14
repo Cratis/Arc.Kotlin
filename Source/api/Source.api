@@ -428,6 +428,27 @@ public final class io/cratis/arc/authorization/AuthorizationEvaluator {
 	public final fun getPolicies ()Lio/cratis/arc/authorization/AuthorizationPolicyRegistry;
 }
 
+public final class io/cratis/arc/authorization/AuthorizationManifest {
+	public fun <init> (Ljava/util/List;Ljava/util/List;)V
+	public final fun component1 ()Ljava/util/List;
+	public final fun component2 ()Ljava/util/List;
+	public final fun copy (Ljava/util/List;Ljava/util/List;)Lio/cratis/arc/authorization/AuthorizationManifest;
+	public static synthetic fun copy$default (Lio/cratis/arc/authorization/AuthorizationManifest;Ljava/util/List;Ljava/util/List;ILjava/lang/Object;)Lio/cratis/arc/authorization/AuthorizationManifest;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getOperations ()Ljava/util/List;
+	public final fun getRoles ()Ljava/util/List;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/cratis/arc/authorization/AuthorizationManifestService {
+	public static final field COMMAND Ljava/lang/String;
+	public static final field QUERY Ljava/lang/String;
+	public fun <init> (Lio/cratis/arc/introspection/IntrospectionService;Lkotlin/jvm/functions/Function0;)V
+	public synthetic fun <init> (Lio/cratis/arc/introspection/IntrospectionService;Lkotlin/jvm/functions/Function0;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun manifest ()Lio/cratis/arc/authorization/AuthorizationManifest;
+}
+
 public abstract interface class io/cratis/arc/authorization/AuthorizationPolicy {
 	public abstract fun evaluate (Lio/cratis/arc/authorization/ArcPrincipal;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
@@ -470,7 +491,68 @@ public final class io/cratis/arc/authorization/DuplicateAuthorizationPolicyExcep
 	public final fun getPolicyName ()Ljava/lang/String;
 }
 
+public final class io/cratis/arc/authorization/OperationAuthorization {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Ljava/util/List;Z)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/util/List;
+	public final fun component4 ()Ljava/util/List;
+	public final fun component5 ()Ljava/util/List;
+	public final fun component6 ()Z
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Ljava/util/List;Z)Lio/cratis/arc/authorization/OperationAuthorization;
+	public static synthetic fun copy$default (Lio/cratis/arc/authorization/OperationAuthorization;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Ljava/util/List;ZILjava/lang/Object;)Lio/cratis/arc/authorization/OperationAuthorization;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAllowsAnonymous ()Z
+	public final fun getKind ()Ljava/lang/String;
+	public final fun getName ()Ljava/lang/String;
+	public final fun getPolicies ()Ljava/util/List;
+	public final fun getRoles ()Ljava/util/List;
+	public final fun getScopes ()Ljava/util/List;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract class io/cratis/arc/authorization/Role {
+	public fun <init> ()V
+	public fun <init> (Ljava/lang/String;)V
+	public fun <init> (Ljava/lang/String;Ljava/util/List;)V
+	public fun <init> (Ljava/lang/String;Ljava/util/List;Z)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/util/List;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun declaration ()Lio/cratis/arc/authorization/RoleDeclaration;
+	public final fun getCarries ()Ljava/util/List;
+	public final fun getDescription ()Ljava/lang/String;
+	public final fun getName ()Ljava/lang/String;
+	public final fun getOperatorOnly ()Z
+}
+
+public final class io/cratis/arc/authorization/RoleDeclaration {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Z)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/util/List;
+	public final fun component4 ()Z
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Z)Lio/cratis/arc/authorization/RoleDeclaration;
+	public static synthetic fun copy$default (Lio/cratis/arc/authorization/RoleDeclaration;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;ZILjava/lang/Object;)Lio/cratis/arc/authorization/RoleDeclaration;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCarries ()Ljava/util/List;
+	public final fun getDescription ()Ljava/lang/String;
+	public final fun getName ()Ljava/lang/String;
+	public final fun getOperatorOnly ()Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/cratis/arc/authorization/RoleKt {
+	public static final fun roleNameOf (Lkotlin/reflect/KClass;)Ljava/lang/String;
+}
+
+public abstract interface annotation class io/cratis/arc/authorization/RoleName : java/lang/annotation/Annotation {
+	public abstract fun value ()Ljava/lang/String;
+}
+
 public abstract interface annotation class io/cratis/arc/authorization/Roles : java/lang/annotation/Annotation {
+	public abstract fun types ()[Ljava/lang/Class;
 	public abstract fun value ()[Ljava/lang/String;
 }
 
