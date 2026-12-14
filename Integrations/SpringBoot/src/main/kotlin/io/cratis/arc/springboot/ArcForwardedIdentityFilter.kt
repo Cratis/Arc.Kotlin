@@ -31,6 +31,9 @@ internal object ArcForwardedIdentityAttributes {
 
     /** The [ForwardedRehearsalProof] of a request verified under a v3 proof. */
     val REHEARSAL_PROOF: String = "${ArcForwardedIdentityAttributes::class.java.name}.rehearsalProof"
+
+    /** The [ArcPrincipal] the forwarded identity of the request established. */
+    val PRINCIPAL: String = "${ArcForwardedIdentityAttributes::class.java.name}.principal"
 }
 
 /**
@@ -38,30 +41,62 @@ internal object ArcForwardedIdentityAttributes {
  * of the rehearsal. There is no unsigned fallback: a request carrying forwarded-identity headers that do not verify gets no
  * identity from them, and is otherwise handled as it would be without them.
  *
+ * With client-certificate admission required ([hop]), forwarded identity is accepted only from an admitted forwarding hop.
+ * A `v2.` envelope is verified by the signed forwarded identity v2 ([v2]), which always requires an admitted hop; `v1.` and
+ * `v3.` envelopes by [verifier], when configured.
+ *
  * A request on behalf of another user, an AuthProxy on-behalf session, gets an identity only when on-behalf forwarding is
  * enabled ([onBehalfOf]) and its RS256 assertion verifies against the signed headers: the represented user is the
  * principal and the actor acts on its behalf. Such a request runs in the rehearsal its session is pinned to, without
  * availability overrides.
  */
 internal class ArcForwardedIdentityFilter(
-    private val verifier: ForwardedIdentityVerifier,
+    private val verifier: ForwardedIdentityVerifier?,
     private val onBehalfOf: OnBehalfOfVerifier? = null,
-    private val tenantHeader: String? = null
+    private val tenantHeader: String? = null,
+    private val hop: ForwardedIdentityHop = ForwardedIdentityHop(ForwardedIdentityClientCertificateSettings.NOT_REQUIRED),
+    private val v2: ForwardedIdentityV2Authentication? = null
 ) : Filter {
     private val tenantHeaderName = tenantHeader?.lowercase(Locale.ROOT)
 
     override fun doFilter(request: ServletRequest, response: ServletResponse, chain: FilterChain) {
-        val httpRequest = request as? HttpServletRequest
-        if (httpRequest != null && httpRequest.getAttribute(ArcForwardedIdentityAttributes.DECIDED) == null) {
-            httpRequest.setAttribute(ArcForwardedIdentityAttributes.DECIDED, true)
-            authenticate(httpRequest)
-        }
+        (request as? HttpServletRequest)?.let(::establish)
         chain.doFilter(request, response)
+    }
+
+    /**
+     * Decides the forwarded identity of [request] once, however often it is asked (a Spring Security chain and the
+     * servlet filter, or an asynchronous dispatch), and returns the principal it established, if any.
+     */
+    fun establish(request: HttpServletRequest): ArcPrincipal? {
+        if (request.getAttribute(ArcForwardedIdentityAttributes.DECIDED) == null) {
+            request.setAttribute(ArcForwardedIdentityAttributes.DECIDED, true)
+            authenticate(request)
+        }
+        return request.getAttribute(ArcForwardedIdentityAttributes.PRINCIPAL) as? ArcPrincipal
     }
 
     private fun authenticate(request: HttpServletRequest) {
         val headers = observedHeaders(request)
-        if (!verifier.hasCredential(headers)) return
+        if (!hasCredential(headers)) return
+        val admission = hop.admit(request)
+        if (admission != ForwardedIdentityHopAdmission.NOT_REQUIRED && admission != ForwardedIdentityHopAdmission.AUTHENTICATED) {
+            hop.report(admission, request)
+            return
+        }
+        val signature = headers[FORWARDED_IDENTITY_SIGNATURE_HEADER]
+        if (v2 != null && (verifier == null || signature?.singleOrNull()?.startsWith("v2.") != false)) {
+            v2.authenticate(request, admission == ForwardedIdentityHopAdmission.AUTHENTICATED)?.let { accept(request, it) }
+            return
+        }
+        if (verifier == null) {
+            logger.info("forwarded-identity-rejected")
+            return
+        }
+        authenticateSigned(request, verifier, headers)
+    }
+
+    private fun authenticateSigned(request: HttpServletRequest, verifier: ForwardedIdentityVerifier, headers: Map<String, List<String>>) {
         val rawTarget = request.requestURI?.let { path -> request.queryString?.let { "$path?$it" } ?: path }
         val candidate = verifier.verify(request.method.orEmpty(), rawTarget, headers)
         if (candidate == null) {
@@ -88,7 +123,7 @@ internal class ArcForwardedIdentityFilter(
             rejectOnBehalf<Unit>(OnBehalfOfFailures.REPLAYED)
             return
         }
-        request.setAttribute(ArcAuthenticationAttributes.PRINCIPAL, principal)
+        accept(request, principal)
         if (candidate.envelope.coversRehearsal) {
             fun value(name: String) = candidate.headers[name]?.takeIf(String::isNotEmpty)
             // An on-behalf session runs in the rehearsal it is pinned to; AuthProxy forwards no overrides with it.
@@ -98,6 +133,11 @@ internal class ArcForwardedIdentityFilter(
                 ForwardedRehearsalProof(value(REHEARSAL_HEADER), overrides, value(AVAILABILITY_OVERRIDE_PERMISSION_HEADER))
             )
         }
+    }
+
+    private fun accept(request: HttpServletRequest, principal: ArcPrincipal) {
+        request.setAttribute(ArcAuthenticationAttributes.PRINCIPAL, principal)
+        request.setAttribute(ArcForwardedIdentityAttributes.PRINCIPAL, principal)
     }
 
     // Verifies the on-behalf forward of a verified candidate and attaches its actor; null after logging a rejection.
@@ -149,6 +189,11 @@ internal class ArcForwardedIdentityFilter(
     private companion object {
         val logger = LoggerFactory.getLogger(ArcForwardedIdentityFilter::class.java)
         val onBehalfRejected = AtomicBoolean()
+
+        // A forwarded-identity credential: the signature, a principal header or an on-behalf header.
+        fun hasCredential(headers: Map<String, List<String>>): Boolean = headers.keys.any { name ->
+            name == FORWARDED_IDENTITY_SIGNATURE_HEADER || name.startsWith(CLIENT_PRINCIPAL_HEADER) || name.startsWith(ON_BEHALF_HEADER_PREFIX)
+        }
     }
 }
 

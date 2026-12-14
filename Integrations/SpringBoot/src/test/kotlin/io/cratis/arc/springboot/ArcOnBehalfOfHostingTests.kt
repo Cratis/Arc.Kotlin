@@ -125,6 +125,29 @@ internal class ArcOnBehalfOfHostingTests {
     }
 
     @Test
+    fun `with client-certificate admission required, forwards are accepted only from an admitted hop`() {
+        val hop = ForwardedIdentityHop(
+            ForwardedIdentityClientCertificateSettings(true, TestCertificates.authorities.toString(), listOf("proxy.test"), java.time.Duration.ofMinutes(1))
+        )
+        fun filter() = ArcForwardedIdentityFilter(
+            forwardedIdentityVerifier(forwardedIdentityProperties(), null),
+            OnBehalfOfVerifier.from(onBehalfOfProperties()),
+            hop = hop
+        )
+        fun principal(headers: Map<String, String>, certificate: java.security.cert.X509Certificate?) =
+            filtered(filter(), headers) { request ->
+                request.isSecure = true
+                certificate?.let { request.setAttribute("jakarta.servlet.request.X509Certificate", arrayOf(it)) }
+            }.getAttribute(ArcAuthenticationAttributes.PRINCIPAL) as ArcPrincipal?
+
+        assertNull(principal(OnBehalfOfSigner.headers(), null))
+        assertNull(principal(OnBehalfOfSigner.headers(), TestCertificates.other))
+        assertNull(principal(ForwardedIdentitySigner.BASE_HEADERS, TestCertificates.untrusted))
+        assertEquals("support-7", principal(OnBehalfOfSigner.headers(), TestCertificates.proxy)?.actor?.id)
+        assertEquals("u", principal(ForwardedIdentitySigner.BASE_HEADERS, TestCertificates.proxy)?.id)
+    }
+
+    @Test
     fun `without on-behalf forwarding enabled an on-behalf forward gets no identity`() {
         val filter = ArcForwardedIdentityFilter(forwardedIdentityVerifier(forwardedIdentityProperties(), null))
 
@@ -154,9 +177,10 @@ internal class ArcOnBehalfOfHostingTests {
     private fun filtered(
         filter: ArcForwardedIdentityFilter,
         headers: Map<String, String>,
-        tenant: String? = null
+        tenant: String? = null,
+        transport: (org.springframework.mock.web.MockHttpServletRequest) -> Unit = {}
     ): org.springframework.mock.web.MockHttpServletRequest {
-        val request = org.springframework.mock.web.MockHttpServletRequest("POST", COMMAND_ROUTE)
+        val request = org.springframework.mock.web.MockHttpServletRequest("POST", COMMAND_ROUTE).also(transport)
         // AuthProxy signs the tenant header with the identity, so a mismatch is the assertion's, not the envelope's.
         val signed = headers + (tenant?.let { mapOf("x-cratis-tenant-id" to it) } ?: emptyMap())
         signed.forEach(request::addHeader)

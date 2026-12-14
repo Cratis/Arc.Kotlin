@@ -9,8 +9,15 @@ import io.cratis.arc.chronicle.auditing.ChronicleAudit;
 import io.cratis.arc.chronicle.auditing.RehearsalSelectionRefused;
 import io.cratis.arc.commands.ConcurrentCommandHandlerRegistry;
 import io.cratis.arc.rehearsals.RehearsalBuilder;
+import io.cratis.arc.rehearsals.RehearsalCoroutineContext;
 import io.cratis.arc.rehearsals.RehearsalName;
 import io.cratis.arc.rehearsals.Rehearsals;
+import io.cratis.chronicle.ChronicleOptions;
+import io.cratis.chronicle.observation.IObserverDeliveryScope;
+import io.cratis.chronicle.observation.ObserverDeliveryContext;
+import io.cratis.chronicle.observation.ObserverDeliveryKind;
+import java.util.List;
+import kotlin.coroutines.CoroutineContext;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -28,6 +35,13 @@ final class ChronicleRehearsalsJavaConformanceTest {
         assertEquals("tenant", ChronicleRehearsals.productionOf("tenant~staging"));
         assertEquals("staging", ChronicleRehearsals.rehearsalOfNamespace("tenant~staging"));
         assertNull(ChronicleRehearsals.rehearsalOfNamespace("tenant"));
+
+        assertEquals("Staging", rehearsals.contextOfNamespace("tenant~staging").getName().value());
+        assertNull(rehearsals.contextOfNamespace("tenant").getName());
+        IObserverDeliveryScope scope = new RehearsalObserverDeliveryScope(rehearsals);
+        CoroutineContext delivered = scope.enter(new ObserverDeliveryContext("store", "tenant~staging", "Notify", ObserverDeliveryKind.REACTOR, Object.class));
+        assertEquals("Staging", delivered.get(RehearsalCoroutineContext.Key).getRehearsal().getName().value());
+        assertEquals(1, ChronicleOptions.fromConnectionString("chronicle://localhost:35000").withObserverDeliveryScopes(List.of(scope)).getObserverDeliveryScopes().size());
 
         Object event = ChronicleAudit.toEvent(new AuditRecord(AuditAction.RehearsalSelectionRefused, "ada", "tenant", "Staging", null, "forbidden"));
         assertEquals(new RehearsalSelectionRefused("tenant", "Staging", "", "forbidden"), event);

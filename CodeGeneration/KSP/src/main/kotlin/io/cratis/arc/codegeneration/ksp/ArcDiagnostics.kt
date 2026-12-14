@@ -12,6 +12,7 @@ internal enum class ArcDiagnostic(
     val title: String
 ) {
     CONFIGURATION("ARCKSP0001", "Error", "Invalid KSP configuration"),
+    UNRESOLVED_INPUT("ARCKSP0002", "Error", "Declaration still unresolved when processing ends"),
     MISSING_COMMAND("ARCKSP0100", "Warning", "Command-like type is missing @Command"),
     COMMAND_SHAPE("ARCKSP0101", "Error", "Unsupported command declaration"),
     COMMAND_HANDLER("ARCKSP0102", "Error", "Invalid command handle function"),

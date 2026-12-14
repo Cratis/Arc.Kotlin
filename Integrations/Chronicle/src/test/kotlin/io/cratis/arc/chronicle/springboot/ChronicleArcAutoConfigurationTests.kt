@@ -121,6 +121,14 @@ internal class ChronicleArcAutoConfigurationTests {
     }
 
     @Test
+    fun `chronicle options run every reactor and reducer delivery in the rehearsal of its namespace`() {
+        namingContextRunner.run { context ->
+            val scope = context.getBean(io.cratis.arc.chronicle.RehearsalObserverDeliveryScope::class.java)
+            assertEquals(listOf(scope), context.getBean(ChronicleOptions::class.java).observerDeliveryScopes)
+        }
+    }
+
+    @Test
     fun `a custom Arc naming policy flows through to the chronicle options`() {
         val custom = object : NamingPolicy {
             override fun getReadModelName(readModelType: Class<*>): String = "custom_${readModelType.simpleName}"

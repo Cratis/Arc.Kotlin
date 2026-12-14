@@ -31,8 +31,12 @@ internal class ResponseHandlerRegistry(
     var hasDeferredInputs = false
         private set
 
+    /** The handler names that could not be resolved in the latest round. */
+    val unresolvedNames = sortedSetOf<String>()
+
     fun discover(resolver: Resolver): List<KSAnnotated> {
         hasDeferredInputs = false
+        unresolvedNames.clear()
         // Only stable names cross rounds. Revalidate binary annotations and SPI through this resolver.
         contributions.clear()
         exported.clear()
@@ -43,7 +47,10 @@ internal class ResponseHandlerRegistry(
             .filter { it.containingFile != null }.mapNotNull { it.qualifiedName?.asString() }
         val symbols = handlerNames.mapNotNull { name ->
             resolver.getClassDeclarationByName(resolver.getKSNameFromString(name)).also {
-                if (it == null) hasDeferredInputs = true
+                if (it == null) {
+                    hasDeferredInputs = true
+                    unresolvedNames += name
+                }
             }
         } + discovered.filter { it !is KSClassDeclaration || it.qualifiedName == null }
         val deferred = symbols.filterNot(KSAnnotated::validateForProcessing).toMutableList()

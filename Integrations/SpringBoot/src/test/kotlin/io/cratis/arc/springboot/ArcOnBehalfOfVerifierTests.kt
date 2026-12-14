@@ -65,13 +65,28 @@ internal class ArcOnBehalfOfVerifierTests {
 
     @Test
     fun `the lifetime is checked and capped at five minutes`() {
-        val now = System.currentTimeMillis() / 1000
-        assertEquals(OnBehalfOfFailures.MISSING_LIFETIME, failure(forward(assertion(claims = mapOf("exp" to null)))))
-        assertEquals(OnBehalfOfFailures.EXPIRED, failure(forward(assertion(claims = mapOf("nbf" to now - 200, "iat" to now - 200, "exp" to now - 100)))))
-        assertEquals(OnBehalfOfFailures.NOT_YET_VALID, failure(forward(assertion(claims = mapOf("nbf" to now + 100, "iat" to now + 100, "exp" to now + 150)))))
-        assertEquals(OnBehalfOfFailures.LIFETIME_TOO_LONG, failure(forward(assertion(claims = mapOf("exp" to now + 301)))))
-        assertEquals(OnBehalfOfFailures.LIFETIME_TOO_LONG, failure(forward(assertion(claims = mapOf("iat" to now - 250, "exp" to now + 60)))))
-        assertNull(failure(forward(assertion(claims = mapOf("nbf" to now + 20, "iat" to now + 20, "exp" to now + 80)))), "Within the clock skew")
+        val now = 1_700_000_000L
+        val clocked = OnBehalfOfVerifier(
+            OnBehalfOfSigner.ISSUER,
+            OnBehalfOfSigner.AUDIENCE,
+            null,
+            properties.clockSkew,
+            mapOf(OnBehalfOfSigner.KEY_ID to OnBehalfOfSigner.keys.public as java.security.interfaces.RSAPublicKey),
+            Clock.fixed(Instant.ofEpochSecond(now), ZoneOffset.UTC)
+        )
+        fun lifetime(issuedAt: Long?, notBefore: Long?, expires: Long?) =
+            failure(forward(assertion(claims = mapOf("iat" to issuedAt, "nbf" to notBefore, "exp" to expires))), clocked)
+
+        assertEquals(OnBehalfOfFailures.MISSING_LIFETIME, lifetime(now, now, null))
+        assertEquals(OnBehalfOfFailures.MISSING_LIFETIME, lifetime(now, null, now + 60))
+        assertEquals(OnBehalfOfFailures.EXPIRED, lifetime(now - 200, now - 200, now - 100))
+        assertEquals(OnBehalfOfFailures.EXPIRED, lifetime(now - 200, now - 200, now - 30), "Expiry at the edge of the clock skew")
+        assertEquals(OnBehalfOfFailures.NOT_YET_VALID, lifetime(now + 100, now + 100, now + 150))
+        assertEquals(OnBehalfOfFailures.LIFETIME_TOO_LONG, lifetime(now, now, now + 301))
+        assertNull(lifetime(now, now, now + 300), "Exactly five minutes")
+        assertEquals(OnBehalfOfFailures.LIFETIME_TOO_LONG, lifetime(now - 250, now, now + 60), "Measured from the earlier of iat and nbf")
+        assertNull(lifetime(now + 20, now + 20, now + 80), "Within the clock skew")
+        assertNull(lifetime(now - 200, now - 200, now - 29), "Expired, but within the clock skew")
     }
 
     @Test

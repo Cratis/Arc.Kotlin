@@ -5,6 +5,7 @@ Arc KSP prefixes every compile-time diagnostic with a stable code. Errors stop c
 | Code | Severity | Description |
 | --- | --- | --- |
 | `ARCKSP0001` | Error | Invalid KSP configuration |
+| `ARCKSP0002` | Error | Declaration still unresolved when processing ends |
 | `ARCKSP0100` | Warning | Command-like type is missing @Command |
 | `ARCKSP0101` | Error | Unsupported command declaration |
 | `ARCKSP0102` | Error | Invalid command handle function |

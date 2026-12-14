@@ -11,6 +11,7 @@ import io.cratis.arc.chronicle.ChronicleReadModelForCommandResolver
 import io.cratis.arc.chronicle.ChronicleReadModelInterceptor
 import io.cratis.arc.chronicle.ChronicleRehearsals
 import io.cratis.arc.chronicle.RehearsalBranches
+import io.cratis.arc.chronicle.RehearsalObserverDeliveryScope
 import io.cratis.arc.chronicle.RehearsalReactors
 import io.cratis.arc.rehearsals.Rehearsals
 import io.cratis.arc.chronicle.EventsWithConcurrencyScopesCommandResponseValueHandler
@@ -101,6 +102,16 @@ public class ChronicleArcAutoConfiguration {
         eventStoreResolver: TenantEventStoreResolver,
         rehearsals: ChronicleRehearsals
     ): RehearsalBranches = RehearsalBranches(eventStoreResolver, rehearsals)
+
+    /**
+     * Runs every reactor and reducer delivery in the rehearsal of the namespace its events come from. Chronicle's Spring
+     * Boot starter registers it with the client options; an application that builds its own `ChronicleOptions` passes it
+     * to `withObserverDeliveryScopes`.
+     */
+    @Bean
+    @ConditionalOnMissingBean(RehearsalObserverDeliveryScope::class)
+    public fun rehearsalObserverDeliveryScope(rehearsals: ChronicleRehearsals): RehearsalObserverDeliveryScope =
+        RehearsalObserverDeliveryScope(rehearsals)
 
     /** Runs reactor work in the rehearsal of the event it handles. */
     @Bean

@@ -8,7 +8,7 @@
     {
       "name": "cratis.arc.forwarded-identity",
       "type": "io.cratis.arc.springboot.ArcForwardedIdentityProperties",
-      "description": "The AuthProxy signed forwarded identity, v1 and v3. Off by default."
+      "description": "The AuthProxy signed forwarded identity: v1 and v3, v2 and client-certificate admission of the forwarding hop. Off by default."
     },
     {
       "name": "cratis.arc.on-behalf-of",
@@ -74,6 +74,55 @@
       "name": "cratis.arc.forwarded-identity.keys",
       "type": "java.util.List<io.cratis.arc.springboot.ArcForwardedIdentityProperties$Key>",
       "description": "One to eight verification keys, each a key-id matching [A-Za-z0-9_-]{1,64} and a secret-base64 of exactly 32 random bytes. Configure the secrets through a secret provider."
+    },
+    {
+      "name": "cratis.arc.forwarded-identity.client-certificate.required",
+      "type": "java.lang.Boolean",
+      "defaultValue": false,
+      "description": "Accepts forwarded identity only from an immediate TLS peer whose client certificate chains to a trusted authority, is valid now, allows client authentication and names an allowed DNS name. Required by forwarded-identity.v2."
+    },
+    {
+      "name": "cratis.arc.forwarded-identity.client-certificate.trusted-certificate-authorities-path",
+      "type": "java.lang.String",
+      "description": "The path of the PEM bundle of trusted certificate authorities for forwarding hops, at most 1 MiB; reloaded when it changes."
+    },
+    {
+      "name": "cratis.arc.forwarded-identity.client-certificate.allowed-dns-names",
+      "type": "java.util.List<java.lang.String>",
+      "description": "The DNS subject alternative names a forwarding hop's client certificate may carry; wildcards are not allowed."
+    },
+    {
+      "name": "cratis.arc.forwarded-identity.client-certificate.reload-interval",
+      "type": "java.time.Duration",
+      "defaultValue": "1m",
+      "description": "How often the trusted authority bundle is checked for changes; at least 5 seconds."
+    },
+    {
+      "name": "cratis.arc.forwarded-identity.v2.enabled",
+      "type": "java.lang.Boolean",
+      "defaultValue": false,
+      "description": "Verifies the AuthProxy signed forwarded identity v2 (ES256) from an admitted forwarding hop. Requires client-certificate.required, a nonce store and a person directory. Cannot be combined with platform-identity.enabled."
+    },
+    {
+      "name": "cratis.arc.forwarded-identity.v2.audience",
+      "type": "java.lang.String",
+      "description": "The catalog audience slug of this resource (for example example-api), never the resource URL."
+    },
+    {
+      "name": "cratis.arc.forwarded-identity.v2.realm-issuer",
+      "type": "java.lang.String",
+      "description": "The trusted realm issuer that scopes a person's subject; x-cratis-issuer must equal it exactly."
+    },
+    {
+      "name": "cratis.arc.forwarded-identity.v2.keys",
+      "type": "java.util.List<io.cratis.arc.springboot.ArcForwardedIdentityProperties$PublicKey>",
+      "description": "One or more verification keys, each a key-id matching [A-Za-z0-9_-]{1,64} and a public-key-pem holding a P-256 public key. A private key is refused."
+    },
+    {
+      "name": "cratis.arc.forwarded-identity.v2.process-local-nonce-store",
+      "type": "java.lang.Boolean",
+      "defaultValue": false,
+      "description": "Uses the single-process nonce store when the application registers no ForwardedIdentityNonceStore. Not replay protection across replicas or restarts."
     },
     {
       "name": "cratis.arc.on-behalf-of.enabled",

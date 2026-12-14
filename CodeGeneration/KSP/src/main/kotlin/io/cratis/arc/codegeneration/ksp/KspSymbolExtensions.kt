@@ -3,6 +3,7 @@
 
 package io.cratis.arc.codegeneration.ksp
 
+import com.google.devtools.ksp.ApiFeatures
 import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.symbol.KSAnnotated
 import com.google.devtools.ksp.symbol.KSAnnotation
@@ -108,8 +109,13 @@ internal fun isCompletionStage(type: KSType, resolver: Resolver): Boolean {
 }
 
 /**
- * Validates a symbol the way the deprecated single-predicate [KSNode.validate] overload did, using the new
- * overload that makes the choice explicit: the default always-true predicate and no new validation features.
- * KSP 2.3.12 deprecated the single-predicate form and this repository compiles with warnings as errors.
+ * The KSP API features the Arc processor uses: neither backing fields nor context parameters. This keeps the
+ * validation Arc relied on before KSP 2.3.14 replaced the `enableNewFeatures` flag with [ApiFeatures].
  */
-internal fun KSAnnotated.validateForProcessing(): Boolean = validate({ _, _ -> true }, enableNewFeatures = false)
+internal object ArcApiFeatures : ApiFeatures
+
+/**
+ * Validates a symbol with the default always-true predicate and [ArcApiFeatures]. KSP deprecated the
+ * single-predicate and `enableNewFeatures` forms and this repository compiles with warnings as errors.
+ */
+internal fun KSNode.validateForProcessing(): Boolean = validate({ _, _ -> true }, ArcApiFeatures)

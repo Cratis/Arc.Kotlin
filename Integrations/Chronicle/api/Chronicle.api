@@ -133,6 +133,7 @@ public final class io/cratis/arc/chronicle/ChronicleRehearsals {
 	public synthetic fun <init> (Lio/cratis/arc/rehearsals/Rehearsals;Lkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun contextOf (Lio/cratis/chronicle/branches/IBranch;)Lio/cratis/arc/rehearsals/RehearsalContext;
 	public final fun contextOf (Lio/cratis/chronicle/events/EventContext;)Lio/cratis/arc/rehearsals/RehearsalContext;
+	public final fun contextOfNamespace (Ljava/lang/String;)Lio/cratis/arc/rehearsals/RehearsalContext;
 	public final fun eventStoreFor (Lio/cratis/chronicle/IEventStore;Lio/cratis/arc/rehearsals/RehearsalContext;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun find (Ljava/lang/String;)Lio/cratis/arc/rehearsals/RehearsalDefinition;
 	public static final fun namespaceOf (Ljava/lang/String;Lio/cratis/arc/rehearsals/RehearsalName;)Ljava/lang/String;
@@ -214,6 +215,11 @@ public final class io/cratis/arc/chronicle/RehearsalBranches : io/cratis/chronic
 	public final fun runIn (Lio/cratis/chronicle/branches/IBranch;Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun start (Lio/cratis/chronicle/branches/BranchName;Lio/cratis/chronicle/branches/BranchId;Lio/cratis/chronicle/branches/BranchLease;Ljava/util/List;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun start (Lio/cratis/chronicle/branches/BranchName;Lio/cratis/chronicle/branches/BranchId;Lio/cratis/chronicle/branches/RehearsalName;Lio/cratis/chronicle/branches/BranchLease;Ljava/util/List;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class io/cratis/arc/chronicle/RehearsalObserverDeliveryScope : io/cratis/chronicle/observation/IObserverDeliveryScope {
+	public fun <init> (Lio/cratis/arc/chronicle/ChronicleRehearsals;)V
+	public fun enter (Lio/cratis/chronicle/observation/ObserverDeliveryContext;)Lkotlin/coroutines/CoroutineContext;
 }
 
 public final class io/cratis/arc/chronicle/RehearsalReactors {
@@ -385,6 +391,7 @@ public class io/cratis/arc/chronicle/springboot/ChronicleArcAutoConfiguration {
 	public fun chronicleRehearsals (Lorg/springframework/beans/factory/ObjectProvider;)Lio/cratis/arc/chronicle/ChronicleRehearsals;
 	public fun eventsWithConcurrencyScopesCommandResponseValueHandler (Lio/cratis/arc/chronicle/TenantEventStoreResolver;Lio/cratis/arc/chronicle/ChronicleCommandTransaction;Lio/cratis/arc/chronicle/ChronicleRehearsals;)Lio/cratis/arc/chronicle/EventsWithConcurrencyScopesCommandResponseValueHandler;
 	public fun rehearsalBranches (Lio/cratis/arc/chronicle/TenantEventStoreResolver;Lio/cratis/arc/chronicle/ChronicleRehearsals;)Lio/cratis/arc/chronicle/RehearsalBranches;
+	public fun rehearsalObserverDeliveryScope (Lio/cratis/arc/chronicle/ChronicleRehearsals;)Lio/cratis/arc/chronicle/RehearsalObserverDeliveryScope;
 	public fun rehearsalReactors (Lio/cratis/arc/chronicle/ChronicleRehearsals;)Lio/cratis/arc/chronicle/RehearsalReactors;
 	public fun tenantEventStoreResolver (Lio/cratis/chronicle/IEventStore;Lorg/springframework/beans/factory/ObjectProvider;)Lio/cratis/arc/chronicle/TenantEventStoreResolver;
 }

@@ -14,7 +14,6 @@ import com.google.devtools.ksp.symbol.KSAnnotated
 import com.google.devtools.ksp.symbol.KSDeclaration
 import com.google.devtools.ksp.symbol.KSNode
 import com.google.devtools.ksp.symbol.KSPropertyDeclaration
-import com.google.devtools.ksp.validate
 import com.tschuchort.compiletesting.KotlinCompilation
 import com.tschuchort.compiletesting.SourceFile
 import com.tschuchort.compiletesting.kspProcessorOptions
@@ -205,6 +204,28 @@ internal class ArcSymbolProcessorRoundDiagnosticsCompilationTest {
         assertNoAggregate(compilation)
     }
 
+    @Test
+    fun `a declaration still unresolved when processing ends fails instead of silently dropping the module`() {
+        val observation = Observation()
+        val compilation = compile(listOf(SourceFile.kotlin("Unresolved.kt", """
+            package round.diagnostics
+            @io.cratis.arc.artifacts.Command
+            public class Resolved(public val name: String) { public fun handle(): Unit = Unit }
+            @io.cratis.arc.artifacts.Command
+            public class Unresolved(public val missing: NeverGenerated) { public fun handle(): Unit = Unit }
+        """.trimIndent())), observation)
+        val result = compilation.compile()
+        assertEquals(KotlinCompilation.ExitCode.COMPILATION_ERROR, result.exitCode, result.messages)
+        assertTrue(observation.rounds >= 2, "The resolved command's handler is generated before processing ends")
+        val diagnostic = observation.diagnostics.single { "[ARCKSP0002]" in it.message }
+        assertTrue("'round.diagnostics.Unresolved'" in diagnostic.message, diagnostic.message)
+        assertFalse("Resolved'" in diagnostic.message.replace("round.diagnostics.Unresolved'", ""), diagnostic.message)
+        assertTrue("'RoundDiagnostics' artifact module" in diagnostic.message, diagnostic.message)
+        assertEquals("finish", diagnostic.phase)
+        assertFalse("ArcArtifactMetadata" in result.messages, "KSP stops before the invokers are compiled")
+        assertNoAggregate(compilation)
+    }
+
     private val invalidResponse = SourceFile.kotlin("Invalid.kt", """
         package round.diagnostics
         public class Payload(public val invalid: List<List<String>>)
@@ -258,7 +279,7 @@ internal class ArcSymbolProcessorRoundDiagnosticsCompilationTest {
                         observation.rounds++
                         observation.phase = "process"
                         return processor.process(resolver).also { deferred ->
-                            observation.deferred += deferred.map { (it as? KSDeclaration)?.simpleName?.asString() to it.validate({ _, _ -> true }, enableNewFeatures = false) }
+                            observation.deferred += deferred.map { (it as? KSDeclaration)?.simpleName?.asString() to it.validateForProcessing() }
                         }
                     }
                     override fun finish() {
