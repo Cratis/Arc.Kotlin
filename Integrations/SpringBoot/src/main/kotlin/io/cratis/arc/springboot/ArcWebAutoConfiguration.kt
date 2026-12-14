@@ -12,6 +12,8 @@ import tools.jackson.databind.ObjectMapper
 import io.cratis.arc.ExceptionDetailRedactor
 import io.cratis.arc.auditing.RehearsalAuditing
 import io.cratis.arc.authentication.Authentication
+import io.cratis.arc.authorization.AuthorizationManifestService
+import io.cratis.arc.authorization.Role
 import io.cratis.arc.authorization.ArcPrincipal
 import io.cratis.arc.availability.AvailabilityService
 import io.cratis.arc.availability.AvailablePartsQuery
@@ -330,6 +332,20 @@ public class ArcWebAutoConfiguration {
             )
         }
         registerRehearsalRoutes(routes, principalFactory, tenantResolution, objectMapper, coroutineScope, properties, environment)
+        register(
+            routes,
+            AUTHORIZATION_ROUTE,
+            GET_METHOD,
+            "Arc authorization manifest",
+            ArcAuthorizationManifestHttpRequestHandler(
+                AuthorizationManifestService(introspectionService) {
+                    applicationContext.getBeansOfType(Role::class.java).values.toList()
+                },
+                ArcProperties.isDevelopmentHost(environment),
+                principalFactory,
+                objectMapper
+            )
+        )
         val commandHandlers = handlers.snapshot()
         val commandNamespaceCounts = commandHandlers.groupingBy { handler ->
             handler.metadata.location.drop(endpointOptions.segmentsToSkipForRoute).joinToString(".")

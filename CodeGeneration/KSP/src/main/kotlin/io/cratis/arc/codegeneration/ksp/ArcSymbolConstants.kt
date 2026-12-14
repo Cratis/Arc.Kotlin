@@ -29,6 +29,7 @@ internal const val FROM_SERVICES_ANNOTATION = "io.cratis.arc.artifacts.FromServi
 internal const val TREAT_WARNINGS_AS_ERRORS_ANNOTATION = "io.cratis.arc.artifacts.TreatWarningsAsErrors"
 internal const val AUTHORIZE_ANNOTATION = "io.cratis.arc.authorization.Authorize"
 internal const val ROLES_ANNOTATION = "io.cratis.arc.authorization.Roles"
+internal const val ROLE_NAME_ANNOTATION = "io.cratis.arc.authorization.RoleName"
 internal const val ROLES_CONTAINER_ANNOTATION = "io.cratis.arc.authorization.RolesContainer"
 internal const val ALLOW_ANONYMOUS_ANNOTATION = "io.cratis.arc.authorization.AllowAnonymous"
 internal const val PATH_ANNOTATION = "io.cratis.arc.queries.Path"

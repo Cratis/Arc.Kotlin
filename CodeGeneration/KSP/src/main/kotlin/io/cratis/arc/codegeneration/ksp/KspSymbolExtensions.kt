@@ -7,6 +7,7 @@ import com.google.devtools.ksp.ApiFeatures
 import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.symbol.KSAnnotated
 import com.google.devtools.ksp.symbol.KSAnnotation
+import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSDeclaration
 import com.google.devtools.ksp.symbol.KSType
 import com.google.devtools.ksp.symbol.KSNode
@@ -38,12 +39,21 @@ internal fun KSAnnotated.annotationsNamed(qualifiedName: String): Sequence<KSAnn
 
 internal fun KSAnnotated.roleAnnotations(): List<String> = annotations.flatMap { annotation ->
     when (annotation.annotationType.resolve().declaration.qualifiedName?.asString()) {
-        ROLES_ANNOTATION -> sequenceOf(annotation).flatMap { it.stringListArgument("value").asSequence() }
+        ROLES_ANNOTATION -> annotation.roleNames().asSequence()
         ROLES_CONTAINER_ANNOTATION -> annotation.annotationListArgument("value").asSequence()
-            .flatMap { nested -> nested.stringListArgument("value").asSequence() }
+            .flatMap { nested -> nested.roleNames().asSequence() }
         else -> emptySequence()
     }
 }.toList()
+
+/** The roles one `@Roles` names: its strings, then the claim value of each role class it lists. */
+internal fun KSAnnotation.roleNames(): List<String> =
+    stringListArgument("value") + argumentValues("types").filterIsInstance<KSType>().mapNotNull { type ->
+        (type.declaration as? KSClassDeclaration)?.let { role ->
+            role.annotationsNamed(ROLE_NAME_ANNOTATION).firstNotNullOfOrNull { named -> named.stringArgument("value") }
+                ?.takeIf(String::isNotBlank) ?: role.simpleName.asString()
+        }
+    }
 
 internal fun KSAnnotation.stringArgument(name: String): String? =
     arguments.firstOrNull { argument -> argument.name?.asString() == name }?.value as? String

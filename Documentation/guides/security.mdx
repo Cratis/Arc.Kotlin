@@ -53,6 +53,29 @@ Register named policies as Spring beans. The bean name is the policy name used b
 
 Java policies use `BlockingAuthorizationPolicyAdapter` or `AsyncAuthorizationPolicyAdapter`, so Java implementations never implement a suspending method.
 
+## Declare roles as types
+
+A role is a name. Declare it as a type as well when you want to say what it is for, what it carries, and who may assign it. Extend `Role`, register the class as a Spring bean, and use the class where a role name is expected:
+
+```kotlin
+/** Runs the workspace. */
+@Component
+class Reader : Role("Reads the workspace")
+
+@Component
+class Maintainer : Role("Runs the workspace", carries = listOf(Reader::class), operatorOnly = true)
+
+@Command
+@Roles(types = [Maintainer::class])
+class RenameWorkspace(val name: String) {
+    fun handle(): Unit = Unit
+}
+```
+
+The name of a role is the simple name of its class. Put `@RoleName("maintainer-v1")` on the class to pin the claim value, so renaming the class changes no role. In Java write `@Roles(value = {}, types = Maintainer.class)`. `@Roles("name")` keeps working and mixes with types in one declaration.
+
+`GET /.cratis/authorization` serves the declared roles and every role an operation names, with the roles, policies and anonymity of every command and query, in the shape Arc on .NET, Python, Go, Elixir and TypeScript answer. It is open in Development and needs a signed-in caller elsewhere. Declaring the same role in two beans with different content fails the request.
+
 ## Understand class and operation precedence
 
 The class states the default. An operation that declares any authorization metadata of its own — `@AllowAnonymous`, `@Authorize`, or `@Roles` — replaces that default entirely rather than merging with it. Only when an operation declares none does the class apply.

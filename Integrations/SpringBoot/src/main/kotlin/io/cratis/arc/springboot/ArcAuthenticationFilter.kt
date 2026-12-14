@@ -205,6 +205,7 @@ private class ArcAuthenticationEndpointMatcher(
             RouteKey("GET", REHEARSALS_ROUTE) to connectionAnonymous,
             RouteKey("GET", SELECTABLE_REHEARSALS_ROUTE) to authenticated,
             RouteKey("GET", AVAILABILITY_MODEL_ROUTE) to connectionAnonymous,
+            RouteKey("GET", AUTHORIZATION_ROUTE) to connectionAnonymous,
             RouteKey("GET", OBSERVABLE_QUERY_WS_ROUTE) to connectionAnonymous,
             RouteKey("GET", OBSERVABLE_QUERY_SSE_ROUTE) to connectionAnonymous,
             RouteKey("POST", OBSERVABLE_QUERY_SSE_SUBSCRIBE_ROUTE) to connectionAnonymous,
