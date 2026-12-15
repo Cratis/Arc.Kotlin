@@ -8,7 +8,7 @@ plugins {
     id("com.vanniktech.maven.publish")
 }
 
-val springBootVersion = "4.1.2"
+val springBootVersion = "4.2.0"
 val swaggerModelsVersion = "3.0.0"
 
 dependencies {

@@ -7,8 +7,8 @@ plugins {
     id("com.vanniktech.maven.publish")
 }
 
-val kspVersion = "2.3.14"
-val springDataVersion = "4.1.2"
+val kspVersion = "2.3.15"
+val springDataVersion = "4.2.0"
 
 dependencies {
     implementation(project(":Source"))
@@ -21,7 +21,7 @@ dependencies {
     testRuntimeOnly("com.google.devtools.ksp:symbol-processing-common-deps:$kspVersion")
     testRuntimeOnly("com.google.devtools.ksp:symbol-processing:$kspVersion")
     testImplementation("jakarta.validation:jakarta.validation-api:3.1.1")
-    testImplementation("org.hibernate.validator:hibernate-validator:9.1.6.Final")
+    testImplementation("org.hibernate.validator:hibernate-validator:9.2.0.Final")
     testImplementation("org.springframework.data:spring-data-commons:$springDataVersion")
     // The generated performer for an RxJava query imports the bridge, so the integration module
     // must be on the test classpath for that generated code to compile.

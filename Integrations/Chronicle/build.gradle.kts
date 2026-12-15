@@ -9,8 +9,8 @@ plugins {
 }
 
 val chronicleVersion = providers.gradleProperty("chronicleVersion").getOrElse("7.17.0")
-val springBootVersion = "4.1.2"
-val mockkVersion = "1.14.11"
+val springBootVersion = "4.2.0"
+val mockkVersion = "1.14.13"
 
 dependencies {
     api(project(":Source"))

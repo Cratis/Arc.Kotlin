@@ -14,8 +14,8 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
 plugins {
     kotlin("jvm") version "2.4.20" apply false
     kotlin("plugin.spring") version "2.4.20" apply false
-    id("com.google.devtools.ksp") version "2.3.14" apply false
-    id("org.springframework.boot") version "4.1.2" apply false
+    id("com.google.devtools.ksp") version "2.3.15" apply false
+    id("org.springframework.boot") version "4.2.0" apply false
     id("io.spring.dependency-management") version "1.1.7" apply false
     id("com.vanniktech.maven.publish") version "0.37.0" apply false
     id("com.github.ben-manes.versions") version "0.67.0"
