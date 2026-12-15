@@ -10,6 +10,7 @@ import io.cratis.arc.results.CommandResult
 import io.cratis.chronicle.IEventStore
 import io.cratis.chronicle.auditing.Causation
 import io.cratis.chronicle.eventSequences.EventForEventSourceId
+import io.cratis.chronicle.eventSequences.ScheduledEvent
 import io.cratis.chronicle.eventSequences.concurrency.ConcurrencyScope
 import java.util.Collections
 import java.util.IdentityHashMap
@@ -60,7 +61,8 @@ public class ChronicleCommandTransaction {
         context: CommandContext,
         eventStore: IEventStore,
         events: List<EventForEventSourceId>,
-        concurrencyScopes: Map<String, ConcurrencyScope> = emptyMap()
+        concurrencyScopes: Map<String, ConcurrencyScope> = emptyMap(),
+        schedules: List<ScheduledEvent> = emptyList()
     ): Boolean {
         val token = requireNotNull(context.executionToken) {
             "Transactional Chronicle enrollment requires a pipeline-owned command execution token."
@@ -68,7 +70,7 @@ public class ChronicleCommandTransaction {
         val transaction = checkNotNull(transactions[token.rootToken]) {
             "No active Chronicle transaction exists for this command execution root."
         }
-        transaction.enroll(context, token, eventStore, events, concurrencyScopes)
+        transaction.enroll(context, token, eventStore, events, concurrencyScopes, schedules)
         return true
     }
 
@@ -97,7 +99,16 @@ public class ChronicleCommandTransaction {
                 context.correlationId,
                 "A nested command execution failed; the Chronicle transaction root is rollback-only."
             )
-            is RootCompletion.Commit -> {
+            is RootCompletion.Commit -> if (completion.schedules.isNotEmpty()) {
+                // Schedules commit in the events' own transaction, so they are sent with the events in one append.
+                val result = completion.eventStore.eventLog.appendManyWithSchedules(
+                    completion.events,
+                    completion.schedules,
+                    completion.concurrencyScopes,
+                    completion.correlationId
+                )
+                scheduledAppendToCommandResult(context, result, completion.events.size)
+            } else {
                 val results = completion.eventStore.eventLog.appendMany(
                     completion.events,
                     completion.concurrencyScopes,
@@ -146,6 +157,7 @@ private class StagedChronicleRootUnitOfWork(
     // Child frames and explicit event lineage remain distinct; do not flatten them to force a batch through.
     private val frameCausation = IdentityHashMap<CommandExecutionToken, List<Causation>>()
     private val concurrencyScopes = linkedMapOf<String, ConcurrencyScope>()
+    private val schedules = linkedMapOf<String, ScheduledEvent>()
 
     @Synchronized
     fun join(context: CommandContext, token: CommandExecutionToken) {
@@ -173,7 +185,8 @@ private class StagedChronicleRootUnitOfWork(
         token: CommandExecutionToken,
         eventStore: IEventStore,
         events: List<EventForEventSourceId>,
-        concurrencyScopes: Map<String, ConcurrencyScope>
+        concurrencyScopes: Map<String, ConcurrencyScope>,
+        schedules: List<ScheduledEvent>
     ) {
         validateContext(context, token)
         check(lifecycle == Lifecycle.OPEN) {
@@ -208,6 +221,12 @@ private class StagedChronicleRootUnitOfWork(
         eventStoreNamespace = namespace
         val causation = frameCausation.getOrPut(token) { context.chronicleCausation() }
         this.events.addAll(context.withChronicleCausation(events, causation))
+        // A key enrolled again replaces the earlier schedule, as the kernel replaces a pending one.
+        schedules.forEach { schedule ->
+            this.schedules[schedule.key] = schedule.copy(
+                event = context.withChronicleCausation(listOf(schedule.event), causation).single()
+            )
+        }
         concurrencyScopes.forEach { (eventSourceId, scope) ->
             this.concurrencyScopes[eventSourceId] = scope
         }
@@ -255,7 +274,8 @@ private class StagedChronicleRootUnitOfWork(
             store,
             events.toList(),
             correlationId,
-            concurrencyScopes.toMap()
+            concurrencyScopes.toMap(),
+            schedules.values.toList()
         ).also { clear() }
     }
 
@@ -275,6 +295,7 @@ private class StagedChronicleRootUnitOfWork(
         activeTokens.clear()
         frameCausation.clear()
         events.clear()
+        schedules.clear()
         concurrencyScopes.clear()
         eventStore = null
         eventStoreNamespace = null
@@ -294,6 +315,7 @@ private sealed interface RootCompletion {
         val eventStore: IEventStore,
         val events: List<EventForEventSourceId>,
         val correlationId: java.util.UUID,
-        val concurrencyScopes: Map<String, ConcurrencyScope>
+        val concurrencyScopes: Map<String, ConcurrencyScope>,
+        val schedules: List<ScheduledEvent> = emptyList()
     ) : RootCompletion
 }

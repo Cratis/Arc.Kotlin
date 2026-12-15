@@ -82,6 +82,30 @@ Use `EventsWithConcurrencyScopes` when a cross-source batch needs explicit Chron
 
 The builder requires at least one event, validates event-source labels, preserves declaration order, rejects conflicting scopes for the same label, and supplies the exact scope map to Chronicle's atomic append. Java uses `EventsWithConcurrencyScopes.builder()`, fluent `event(...)`, and either a concrete `ConcurrencyScope` or the `Consumer<ConcurrencyScopeBuilder>` overload.
 
+## Schedule an event with the events
+
+A command that records a fact and the moment it ends makes two changes that belong together:
+the event, and the schedule of the event that ends it. Return `EventsWithSchedules`, and Arc
+commits them in one transaction, so a refused event never leaves a schedule behind and a crash
+never leaves a fact that never ends:
+
+```kotlin
+return EventsWithSchedules.of(
+    listOf(EventForEventSourceId(id, TrialGranted(days))),
+    // The same key replaces the pending end when a trial is granted again.
+    listOf(ScheduledEvent("trial:$id", endsAt, EventForEventSourceId(id, TrialExpired()))),
+)
+```
+
+The key names the schedule and is unique in the event sequence. The scheduled event is frozen
+when the command runs, so it carries what it needs, and event types with personal or protected
+data are refused. Everything the append refuses refuses the schedules too, and everything a
+schedule refuses refuses the command with a `schedulesRefused` validation result; a key that is
+being delivered at that moment is `schedulesDelivering`, which a client may retry. In a nested
+command chain the schedules commit with the events of the whole chain. A command that returns
+schedules must also return an event; schedule on its own with `scheduleAppend` on the event log.
+The kernel must be Chronicle 19.245.0 or later.
+
 ## Resolve tenant event stores
 
 The command or query context carries the tenant namespace captured by the host. For a non-null namespace, the integration resolves an event store through `TenantEventStoreResolver` and verifies that the returned store has that exact namespace. Register a `TenantEventStoreProvider` bean to supply tenant stores; the auto-configured resolver falls back to the default `IEventStore` only when its namespace matches. A null tenant uses the default store.

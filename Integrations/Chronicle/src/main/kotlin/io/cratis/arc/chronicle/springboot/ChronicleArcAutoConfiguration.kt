@@ -15,6 +15,7 @@ import io.cratis.arc.chronicle.RehearsalObserverDeliveryScope
 import io.cratis.arc.chronicle.RehearsalReactors
 import io.cratis.arc.rehearsals.Rehearsals
 import io.cratis.arc.chronicle.EventsWithConcurrencyScopesCommandResponseValueHandler
+import io.cratis.arc.chronicle.EventsWithSchedulesCommandResponseValueHandler
 import io.cratis.arc.chronicle.TenantEventStoreProvider
 import io.cratis.arc.chronicle.TenantEventStoreResolver
 import io.cratis.arc.chronicle.tenantEventStoreResolver as composeTenantEventStoreResolver
@@ -154,6 +155,17 @@ public class ChronicleArcAutoConfiguration {
         rehearsals: ChronicleRehearsals
     ): EventsWithConcurrencyScopesCommandResponseValueHandler =
         EventsWithConcurrencyScopesCommandResponseValueHandler(eventStoreResolver, transactions, rehearsals)
+
+    /** Handles events to append now together with events to append when they are due, committed in one transaction. */
+    @Bean
+    @ConditionalOnBean(TenantEventStoreResolver::class, ChronicleCommandTransaction::class)
+    @ConditionalOnMissingBean(EventsWithSchedulesCommandResponseValueHandler::class)
+    public fun eventsWithSchedulesCommandResponseValueHandler(
+        eventStoreResolver: TenantEventStoreResolver,
+        transactions: ChronicleCommandTransaction,
+        rehearsals: ChronicleRehearsals
+    ): EventsWithSchedulesCommandResponseValueHandler =
+        EventsWithSchedulesCommandResponseValueHandler(eventStoreResolver, transactions, rehearsals)
 
     /** Resolves Chronicle-discovered read models for command parameters with declared ownership. */
     @Bean

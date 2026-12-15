@@ -96,8 +96,8 @@ public final class io/cratis/arc/chronicle/ChronicleCommandTransaction {
 	public fun <init> ()V
 	public final fun begin (Lio/cratis/arc/commands/CommandContext;)V
 	public final fun complete (Lio/cratis/arc/commands/CommandContext;Lio/cratis/arc/results/CommandResult;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public final fun enroll (Lio/cratis/arc/commands/CommandContext;Lio/cratis/chronicle/IEventStore;Ljava/util/List;Ljava/util/Map;)Z
-	public static synthetic fun enroll$default (Lio/cratis/arc/chronicle/ChronicleCommandTransaction;Lio/cratis/arc/commands/CommandContext;Lio/cratis/chronicle/IEventStore;Ljava/util/List;Ljava/util/Map;ILjava/lang/Object;)Z
+	public final fun enroll (Lio/cratis/arc/commands/CommandContext;Lio/cratis/chronicle/IEventStore;Ljava/util/List;Ljava/util/Map;Ljava/util/List;)Z
+	public static synthetic fun enroll$default (Lio/cratis/arc/chronicle/ChronicleCommandTransaction;Lio/cratis/arc/commands/CommandContext;Lio/cratis/chronicle/IEventStore;Ljava/util/List;Ljava/util/Map;Ljava/util/List;ILjava/lang/Object;)Z
 }
 
 public final class io/cratis/arc/chronicle/ChronicleReadModelForCommandResolver : io/cratis/arc/queries/CanResolveReadModelForCommand {
@@ -194,6 +194,26 @@ public final class io/cratis/arc/chronicle/EventsWithConcurrencyScopesCommandRes
 	public synthetic fun <init> (Lio/cratis/arc/chronicle/TenantEventStoreResolver;Lio/cratis/arc/chronicle/ChronicleCommandTransaction;Lio/cratis/arc/chronicle/ChronicleRehearsals;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun <init> (Lio/cratis/chronicle/IEventStore;)V
 	public fun <init> (Lio/cratis/chronicle/IEventStore;Lio/cratis/arc/chronicle/ChronicleCommandTransaction;)V
+	public fun canHandle (Lio/cratis/arc/commands/CommandContext;Ljava/lang/Object;)Z
+	public fun handle (Lio/cratis/arc/commands/CommandContext;Ljava/lang/Object;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class io/cratis/arc/chronicle/EventsWithSchedules {
+	public static final field Companion Lio/cratis/arc/chronicle/EventsWithSchedules$Companion;
+	public final fun getEvents ()Ljava/util/List;
+	public final fun getSchedules ()Ljava/util/List;
+	public static final fun of (Ljava/util/List;Ljava/util/List;)Lio/cratis/arc/chronicle/EventsWithSchedules;
+}
+
+public final class io/cratis/arc/chronicle/EventsWithSchedules$Companion {
+	public final fun of (Ljava/util/List;Ljava/util/List;)Lio/cratis/arc/chronicle/EventsWithSchedules;
+}
+
+public final class io/cratis/arc/chronicle/EventsWithSchedulesCommandResponseValueHandler : io/cratis/arc/commands/CommandResponseValueHandler {
+	public fun <init> (Lio/cratis/arc/chronicle/TenantEventStoreResolver;)V
+	public fun <init> (Lio/cratis/arc/chronicle/TenantEventStoreResolver;Lio/cratis/arc/chronicle/ChronicleCommandTransaction;)V
+	public fun <init> (Lio/cratis/arc/chronicle/TenantEventStoreResolver;Lio/cratis/arc/chronicle/ChronicleCommandTransaction;Lio/cratis/arc/chronicle/ChronicleRehearsals;)V
+	public synthetic fun <init> (Lio/cratis/arc/chronicle/TenantEventStoreResolver;Lio/cratis/arc/chronicle/ChronicleCommandTransaction;Lio/cratis/arc/chronicle/ChronicleRehearsals;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun canHandle (Lio/cratis/arc/commands/CommandContext;Ljava/lang/Object;)Z
 	public fun handle (Lio/cratis/arc/commands/CommandContext;Ljava/lang/Object;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
@@ -390,6 +410,7 @@ public class io/cratis/arc/chronicle/springboot/ChronicleArcAutoConfiguration {
 	public fun chronicleReadModelInterceptor (Lio/cratis/chronicle/ChronicleOptions;Lio/cratis/arc/chronicle/TenantEventStoreResolver;Lio/cratis/arc/springboot/ArcApplicationCoroutineScope;Lio/cratis/arc/chronicle/ChronicleRehearsals;)Lio/cratis/arc/chronicle/ChronicleReadModelInterceptor;
 	public fun chronicleRehearsals (Lorg/springframework/beans/factory/ObjectProvider;)Lio/cratis/arc/chronicle/ChronicleRehearsals;
 	public fun eventsWithConcurrencyScopesCommandResponseValueHandler (Lio/cratis/arc/chronicle/TenantEventStoreResolver;Lio/cratis/arc/chronicle/ChronicleCommandTransaction;Lio/cratis/arc/chronicle/ChronicleRehearsals;)Lio/cratis/arc/chronicle/EventsWithConcurrencyScopesCommandResponseValueHandler;
+	public fun eventsWithSchedulesCommandResponseValueHandler (Lio/cratis/arc/chronicle/TenantEventStoreResolver;Lio/cratis/arc/chronicle/ChronicleCommandTransaction;Lio/cratis/arc/chronicle/ChronicleRehearsals;)Lio/cratis/arc/chronicle/EventsWithSchedulesCommandResponseValueHandler;
 	public fun rehearsalBranches (Lio/cratis/arc/chronicle/TenantEventStoreResolver;Lio/cratis/arc/chronicle/ChronicleRehearsals;)Lio/cratis/arc/chronicle/RehearsalBranches;
 	public fun rehearsalObserverDeliveryScope (Lio/cratis/arc/chronicle/ChronicleRehearsals;)Lio/cratis/arc/chronicle/RehearsalObserverDeliveryScope;
 	public fun rehearsalReactors (Lio/cratis/arc/chronicle/ChronicleRehearsals;)Lio/cratis/arc/chronicle/RehearsalReactors;

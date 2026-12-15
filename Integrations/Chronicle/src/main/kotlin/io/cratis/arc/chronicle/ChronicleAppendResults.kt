@@ -9,6 +9,7 @@ import io.cratis.arc.results.ValidationResult
 import io.cratis.arc.results.ValidationResultReasons
 import io.cratis.arc.results.ValidationResultSeverity
 import io.cratis.chronicle.eventSequences.AppendError
+import io.cratis.chronicle.eventSequences.AppendManyWithSchedulesResult
 import io.cratis.chronicle.eventSequences.AppendResult
 import io.cratis.chronicle.eventSequences.ConstraintViolation
 import io.cratis.chronicle.eventSequences.concurrency.ConcurrencyViolation
@@ -78,4 +79,36 @@ internal fun appendResultsToCommandResult(
         validationResults = validationResults,
         exceptionMessages = errorMessages
     )
+}
+
+/**
+ * Reads the answer to an append that carried scheduled appends. A refused schedule refuses the whole append, so nothing was
+ * appended or scheduled and the command is rejected like any other refusal.
+ */
+internal fun scheduledAppendToCommandResult(
+    context: CommandContext,
+    result: AppendManyWithSchedulesResult,
+    expectedResultCount: Int
+): CommandResult<*> {
+    val refusal = result.errors.firstOrNull { it.isSchedulesRefused || it.isSchedulesDelivering }
+    if (refusal != null) {
+        val delivering = refusal.isSchedulesDelivering
+        return CommandResult.invalid(
+            context.correlationId,
+            listOf(
+                ValidationResult(
+                    severity = ValidationResultSeverity.Error,
+                    message = if (delivering) {
+                        "A schedule of this command is being delivered right now. Try again in a moment."
+                    } else {
+                        "A schedule of this command was refused: " +
+                            result.errors.filterNot { it.isSchedulesRefused }.joinToString(" ") { it.message }
+                    },
+                    members = emptyList(),
+                    reason = if (delivering) "schedulesDelivering" else "schedulesRefused"
+                )
+            )
+        )
+    }
+    return appendResultsToCommandResult(context, result.events, expectedResultCount)
 }

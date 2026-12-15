@@ -8,7 +8,7 @@ plugins {
     id("com.vanniktech.maven.publish")
 }
 
-val chronicleVersion = providers.gradleProperty("chronicleVersion").getOrElse("7.17.0")
+val chronicleVersion = providers.gradleProperty("chronicleVersion").getOrElse("7.19.0")
 val springBootVersion = "4.2.0"
 val mockkVersion = "1.14.13"
 
