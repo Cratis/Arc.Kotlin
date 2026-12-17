@@ -3,6 +3,8 @@
 
 package io.cratis.arc.authorization
 
+import kotlin.jvm.internal.DefaultConstructorMarker
+
 /**
  * What Arc says about a role, as `GET /.cratis/authorization` has it.
  *
@@ -20,6 +22,25 @@ public data class RoleDeclaration @JvmOverloads constructor(
     val operatorOnly: Boolean = false,
     val systemOwner: Boolean = false
 ) {
+    /**
+     * The Kotlin default-argument constructor from before [systemOwner]. The mask uses the old parameter positions.
+     */
+    @Deprecated("Kept for binary compatibility; use the constructor that takes systemOwner.", level = DeprecationLevel.HIDDEN)
+    public constructor(
+        name: String,
+        description: String?,
+        carries: List<String>?,
+        operatorOnly: Boolean,
+        mask: Int,
+        @Suppress("UNUSED_PARAMETER") marker: DefaultConstructorMarker?,
+    ) : this(
+        name,
+        if (mask and 0b0010 != 0) "" else description!!,
+        if (mask and 0b0100 != 0) emptyList() else carries!!,
+        mask and 0b1000 == 0 && operatorOnly,
+        systemOwner = false,
+    )
+
     /**
      * The `copy` from before [systemOwner], kept so code compiled against it still runs. It keeps [systemOwner].
      */
