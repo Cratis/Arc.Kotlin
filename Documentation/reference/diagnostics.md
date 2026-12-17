@@ -21,6 +21,9 @@ The C# implementation reports equivalent conventions through Roslyn analyzers
 with `ARC` codes; see [code analysis](/arc/backend/csharp/code-analysis/). The two
 sets are not numbered alike, because each follows what its own compiler can see.
 
+Code that writes a Chronicle-backed read model is reported by a separate
+[detekt rule](detekt-rules.md), not by KSP.
+
 ## Diagnostics
 
 | Code | Severity | Description |
