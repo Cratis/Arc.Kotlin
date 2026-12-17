@@ -19,4 +19,15 @@ public data class RoleDeclaration @JvmOverloads constructor(
     val carries: List<String> = emptyList(),
     val operatorOnly: Boolean = false,
     val systemOwner: Boolean = false
-)
+) {
+    /**
+     * The `copy` from before [systemOwner], kept so code compiled against it still runs. It keeps [systemOwner].
+     */
+    @Deprecated("Kept for binary compatibility; use the copy that takes systemOwner.", level = DeprecationLevel.HIDDEN)
+    public fun copy(
+        name: String = this.name,
+        description: String = this.description,
+        carries: List<String> = this.carries,
+        operatorOnly: Boolean = this.operatorOnly
+    ): RoleDeclaration = RoleDeclaration(name, description, carries, operatorOnly, systemOwner)
+}
