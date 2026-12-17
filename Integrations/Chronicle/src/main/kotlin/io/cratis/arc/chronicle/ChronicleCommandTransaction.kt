@@ -61,6 +61,14 @@ public class ChronicleCommandTransaction {
         context: CommandContext,
         eventStore: IEventStore,
         events: List<EventForEventSourceId>,
+        concurrencyScopes: Map<String, ConcurrencyScope> = emptyMap()
+    ): Boolean = enroll(context, eventStore, events, concurrencyScopes, schedules = emptyList())
+
+    /** Enrolls events and schedules in the open transaction owned by [context]'s execution root. */
+    public fun enroll(
+        context: CommandContext,
+        eventStore: IEventStore,
+        events: List<EventForEventSourceId>,
         concurrencyScopes: Map<String, ConcurrencyScope> = emptyMap(),
         schedules: List<ScheduledEvent> = emptyList()
     ): Boolean {
