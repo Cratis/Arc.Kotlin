@@ -21,8 +21,11 @@ import io.cratis.arc.results.CommandResult;
 import io.cratis.chronicle.eventSequences.EventForEventSourceId;
 import io.cratis.chronicle.events.EventType;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BiFunction;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -107,10 +110,33 @@ final class ChronicleCommandKeyRoutingJavaConformanceTest {
         }
     }
 
+    @Test
+    void fourArgumentEnrollmentCommitsAnEvent() throws Exception {
+        ChronicleRoutingEventSink sink = new ChronicleRoutingEventSink();
+        EventForEventSourceId event = new EventForEventSourceId("source", new RoutingEvent("enrolled"));
+
+        CommandResult<?> result = execute(new ChangingKeyCommand("source", false), (context, transactions) -> {
+            assertTrue(transactions.enroll(context, sink.getEventStore(), List.of(event), Map.of()));
+            return null;
+        }, true, sink);
+
+        assertTrue(result.isSuccess(), result.getExceptionMessages().toString());
+        assertEquals(1, sink.getAppendCalls());
+        assertEquals(List.of("source"), sink.getEvents().stream().map(EventForEventSourceId::getEventSourceId).toList());
+    }
+
     private static CommandResult<?> execute(
         ChangingKeyCommand command, Object response, boolean staged, ChronicleRoutingEventSink sink
     ) throws Exception {
+        return execute(command, (context, transactions) -> response, staged, sink);
+    }
+
+    private static CommandResult<?> execute(
+        ChangingKeyCommand command, BiFunction<CommandContext, ChronicleCommandTransaction, Object> respond,
+        boolean staged, ChronicleRoutingEventSink sink
+    ) throws Exception {
         String capturedKey = command.key;
+        ChronicleCommandTransaction transactions = staged ? new ChronicleCommandTransaction() : null;
         ConcurrentCommandHandlerRegistry registry = new ConcurrentCommandHandlerRegistry();
         registry.register(new BlockingCommandHandlerAdapter(new BlockingCommandHandler() {
             @Override
@@ -127,7 +153,7 @@ final class ChronicleCommandKeyRoutingJavaConformanceTest {
             public Object invoke(CommandContext context) {
                 assertEquals(capturedKey, context.getCommandKey());
                 command.key = "changed-source";
-                return response;
+                return respond.apply(context, transactions);
             }
         }));
         BlockingCommandFilterAdapter validation = new BlockingCommandFilterAdapter(context -> {
@@ -135,7 +161,6 @@ final class ChronicleCommandKeyRoutingJavaConformanceTest {
             assertEquals(1, command.keyCalls);
             return CommandResult.success(context.getCorrelationId());
         });
-        ChronicleCommandTransaction transactions = staged ? new ChronicleCommandTransaction() : null;
         List<CommandExecutionScope> scopes = staged
             ? List.of(new ChronicleCommandExecutionScope(transactions)) : List.of();
         DefaultCommandPipeline pipeline = new DefaultCommandPipeline(

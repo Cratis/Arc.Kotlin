@@ -96,7 +96,9 @@ public final class io/cratis/arc/chronicle/ChronicleCommandTransaction {
 	public fun <init> ()V
 	public final fun begin (Lio/cratis/arc/commands/CommandContext;)V
 	public final fun complete (Lio/cratis/arc/commands/CommandContext;Lio/cratis/arc/results/CommandResult;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun enroll (Lio/cratis/arc/commands/CommandContext;Lio/cratis/chronicle/IEventStore;Ljava/util/List;Ljava/util/Map;)Z
 	public final fun enroll (Lio/cratis/arc/commands/CommandContext;Lio/cratis/chronicle/IEventStore;Ljava/util/List;Ljava/util/Map;Ljava/util/List;)Z
+	public static synthetic fun enroll$default (Lio/cratis/arc/chronicle/ChronicleCommandTransaction;Lio/cratis/arc/commands/CommandContext;Lio/cratis/chronicle/IEventStore;Ljava/util/List;Ljava/util/Map;ILjava/lang/Object;)Z
 	public static synthetic fun enroll$default (Lio/cratis/arc/chronicle/ChronicleCommandTransaction;Lio/cratis/arc/commands/CommandContext;Lio/cratis/chronicle/IEventStore;Ljava/util/List;Ljava/util/Map;Ljava/util/List;ILjava/lang/Object;)Z
 }
 
