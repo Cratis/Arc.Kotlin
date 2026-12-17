@@ -537,7 +537,9 @@ public final class io/cratis/arc/authorization/RoleDeclaration {
 	public final fun component3 ()Ljava/util/List;
 	public final fun component4 ()Z
 	public final fun component5 ()Z
+	public final synthetic fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Z)Lio/cratis/arc/authorization/RoleDeclaration;
 	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;ZZ)Lio/cratis/arc/authorization/RoleDeclaration;
+	public static synthetic fun copy$default (Lio/cratis/arc/authorization/RoleDeclaration;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;ZILjava/lang/Object;)Lio/cratis/arc/authorization/RoleDeclaration;
 	public static synthetic fun copy$default (Lio/cratis/arc/authorization/RoleDeclaration;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;ZZILjava/lang/Object;)Lio/cratis/arc/authorization/RoleDeclaration;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getCarries ()Ljava/util/List;
