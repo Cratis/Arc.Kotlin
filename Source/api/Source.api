@@ -3512,6 +3512,7 @@ public final class io/cratis/arc/rehearsals/RehearsalHeaders {
 	public static final field AVAILABILITY_OVERRIDES Ljava/lang/String;
 	public static final field AVAILABILITY_OVERRIDE_PERMISSION Ljava/lang/String;
 	public static final field BRANCH Ljava/lang/String;
+	public static final field EXPECTED_REHEARSAL Ljava/lang/String;
 	public static final field INSTANCE Lio/cratis/arc/rehearsals/RehearsalHeaders;
 	public static final field REHEARSAL Ljava/lang/String;
 }

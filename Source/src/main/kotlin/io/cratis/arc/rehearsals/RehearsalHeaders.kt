@@ -4,14 +4,17 @@
 package io.cratis.arc.rehearsals
 
 /**
- * The request headers that select a rehearsal and carry availability overrides.
+ * The request headers for rehearsal admission and availability overrides.
  *
- * Behind AuthProxy, Arc accepts these headers only when the request is proven to come through AuthProxy, which strips them
- * from callers and writes its own. [BRANCH] is never accepted from a caller.
+ * Behind AuthProxy, Arc trusts the rehearsal selection and availability overrides only under a proof. [EXPECTED_REHEARSAL]
+ * is the caller's claim, not a selection. [BRANCH] is never accepted from a caller.
  */
 public object RehearsalHeaders {
     /** The header that selects the rehearsal a request runs in. Absent means production. */
     public const val REHEARSAL: String = "x-cratis-rehearsal"
+
+    /** The header that states the expected rehearsal name or `production` without selecting a rehearsal. */
+    public const val EXPECTED_REHEARSAL: String = "x-cratis-expected-rehearsal"
 
     /** The header naming an application branch. Never selectable from outside; Arc ignores it from callers. */
     public const val BRANCH: String = "x-cratis-branch"
