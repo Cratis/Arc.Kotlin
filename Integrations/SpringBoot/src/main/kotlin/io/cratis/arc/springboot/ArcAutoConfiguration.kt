@@ -22,9 +22,11 @@ import io.cratis.arc.authentication.asAuthenticationHandler
 import io.cratis.arc.authentication.asClaimsTransformation
 import io.cratis.arc.authentication.asRolesProvider
 import io.cratis.arc.authorization.AuthorizationEvaluator
+import io.cratis.arc.authorization.AuthorizationManifestService
 import io.cratis.arc.authorization.AuthorizationPolicy
 import io.cratis.arc.authorization.AuthorizationPolicyRegistry
 import io.cratis.arc.authorization.ConcurrentAuthorizationPolicyRegistry
+import io.cratis.arc.authorization.Role
 import io.cratis.arc.commands.AsyncCommandPipeline
 import io.cratis.arc.commands.CommandAuthorizationFilter
 import io.cratis.arc.commands.CommandExecutionScope
@@ -75,6 +77,7 @@ import io.cratis.arc.validation.ConceptValidator
 import io.cratis.arc.validation.ConceptValidationExclusion
 import io.cratis.arc.validation.ModelValidator
 import org.springframework.beans.factory.ObjectProvider
+import org.springframework.beans.factory.SmartInitializingSingleton
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.support.DefaultListableBeanFactory
 import org.springframework.boot.autoconfigure.AutoConfiguration
@@ -84,6 +87,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.ApplicationContext
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Import
+import org.springframework.context.annotation.Lazy
 import org.springframework.core.Ordered
 import org.springframework.core.annotation.Order
 
@@ -243,6 +247,19 @@ public class ArcAutoConfiguration {
         queryPerformers: QueryPerformerRegistry,
         properties: ArcProperties
     ): IntrospectionService = DefaultIntrospectionService(commandHandlers, queryPerformers, properties.endpoints.toOptions())
+
+    /** Validates the same declared roles as the authorization manifest, before the host accepts traffic. */
+    @Bean
+    @Lazy(false)
+    internal fun arcRoleDeclarationValidation(
+        applicationContext: ApplicationContext,
+        introspection: ObjectProvider<IntrospectionService>,
+    ): SmartInitializingSingleton = SmartInitializingSingleton {
+        val roles = applicationContext.getBeansOfType(Role::class.java).values.toList()
+        if (roles.isNotEmpty()) {
+            AuthorizationManifestService(introspection.getObject()) { roles }.manifest()
+        }
+    }
 
     /** Registry containing host-neutral policies keyed by their Spring bean names. */
     @Bean
