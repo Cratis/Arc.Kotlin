@@ -23,7 +23,6 @@ import io.cratis.chronicle.eventSequences.AppendResult
 import io.cratis.chronicle.eventSequences.ConstraintViolation
 import io.cratis.chronicle.eventSequences.EventForEventSourceId
 import io.cratis.chronicle.eventSequences.EventSequenceNumber
-import io.cratis.chronicle.eventSequences.IEventLog
 import io.cratis.chronicle.eventSequences.concurrency.ConcurrencyScope
 import io.cratis.chronicle.eventSequences.concurrency.ConcurrencyViolation
 import io.cratis.chronicle.events.EventType
@@ -263,6 +262,46 @@ internal class ChronicleNestedCommandTransactionTests {
     }
 
     @Test
+    fun `a newer tail in the outer frame does not hide a concurrency violation`() = runBlocking {
+        val fixture = Fixture()
+        val source = "outer"
+        val child = SomethingHappened("child")
+        val outer = SomethingHappened("outer")
+        val latest = EventSequenceNumber(4)
+        coEvery { fixture.eventLog.getTailSequenceNumber(source) } returnsMany listOf(EventSequenceNumber(3), latest)
+        fixture.respond("child", EventForEventSourceId(source, child))
+        fixture.respond(source) {
+            assertTrue(fixture.execute("child").isSuccess)
+            outer
+        }
+        coEvery {
+            fixture.eventLog.appendMany(
+                match<List<EventForEventSourceId>> { entries -> entries.map { it.eventSourceId to it.event } == listOf(source to child, source to outer) },
+                any<Map<String, ConcurrencyScope>>(),
+                fixture.correlationId,
+            )
+        } answers {
+            val expected = secondArg<Map<String, ConcurrencyScope>>()[source]?.sequenceNumber
+            if (expected == null || expected == latest) {
+                listOf(successfulAppend(5), successfulAppend(6))
+            } else {
+                listOf(
+                    AppendResult(latest, emptyList(), emptyList(), false, ConcurrencyViolation(source, expected, latest)),
+                    successfulAppend(6),
+                )
+            }
+        }
+
+        val result = fixture.execute(source)
+
+        assertFalse(result.isSuccess)
+        val violation = result.validationResults.singleOrNull()
+        assertEquals(ValidationResultReasons.CONCURRENCY_VIOLATION, violation?.reason)
+        assertEquals(source, violation?.reasonDetail)
+        assertEquals(mapOf("expectedSequenceNumber" to 3L, "actualSequenceNumber" to 4L), violation?.state)
+    }
+
+    @Test
     fun `one root rejects enrollment in a second store`() = runBlocking {
         val fixture = Fixture()
         val otherStore = mockk<IEventStore>()
@@ -398,7 +437,7 @@ internal class ChronicleNestedCommandTransactionTests {
 
     private class Fixture(includeScope: Boolean = true) {
         val correlationId: UUID = UUID.randomUUID()
-        val eventLog: IEventLog = mockk()
+        val eventLog = emptyEventLog()
         val eventStore: IEventStore = mockk<IEventStore>().also { store ->
             every { store.namespace } returns "default"
             every { store.eventLog } returns eventLog

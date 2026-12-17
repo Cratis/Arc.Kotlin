@@ -30,7 +30,6 @@ import io.cratis.chronicle.branches.IBranches
 import io.cratis.chronicle.eventSequences.AppendOptions
 import io.cratis.chronicle.eventSequences.AppendResult
 import io.cratis.chronicle.eventSequences.EventSequenceNumber
-import io.cratis.chronicle.eventSequences.IEventLog
 import io.cratis.chronicle.events.EventType
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -139,14 +138,16 @@ internal class RehearsalBranchesTests {
         val event = Happened("one")
         val inBranch = store("tenant-one~main~hrjj3msa7y")
         val branch = branch("tenant-one~main~hrjj3msa7y", "Main", 12, inBranch)
-        coEvery { inBranch.eventLog.append("key", event, any<AppendOptions>()) } returns
+        val branchLog = inBranch.eventLog
+        val productionLog = production.eventLog
+        coEvery { branchLog.append("key", event, any<AppendOptions>()) } returns
             AppendResult(EventSequenceNumber(13), emptyList(), emptyList(), true, null)
 
         val result = rehearsalBranches.runIn(branch) { pipeline(event).execute(KeyedCommand("key"), options("tenant-one")) }
 
-        assertTrue(result.isSuccess, result.toString())
-        coVerify(exactly = 1) { inBranch.eventLog.append("key", event, any<AppendOptions>()) }
-        coVerify(exactly = 0) { production.eventLog.append(any<String>(), any<Any>(), any<AppendOptions>()) }
+        assertTrue(result.isSuccess) { result.exceptionMessages.joinToString() }
+        coVerify(exactly = 1) { branchLog.append("key", event, any<AppendOptions>()) }
+        coVerify(exactly = 0) { productionLog.append(any<String>(), any<Any>(), any<AppendOptions>()) }
     }
 
     @Test
@@ -186,11 +187,11 @@ internal class RehearsalBranchesTests {
     }
 
     private fun store(namespace: String): IEventStore {
-        val eventLog = mockk<IEventLog>()
+        val eventLogFixture = emptyEventLog()
         return mockk {
             every { this@mockk.namespace } returns namespace
             every { name } returns "store"
-            every { this@mockk.eventLog } returns eventLog
+            every { this@mockk.eventLog } returns eventLogFixture
         }
     }
 

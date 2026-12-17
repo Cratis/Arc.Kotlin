@@ -28,7 +28,6 @@ import io.cratis.chronicle.branches.IBranches
 import io.cratis.chronicle.eventSequences.AppendOptions
 import io.cratis.chronicle.eventSequences.AppendResult
 import io.cratis.chronicle.eventSequences.EventSequenceNumber
-import io.cratis.chronicle.eventSequences.IEventLog
 import io.cratis.chronicle.events.EventContext
 import io.cratis.chronicle.events.EventType
 import io.cratis.chronicle.events.EventTypeDescriptor
@@ -66,26 +65,30 @@ internal class ChronicleRehearsalsTests {
     fun `a command in a rehearsal appends to the rehearsal's event store, registered once with its merge setting`() = runBlocking {
         val event = Happened("one")
         val pipeline = pipeline(event)
-        coEvery { inStaging.eventLog.append("key", event, any<AppendOptions>()) } returns AppendResult(EventSequenceNumber(0), emptyList(), emptyList(), true, null)
+        val stagingLog = inStaging.eventLog
+        val productionLog = production.eventLog
+        coEvery { stagingLog.append("key", event, any<AppendOptions>()) } returns AppendResult(EventSequenceNumber(0), emptyList(), emptyList(), true, null)
 
         repeat(2) {
             val result = withRehearsal(RehearsalContext(staging, trust = RehearsalTrust.Policy)) { pipeline.execute(KeyedCommand("key", event), options()) }
-            assertTrue(result.isSuccess, result.toString())
+            assertTrue(result.isSuccess) { result.exceptionMessages.joinToString() }
         }
 
-        coVerify(exactly = 2) { inStaging.eventLog.append("key", event, any<AppendOptions>()) }
-        coVerify(exactly = 0) { production.eventLog.append(any<String>(), any<Any>(), any<AppendOptions>()) }
+        coVerify(exactly = 2) { stagingLog.append("key", event, any<AppendOptions>()) }
+        coVerify(exactly = 0) { productionLog.append(any<String>(), any<Any>(), any<AppendOptions>()) }
         coVerify(exactly = 1) { branches.registerRehearsal(ChronicleRehearsalName("Staging"), true) }
     }
 
     @Test
     fun `a command in production appends to production and registers nothing`() = runBlocking {
         val event = Happened("two")
-        coEvery { production.eventLog.append("key", event, any<AppendOptions>()) } returns AppendResult(EventSequenceNumber(0), emptyList(), emptyList(), true, null)
+        val eventLog = production.eventLog
+        coEvery { eventLog.append("key", event, any<AppendOptions>()) } returns AppendResult(EventSequenceNumber(0), emptyList(), emptyList(), true, null)
 
-        assertTrue(pipeline(event).execute(KeyedCommand("key", event), options()).isSuccess)
+        val result = pipeline(event).execute(KeyedCommand("key", event), options())
+        assertTrue(result.isSuccess) { result.exceptionMessages.joinToString() }
 
-        coVerify(exactly = 1) { production.eventLog.append("key", event, any<AppendOptions>()) }
+        coVerify(exactly = 1) { eventLog.append("key", event, any<AppendOptions>()) }
         coVerify(exactly = 0) { branches.registerRehearsal(any(), any()) }
     }
 
@@ -131,7 +134,7 @@ internal class ChronicleRehearsalsTests {
             rehearsals
         )
         val result = handler.execute(KeyedCommand("key", Happened("x")), Any::class.java, eventContext("tenant-one~staging", ChronicleRehearsalName("Staging")))
-        assertTrue(result.isSuccess, result.toString())
+        assertTrue(result.isSuccess) { result.exceptionMessages.joinToString() }
         assertEquals("Staging", ranIn)
     }
 
@@ -172,11 +175,11 @@ internal class ChronicleRehearsalsTests {
     private fun options() = CommandExecutionOptions(UUID.randomUUID(), ArcPrincipal.anonymous(), EmptyServiceResolver, "tenant-one", "tenant-one")
 
     private fun store(namespace: String): IEventStore {
-        val eventLog = mockk<IEventLog>()
+        val eventLogFixture = emptyEventLog()
         return mockk {
             every { this@mockk.namespace } returns namespace
             every { name } returns "store"
-            every { this@mockk.eventLog } returns eventLog
+            every { this@mockk.eventLog } returns eventLogFixture
             every { eventTypes } returns mockk()
         }
     }

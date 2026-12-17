@@ -10,6 +10,8 @@ import io.cratis.arc.chronicle.ChronicleCommandTransaction
 import io.cratis.arc.chronicle.ChronicleReadModelForCommandResolver
 import io.cratis.arc.chronicle.ChronicleReadModelInterceptor
 import io.cratis.arc.chronicle.ChronicleRehearsals
+import io.cratis.arc.chronicle.ConcurrencyScopeStrategy
+import io.cratis.arc.chronicle.OptimisticCommandConcurrencyScopeStrategy
 import io.cratis.arc.chronicle.RehearsalBranches
 import io.cratis.arc.chronicle.RehearsalObserverDeliveryScope
 import io.cratis.arc.chronicle.RehearsalReactors
@@ -33,6 +35,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnClass
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnSingleCandidate
 import org.springframework.beans.factory.ObjectProvider
+import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.context.annotation.Bean
 
 /** Adds Chronicle event responses to Arc when both runtimes are available. */
@@ -45,6 +48,9 @@ import org.springframework.context.annotation.Bean
 )
 @ConditionalOnClass(IEventStore::class, CommandResponseValueHandler::class)
 public class ChronicleArcAutoConfiguration {
+    @Autowired(required = false)
+    private var concurrencyScopeStrategy: ConcurrencyScopeStrategy = OptimisticCommandConcurrencyScopeStrategy
+
     /**
      * Compatibility factory for the historical Arc-typed signature; the bean itself is declared by
      * [arcReadModelNamingPolicyBean], which accepts any Fundamentals naming policy.
@@ -143,7 +149,7 @@ public class ChronicleArcAutoConfiguration {
         transactions: ChronicleCommandTransaction,
         rehearsals: ChronicleRehearsals
     ): ChronicleCommandResponseValueHandler =
-        ChronicleCommandResponseValueHandler(eventStoreResolver, commandHandlers, transactions, rehearsals)
+        ChronicleCommandResponseValueHandler(eventStoreResolver, commandHandlers, transactions, rehearsals, concurrencyScopeStrategy)
 
     /** Handles cross-source event batches carrying exact concurrency scopes. */
     @Bean
@@ -165,7 +171,7 @@ public class ChronicleArcAutoConfiguration {
         transactions: ChronicleCommandTransaction,
         rehearsals: ChronicleRehearsals
     ): EventsWithSchedulesCommandResponseValueHandler =
-        EventsWithSchedulesCommandResponseValueHandler(eventStoreResolver, transactions, rehearsals)
+        EventsWithSchedulesCommandResponseValueHandler(eventStoreResolver, transactions, rehearsals, concurrencyScopeStrategy)
 
     /** Resolves Chronicle-discovered read models for command parameters with declared ownership. */
     @Bean
