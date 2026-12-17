@@ -72,6 +72,14 @@ class RenameWorkspace(val name: String) {
 }
 ```
 
+A role for the organization that owns the solution, such as its support staff, is a system owner role. Put `@SystemOwnerRole` on the class. It is surfaced and assignable only in the system owner tenant, and a holder there holds it in every tenant they enter. It is not `operatorOnly`, which says who may assign a role rather than where. The manifest carries it as `systemOwner`.
+
+```kotlin
+@Component
+@SystemOwnerRole
+class Support : Role("Helps customers on behalf of the system owner")
+```
+
 The name of a role is the simple name of its class. Put `@RoleName("maintainer-v1")` on the class to pin the claim value, so renaming the class changes no role. In Java write `@Roles(value = {}, types = Maintainer.class)`. `@Roles("name")` keeps working and mixes with types in one declaration.
 
 `GET /.cratis/authorization` serves the declared roles and every role an operation names, with the roles, policies and anonymity of every command and query, in the shape Arc on .NET, Python, Go, Elixir and TypeScript answer. It is open in Development and needs a signed-in caller elsewhere. Declaring the same role in two beans with different content fails the request.

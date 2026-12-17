@@ -28,7 +28,13 @@ public abstract class Role @JvmOverloads constructor(
 
     /** What Arc says about the role. */
     public fun declaration(): RoleDeclaration =
-        RoleDeclaration(name, description, carries.map(::roleNameOf).distinct().sorted(), operatorOnly)
+        RoleDeclaration(
+            name,
+            description,
+            carries.map(::roleNameOf).distinct().sorted(),
+            operatorOnly,
+            this::class.java.isAnnotationPresent(SystemOwnerRole::class.java)
+        )
 }
 
 /** The claim value of a role class: its [RoleName], or its simple name. */
