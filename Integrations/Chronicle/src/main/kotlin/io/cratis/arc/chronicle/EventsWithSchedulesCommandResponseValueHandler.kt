@@ -51,7 +51,7 @@ public class EventsWithSchedulesCommandResponseValueHandler(
         val eventLog = eventStore.eventLog
         val scopes = concurrencyScopes.build(context, eventLog, response.events)
         if (transactions != null) {
-            transactions.enroll(context, eventStore, response.events, scopes, response.schedules)
+            transactions.enrollWithImplicitScopes(context, eventStore, response.events, scopes, response.schedules)
             return CommandResult.success(context.correlationId)
         }
         val result = eventLog.appendManyWithSchedules(

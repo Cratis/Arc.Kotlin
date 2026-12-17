@@ -91,7 +91,7 @@ public class ChronicleCommandResponseValueHandler(
         val eventLog = eventStore.eventLog
         val scopes = concurrencyScopes.build(context, eventLog, routedEvents)
         if (transactions != null) {
-            transactions.enroll(context, eventStore, routedEvents, scopes)
+            transactions.enrollWithImplicitScopes(context, eventStore, routedEvents, scopes)
             return CommandResult.success(context.correlationId)
         }
         val appendOptions = context.toChronicleAppendOptions(scopes[eventSourceId])
@@ -131,7 +131,7 @@ public class ChronicleCommandResponseValueHandler(
         val eventLog = eventStore.eventLog
         val scopes = concurrencyScopes.build(context, eventLog, events)
         if (transactions != null) {
-            transactions.enroll(context, eventStore, events, scopes)
+            transactions.enrollWithImplicitScopes(context, eventStore, events, scopes)
             return CommandResult.success(context.correlationId)
         }
         val results = eventLog.appendMany(

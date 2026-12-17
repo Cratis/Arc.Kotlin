@@ -71,6 +71,27 @@ public class ChronicleCommandTransaction {
         events: List<EventForEventSourceId>,
         concurrencyScopes: Map<String, ConcurrencyScope> = emptyMap(),
         schedules: List<ScheduledEvent> = emptyList()
+    ): Boolean = enrollDerivedScopes(
+        context, eventStore, events, concurrencyScopes.withOrigin(DerivedConcurrencyScopeOrigin.Explicit), schedules
+    )
+
+    @JvmSynthetic
+    internal fun enrollWithImplicitScopes(
+        context: CommandContext,
+        eventStore: IEventStore,
+        events: List<EventForEventSourceId>,
+        concurrencyScopes: Map<String, ConcurrencyScope>,
+        schedules: List<ScheduledEvent> = emptyList(),
+    ): Boolean = enrollDerivedScopes(
+        context, eventStore, events, concurrencyScopes.withOrigin(DerivedConcurrencyScopeOrigin.Implicit), schedules
+    )
+
+    private fun enrollDerivedScopes(
+        context: CommandContext,
+        eventStore: IEventStore,
+        events: List<EventForEventSourceId>,
+        concurrencyScopes: Map<String, DerivedConcurrencyScope>,
+        schedules: List<ScheduledEvent>,
     ): Boolean {
         val token = requireNotNull(context.executionToken) {
             "Transactional Chronicle enrollment requires a pipeline-owned command execution token."
@@ -164,7 +185,7 @@ private class StagedChronicleRootUnitOfWork(
     // it enrolls. Fresh timestamps per leaf make even a single-command batch fail the SDK's single-chain check.
     // Child frames and explicit event lineage remain distinct; do not flatten them to force a batch through.
     private val frameCausation = IdentityHashMap<CommandExecutionToken, List<Causation>>()
-    private val concurrencyScopes = linkedMapOf<String, ConcurrencyScope>()
+    private val concurrencyScopes = linkedMapOf<String, DerivedConcurrencyScope>()
     private val schedules = linkedMapOf<String, ScheduledEvent>()
 
     @Synchronized
@@ -193,7 +214,7 @@ private class StagedChronicleRootUnitOfWork(
         token: CommandExecutionToken,
         eventStore: IEventStore,
         events: List<EventForEventSourceId>,
-        concurrencyScopes: Map<String, ConcurrencyScope>,
+        concurrencyScopes: Map<String, DerivedConcurrencyScope>,
         schedules: List<ScheduledEvent>
     ) {
         validateContext(context, token)
@@ -218,12 +239,7 @@ private class StagedChronicleRootUnitOfWork(
             "The Chronicle event-store namespace does not match the command execution root tenant namespace."
         }
 
-        concurrencyScopes.forEach { (eventSourceId, scope) ->
-            val existing = this.concurrencyScopes[eventSourceId]
-            check(existing == null || existing == scope) {
-                "Conflicting concurrency scopes were supplied for event source '$eventSourceId'."
-            }
-        }
+        val scopesToRecord = scopesToRecord(concurrencyScopes)
 
         this.eventStore = eventStore
         eventStoreNamespace = namespace
@@ -235,10 +251,18 @@ private class StagedChronicleRootUnitOfWork(
                 event = context.withChronicleCausation(listOf(schedule.event), causation).single()
             )
         }
-        concurrencyScopes.forEach { (eventSourceId, scope) ->
-            this.concurrencyScopes[eventSourceId] = scope
-        }
+        this.concurrencyScopes.putAll(scopesToRecord)
     }
+
+    private fun scopesToRecord(incoming: Map<String, DerivedConcurrencyScope>): Map<String, DerivedConcurrencyScope> =
+        incoming.filter { (eventSourceId, scope) ->
+            val existing = concurrencyScopes[eventSourceId]
+            check(existing?.conflictsWith(scope) != true) {
+                "Conflicting concurrency scopes were supplied for event source '$eventSourceId'."
+            }
+            // Keep the first strategy observation so a later tail cannot hide a competing write.
+            existing == null || scope.isExplicit
+        }
 
     @Synchronized
     fun completeChild(context: CommandContext, token: CommandExecutionToken, result: CommandResult<*>) {
@@ -282,7 +306,7 @@ private class StagedChronicleRootUnitOfWork(
             store,
             events.toList(),
             correlationId,
-            concurrencyScopes.toMap(),
+            concurrencyScopes.mapValues { it.value.scope },
             schedules.values.toList()
         ).also { clear() }
     }
@@ -314,6 +338,23 @@ private class StagedChronicleRootUnitOfWork(
         CLOSED
     }
 }
+
+private enum class DerivedConcurrencyScopeOrigin {
+    Explicit,
+    Implicit,
+}
+
+private data class DerivedConcurrencyScope(
+    val scope: ConcurrencyScope,
+    val origin: DerivedConcurrencyScopeOrigin,
+) {
+    val isExplicit: Boolean get() = origin == DerivedConcurrencyScopeOrigin.Explicit
+
+    fun conflictsWith(other: DerivedConcurrencyScope): Boolean = isExplicit && other.isExplicit && scope != other.scope
+}
+
+private fun Map<String, ConcurrencyScope>.withOrigin(origin: DerivedConcurrencyScopeOrigin): Map<String, DerivedConcurrencyScope> =
+    mapValues { DerivedConcurrencyScope(it.value, origin) }
 
 private sealed interface RootCompletion {
     data object Empty : RootCompletion

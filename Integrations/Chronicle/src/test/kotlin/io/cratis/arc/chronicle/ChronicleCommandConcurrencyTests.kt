@@ -8,6 +8,7 @@ import io.cratis.arc.commands.CommandContext
 import io.cratis.arc.commands.CommandExecutionOptions
 import io.cratis.arc.commands.CommandHandler
 import io.cratis.arc.commands.CommandHandlerRegistry
+import io.cratis.arc.commands.CommandResponseValues
 import io.cratis.arc.commands.ConcurrentCommandHandlerRegistry
 import io.cratis.arc.commands.DefaultCommandPipeline
 import io.cratis.arc.commands.ServiceResolver
@@ -76,6 +77,58 @@ internal class ChronicleCommandConcurrencyTests {
         assertEquals(ValidationResultReasons.CONCURRENCY_VIOLATION, result.validationResults.singleOrNull()?.reason)
         assertEquals(source, result.validationResults.singleOrNull()?.reasonDetail)
         assertEquals(mapOf("expectedSequenceNumber" to 3L, "actualSequenceNumber" to 4L), result.validationResults.singleOrNull()?.state)
+    }
+
+    @ParameterizedTest
+    @CsvSource("false, false", "false, true", "true, false", "true, true")
+    fun `an explicit scope wins regardless of enrollment order`(scheduled: Boolean, explicitFirst: Boolean) = runBlocking {
+        val eventLog = mockk<IEventLog>()
+        val eventStore = eventStore(eventLog)
+        val resolver = TenantEventStoreResolver { eventStore }
+        val registry = ConcurrentCommandHandlerRegistry().also { it.register(WriteHandler) }
+        val transaction = ChronicleCommandTransaction()
+        val pipeline = DefaultCommandPipeline(
+            registry,
+            executionScopes = listOf(ChronicleCommandExecutionScope(transaction)),
+            responseValueHandlers = listOf(
+                ChronicleCommandResponseValueHandler(resolver, registry, transaction),
+                EventsWithConcurrencyScopesCommandResponseValueHandler(resolver, transaction),
+                EventsWithSchedulesCommandResponseValueHandler(resolver, transaction),
+            ),
+        )
+        val scopedEvent = ItemAdded(2)
+        val scope = ConcurrencyScope(EventSequenceNumber(4), eventSourceId = true)
+        val explicit = eventsWithConcurrencyScopes {
+            event(source, scopedEvent)
+            concurrencyScope(source, scope)
+        }
+        val implicit = if (scheduled) withSchedule(listOf(EventForEventSourceId(source, event))) else event
+        val response = if (explicitFirst) CommandResponseValues.of(explicit, implicit) else CommandResponseValues.of(implicit, explicit)
+        val expected = if (explicitFirst) listOf(scopedEvent, event) else listOf(event, scopedEvent)
+        val scopes = mapOf(source to scope)
+        coEvery { eventLog.getTailSequenceNumber(source) } returns EventSequenceNumber(3)
+        if (scheduled) {
+            coEvery {
+                eventLog.appendManyWithSchedules(
+                    match<List<EventForEventSourceId>> { entries -> entries.map { it.event } == expected },
+                    match<List<ScheduledEvent>> { it.singleOrNull()?.key == "expiry" },
+                    scopes,
+                    any<UUID>(),
+                )
+            } returns AppendManyWithSchedulesResult(List(2) { appendResult(scope) }, emptyList())
+        } else {
+            coEvery {
+                eventLog.appendMany(
+                    match<List<EventForEventSourceId>> { entries -> entries.map { it.event } == expected },
+                    scopes,
+                    any<UUID>(),
+                )
+            } returns List(2) { appendResult(scope) }
+        }
+
+        val result = pipeline.execute(Write(response), options())
+
+        assertTrue(result.isSuccess) { result.exceptionMessages.joinToString() }
     }
 
     @ParameterizedTest
