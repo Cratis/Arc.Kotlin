@@ -54,8 +54,8 @@ import org.junit.jupiter.api.Test
 internal class ChronicleCommandResponseValueHandlerTests {
     @Test
     fun `same command key for two tenants appends to distinct stores`() = runBlocking {
-        val tenantOneEventLog = mockk<IEventLog>()
-        val tenantTwoEventLog = mockk<IEventLog>()
+        val tenantOneEventLog = emptyEventLog()
+        val tenantTwoEventLog = emptyEventLog()
         val tenantOneStore = mockk<IEventStore> {
             every { namespace } returns "tenant-one"
             every { eventLog } returns tenantOneEventLog
@@ -759,7 +759,7 @@ internal class ChronicleCommandResponseValueHandlerTests {
         eventMetadata: CommandEventMetadata? = null,
         key: ((Any) -> Any?)? = null
     ): Fixture {
-        val eventLog = mockk<IEventLog>()
+        val eventLog = emptyEventLog()
         val eventStore = mockk<IEventStore>()
         every { eventStore.eventLog } returns eventLog
         val registry = ConcurrentCommandHandlerRegistry()

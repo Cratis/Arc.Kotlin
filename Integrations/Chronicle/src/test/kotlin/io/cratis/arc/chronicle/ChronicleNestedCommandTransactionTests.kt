@@ -23,7 +23,6 @@ import io.cratis.chronicle.eventSequences.AppendResult
 import io.cratis.chronicle.eventSequences.ConstraintViolation
 import io.cratis.chronicle.eventSequences.EventForEventSourceId
 import io.cratis.chronicle.eventSequences.EventSequenceNumber
-import io.cratis.chronicle.eventSequences.IEventLog
 import io.cratis.chronicle.eventSequences.concurrency.ConcurrencyScope
 import io.cratis.chronicle.eventSequences.concurrency.ConcurrencyViolation
 import io.cratis.chronicle.events.EventType
@@ -398,7 +397,7 @@ internal class ChronicleNestedCommandTransactionTests {
 
     private class Fixture(includeScope: Boolean = true) {
         val correlationId: UUID = UUID.randomUUID()
-        val eventLog: IEventLog = mockk()
+        val eventLog = emptyEventLog()
         val eventStore: IEventStore = mockk<IEventStore>().also { store ->
             every { store.namespace } returns "default"
             every { store.eventLog } returns eventLog

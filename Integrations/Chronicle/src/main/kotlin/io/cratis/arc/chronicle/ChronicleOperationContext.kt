@@ -48,21 +48,18 @@ internal fun CommandContext.toChronicleAppendOptions(
 internal fun CommandContext.withChronicleCausation(
     events: List<EventForEventSourceId>,
     causation: List<Causation> = chronicleCausation()
-): List<EventForEventSourceId> {
-    val eventSourceType = eventMetadata?.eventSourceType
-    val eventStreamType = eventMetadata?.eventStreamType
-    val eventStreamId = eventMetadata?.eventStreamId
-    val subject = eventMetadata?.subject
-    return events.map { event ->
-        event.copy(
-            eventSourceType = event.eventSourceType ?: eventSourceType,
-            eventStreamType = event.eventStreamType ?: eventStreamType,
-            eventStreamId = event.eventStreamId ?: eventStreamId,
-            subject = event.subject ?: subject,
-            causation = event.causation + causation
-        )
-    }
-}
+): List<EventForEventSourceId> = events.map { withChronicleEventDefaults(it, causation) }
+
+internal fun CommandContext.withChronicleEventDefaults(
+    event: EventForEventSourceId,
+    causation: List<Causation> = emptyList()
+): EventForEventSourceId = event.copy(
+    eventSourceType = event.eventSourceType ?: eventMetadata?.eventSourceType,
+    eventStreamType = event.eventStreamType ?: eventMetadata?.eventStreamType,
+    eventStreamId = event.eventStreamId ?: eventMetadata?.eventStreamId,
+    subject = event.subject ?: eventMetadata?.subject,
+    causation = event.causation + causation
+)
 
 internal fun CommandContext.chronicleCausation(): List<Causation> {
     val properties = linkedMapOf(

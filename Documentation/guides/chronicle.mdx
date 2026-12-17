@@ -53,7 +53,9 @@ Explicit routed metadata wins. `EventForEventSourceId` keeps any source type, st
 
 Return a non-empty collection or array of Chronicle `@EventType` values to target the command-key stream. Return `EventForEventSourceId` values to route events explicitly. A collection or array may mix both forms: plain events use the command key, routed wrappers retain their explicit event-source identifier, and Arc appends the complete ordered collection atomically through the cross-stream path. A mixed response containing any value that is not an `@EventType` event—or a wrapper whose event lacks `@EventType`—fails before anything is appended. `CommandResponseValues`, Kotlin `Pair`/`Triple`, and `ArcOneOf` may combine supported response values in declaration order.
 
-Per-source concurrency scopes remain explicit: use `EventsWithConcurrencyScopes` when a response needs them. That typed response contains routed events only, so give every event an event-source identifier; a bare event in a mixed collection cannot carry a concurrency scope.
+By default, Arc checks each event source's current tail when a command appends events, including when the same append carries schedules. Like Chronicle for .NET, the default leaves the first append unchecked. When a Chronicle event-source definition is used, Chronicle applies the definition's concurrency dimensions instead. Scheduled events are not part of the current tail check.
+
+To replace the default, register a `ConcurrencyScopeStrategy` Spring bean or pass a strategy to the response handler constructors. The strategy receives the selected event log and the routed events for each source. Return `null` to let Chronicle choose the scope, or `ConcurrencyScope.none` to skip the check for a source. Use `EventsWithConcurrencyScopes` to supply exact scopes instead of calling the strategy. That typed response contains routed events only, so give every event an event-source identifier.
 
 ## Commit one staged Chronicle unit of work
 
