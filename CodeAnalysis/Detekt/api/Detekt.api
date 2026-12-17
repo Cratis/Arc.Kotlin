@@ -1,0 +1,11 @@
+public final class io/cratis/arc/detekt/ArcRuleSetProvider : dev/detekt/api/RuleSetProvider {
+	public fun <init> ()V
+	public fun getRuleSetId ()Ldev/detekt/api/RuleSetId;
+	public fun instance ()Ldev/detekt/api/RuleSet;
+}
+
+public final class io/cratis/arc/detekt/WriteToReadModel : dev/detekt/api/Rule, dev/detekt/api/RequiresAnalysisApi {
+	public fun <init> (Ldev/detekt/api/Config;)V
+	public fun visitCallExpression (Lorg/jetbrains/kotlin/psi/KtCallExpression;)V
+}
+

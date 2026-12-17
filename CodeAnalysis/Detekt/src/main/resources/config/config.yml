@@ -1,0 +1,4 @@
+arc:
+  WriteToReadModel:
+    active: true
+    models: []

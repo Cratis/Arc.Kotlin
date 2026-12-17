@@ -21,6 +21,7 @@ rootProject.name = "arc-kotlin-workspace"
 
 include("Source")
 include("CodeGeneration:KSP")
+include("CodeAnalysis:Detekt")
 include("GradlePlugin")
 include("Integrations:SpringBoot")
 include("Integrations:RxJava3")

@@ -7,6 +7,8 @@
       href: configuration.mdx
     - name: HTTP contract
       href: http-contract.md
+    - name: detekt rules
+      href: detekt-rules.md
     - name: Shared fluent validation
       href: validation.md
     - name: TypeScript proxy options matrix
