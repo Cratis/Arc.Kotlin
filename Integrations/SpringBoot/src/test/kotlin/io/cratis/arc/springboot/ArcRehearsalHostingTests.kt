@@ -27,17 +27,26 @@ import io.cratis.arc.rehearsals.RehearsalDefinition
 import io.cratis.arc.rehearsals.RehearsalHeaders
 import io.cratis.arc.rehearsals.rehearsal
 import io.cratis.arc.switching.AvailabilityOverridePermission
+import jakarta.servlet.DispatcherType
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.net.http.WebSocket
+import java.net.http.WebSocketHandshakeException
 import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.TimeUnit
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertInstanceOf
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.SpringBootConfiguration
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration
@@ -45,7 +54,11 @@ import org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoCon
 import org.springframework.boot.security.autoconfigure.web.servlet.ServletWebSecurityAutoConfiguration
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.web.server.LocalServerPort
+import org.springframework.boot.web.servlet.FilterRegistrationBean
 import org.springframework.context.annotation.Bean
+import org.springframework.mock.web.MockFilterChain
+import org.springframework.mock.web.MockHttpServletRequest
+import org.springframework.mock.web.MockHttpServletResponse
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ObjectMapper
 
@@ -64,6 +77,9 @@ internal class ArcRehearsalHostingTests {
     @Autowired
     lateinit var availability: AvailabilityService
 
+    @Autowired
+    lateinit var rehearsalFilter: FilterRegistrationBean<ArcRehearsalFilter>
+
     private val slice: String by lazy {
         "part:" + AvailabilityLayers.pathsOf(availability.partOfCommand(COMMAND)!!).last()
     }
@@ -74,32 +90,36 @@ internal class ArcRehearsalHostingTests {
     fun clear() = audited.clear()
 
     private fun send(
-        method: String,
         path: String,
         token: String? = TESTER,
         rehearsal: String? = null,
-        overrides: String? = null,
-        body: String? = null
+        configure: HttpRequest.Builder.() -> Unit = {}
     ): HttpResponse<String> {
         val request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:$port$path"))
-            .method(method, body?.let(HttpRequest.BodyPublishers::ofString) ?: HttpRequest.BodyPublishers.noBody())
             .header("Content-Type", "application/json")
             .timeout(Duration.ofSeconds(10))
         token?.let { request.header("Authorization", "Bearer $it") }
         rehearsal?.let { request.header(RehearsalHeaders.REHEARSAL, it) }
-        overrides?.let { request.header(RehearsalHeaders.AVAILABILITY_OVERRIDES, it) }
-        return http.send(request.build(), HttpResponse.BodyHandlers.ofString())
+        return http.send(request.apply(configure).build(), HttpResponse.BodyHandlers.ofString())
     }
 
     private fun strings(node: JsonNode): List<String> = node.iterator().asSequence().map(JsonNode::asString).toList()
 
     private fun json(response: HttpResponse<String>): JsonNode = objectMapper.readTree(response.body())
 
-    private fun execute(rehearsal: String? = null, token: String? = TESTER, overrides: String? = null) =
-        send("POST", COMMAND_ROUTE, token, rehearsal, overrides, """{"value":"hello"}""")
+    private fun execute(
+        rehearsal: String? = null,
+        token: String? = TESTER,
+        overrides: String? = null,
+        expected: List<String> = emptyList()
+    ) = send(COMMAND_ROUTE, token, rehearsal) {
+        POST(HttpRequest.BodyPublishers.ofString("""{"value":"hello"}"""))
+        overrides?.let { header(RehearsalHeaders.AVAILABILITY_OVERRIDES, it) }
+        expected.forEach { header(EXPECTED_REHEARSAL, it) }
+    }
 
     private fun unavailable(rehearsal: String? = null): List<String> {
-        val response = send("GET", "/.cratis/availability?waitForFirstResult=true&waitForFirstResultTimeout=5", rehearsal = rehearsal)
+        val response = send("/.cratis/availability?waitForFirstResult=true&waitForFirstResultTimeout=5", rehearsal = rehearsal)
         assertEquals(200, response.statusCode(), response.body())
         return json(response).path("data").path("unavailable").iterator().asSequence().map { it.path("name").asString() }.toList()
     }
@@ -140,6 +160,88 @@ internal class ArcRehearsalHostingTests {
         )
     }
 
+    @ParameterizedTest
+    @CsvSource("Staging,' sTaGiNg '", ",production")
+    fun `a request runs when its expectation matches the resolved context`(rehearsal: String?, expected: String) {
+        val response = send("/.cratis/me", rehearsal = rehearsal) { header(EXPECTED_REHEARSAL, expected) }
+
+        assertEquals(200, response.statusCode(), response.body())
+        assertEquals(rehearsal, json(response).path("rehearsal").stringValue())
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "Staging,Demo,1",
+        "Staging,production,1",
+        ",Staging,1",
+        ", '',1",
+        "Staging,Staging,2"
+    )
+    fun `a mismatched expectation never selects a rehearsal, runs the command or is audited`(
+        rehearsal: String?, expected: String, count: Int
+    ) {
+        val invocations = JavaFixtureArcArtifactModule.INVOCATIONS.get()
+        val response = execute(rehearsal, expected = List(count) { expected })
+
+        assertEquals(409, response.statusCode(), response.body())
+        assertEquals("no-store", response.headers().firstValue("Cache-Control").orElse(null))
+        val effective = rehearsal ?: "production"
+        assertEquals(objectMapper.readTree("""{"refusal":"rehearsal-mismatch","effective":"$effective"}"""), json(response))
+        assertEquals(invocations, JavaFixtureArcArtifactModule.INVOCATIONS.get())
+        assertTrue(audited.isEmpty())
+    }
+
+    @Test
+    fun `a policy-refused rehearsal gets its 403 before its expectation is checked`() {
+        val response = execute("Staging", token = OTHER, expected = listOf("Demo"))
+
+        assertEquals(403, response.statusCode(), response.body())
+        assertEquals("forbidden", json(response).path("refusal").asString())
+        assertEquals(AuditRecord(AuditAction.RehearsalSelectionRefused, "bob", null, "Staging", refusal = "forbidden"), audited.single())
+    }
+
+    @ParameterizedTest
+    @CsvSource("Staging,409", "' pRoDuCtIoN ',200")
+    fun `redispatch checks the expectation against the cached context`(expected: String, status: Int) {
+        val filter = checkNotNull(rehearsalFilter.filter)
+        val request = MockHttpServletRequest("POST", COMMAND_ROUTE).apply { addHeader(EXPECTED_REHEARSAL, expected) }
+        filter.doFilter(request, MockHttpServletResponse(), MockFilterChain())
+        request.dispatcherType = DispatcherType.ASYNC
+        val response = MockHttpServletResponse()
+        val redispatch = MockFilterChain()
+
+        filter.doFilter(request, response, redispatch)
+
+        assertEquals(status, response.status)
+        assertEquals(status == 200, redispatch.request != null)
+        assertTrue(audited.isEmpty())
+    }
+
+    @Test
+    fun `a WebSocket handshake with a mismatch is refused before upgrade`() {
+        val failure = assertThrows(ExecutionException::class.java) {
+            http.newWebSocketBuilder()
+                .header(EXPECTED_REHEARSAL, "Staging")
+                .buildAsync(URI.create("ws://127.0.0.1:$port/.cratis/queries/ws"), object : WebSocket.Listener {})
+                .get(10, TimeUnit.SECONDS)
+                .abort()
+        }
+
+        assertEquals(409, assertInstanceOf(WebSocketHandshakeException::class.java, failure.cause).response.statusCode())
+    }
+
+    @Test
+    fun `an SSE request with a mismatch is refused before the stream opens`() {
+        val request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:$port/.cratis/queries/sse"))
+            .header("Accept", "text/event-stream")
+            .header(EXPECTED_REHEARSAL, "Staging")
+            .timeout(Duration.ofSeconds(10))
+            .GET().build()
+        val response = http.send(request, HttpResponse.BodyHandlers.ofInputStream())
+
+        response.body().use { assertEquals(409, response.statusCode()) }
+    }
+
     @Test
     fun `a narrowing caller can switch a part off for its own request, never on`() {
         val off = AvailabilityOverrideEncoding.encode(availability.overrideManifest, mapOf(slice to AvailabilitySwitch.Off))
@@ -151,8 +253,8 @@ internal class ArcRehearsalHostingTests {
 
     @Test
     fun `the declared rehearsals are listed to an authenticated caller with whether it may select each`() {
-        assertEquals(401, send("GET", "/.cratis/rehearsals", token = null).statusCode())
-        val response = send("GET", "/.cratis/rehearsals")
+        assertEquals(401, send("/.cratis/rehearsals", token = null).statusCode())
+        val response = send("/.cratis/rehearsals")
         assertEquals(200, response.statusCode(), response.body())
         assertEquals("no-store", response.headers().firstValue("Cache-Control").orElse(""))
         val (closed, staging) = json(response).iterator().asSequence().toList()
@@ -161,34 +263,34 @@ internal class ArcRehearsalHostingTests {
         assertEquals(listOf("Fleet/Billing"), strings(staging.path("suspends")))
         assertEquals("selectable", staging.path("access").asString())
         assertEquals("not-available", closed.path("access").asString())
-        val forOther = json(send("GET", "/.cratis/rehearsals", token = OTHER)).iterator().asSequence().toList()
+        val forOther = json(send("/.cratis/rehearsals", token = OTHER)).iterator().asSequence().toList()
         assertEquals(listOf("not-available", "forbidden"), forOther.map { it.path("access").asString() })
     }
 
     @Test
     fun `the confirmation endpoint tells AuthProxy what the caller may select, and audits the selection`() {
-        val response = send("GET", "/.cratis/rehearsals/selectable?purpose=select&rehearsal=Staging")
+        val response = send("/.cratis/rehearsals/selectable?purpose=select&rehearsal=Staging")
         assertEquals(200, response.statusCode(), response.body())
         assertEquals(listOf("Staging"), strings(json(response).path("rehearsals")))
         assertEquals("narrow", json(response).path("overridePermission").asString())
         assertEquals(AuditRecord(AuditAction.RehearsalSelectionConfirmed, "ada", null, "Staging", "narrow"), audited.single())
 
-        val other = send("GET", "/.cratis/rehearsals/selectable?purpose=revalidate&rehearsal=Staging", token = OTHER)
+        val other = send("/.cratis/rehearsals/selectable?purpose=revalidate&rehearsal=Staging", token = OTHER)
         assertEquals(emptyList<String>(), strings(json(other).path("rehearsals")))
         assertEquals("forbidden", json(other).path("refusal").asString())
         assertEquals(AuditRecord(AuditAction.RehearsalRevalidationRefused, "bob", null, "Staging", "none", "forbidden"), audited.last())
 
-        val closed = send("GET", "/.cratis/rehearsals/selectable?purpose=select&rehearsal=Closed")
+        val closed = send("/.cratis/rehearsals/selectable?purpose=select&rehearsal=Closed")
         assertEquals("not-available", json(closed).path("refusal").asString())
         assertEquals("not-available", audited.last().refusal)
 
-        assertEquals(400, send("GET", "/.cratis/rehearsals/selectable?purpose=other").statusCode())
-        assertEquals(401, send("GET", "/.cratis/rehearsals/selectable?purpose=select", token = null).statusCode())
+        assertEquals(400, send("/.cratis/rehearsals/selectable?purpose=other").statusCode())
+        assertEquals(401, send("/.cratis/rehearsals/selectable?purpose=select", token = null).statusCode())
     }
 
     @Test
     fun `the identity tells the current rehearsal and what the caller can switch`() {
-        val response = send("GET", "/.cratis/me", rehearsal = "Staging")
+        val response = send("/.cratis/me", rehearsal = "Staging")
         assertEquals(200, response.statusCode(), response.body())
         val identity = json(response)
         assertEquals("Staging", identity.path("rehearsal").asString())
@@ -199,7 +301,7 @@ internal class ArcRehearsalHostingTests {
         assertEquals("fixed", switching.path("user").asString())
         assertEquals("narrow", switching.path("overrides").asString())
 
-        val production = json(send("GET", "/.cratis/me", token = OTHER))
+        val production = json(send("/.cratis/me", token = OTHER))
         assertTrue(production.path("rehearsal").isNull)
         assertEquals("not-allowed", production.path("switching").path("rehearsal").asString())
         assertEquals("none", production.path("switching").path("overrides").asString())
@@ -211,9 +313,9 @@ internal class ArcRehearsalHostingTests {
             availability.overrideManifest,
             mapOf(slice to AvailabilitySwitch.Off, "audience:Plus" to AvailabilitySwitch.On)
         )
-        val inProduction = json(send("GET", "/.cratis/availability/model", overrides = off))
+        val inProduction = json(send("/.cratis/availability/model") { header(RehearsalHeaders.AVAILABILITY_OVERRIDES, off) })
         assertTrue(inProduction.path("overrides").path("disabledPaths").isEmpty)
-        val response = send("GET", "/.cratis/availability/model", rehearsal = "Staging", overrides = off)
+        val response = send("/.cratis/availability/model", rehearsal = "Staging") { header(RehearsalHeaders.AVAILABILITY_OVERRIDES, off) }
         assertEquals(200, response.statusCode(), response.body())
         val model = json(response)
         assertEquals(availability.overrideManifest.version, model.path("manifestVersion").asString())
@@ -282,6 +384,7 @@ internal class ArcRehearsalHostingTests {
         const val OTHER = "other"
         const val COMMAND = "io.cratis.arc.springboot.JavaFixtureArcArtifactModule\$JavaFixtureCommand"
         const val COMMAND_ROUTE = "/api/fixtures/java-fixture-command"
+        const val EXPECTED_REHEARSAL = "x-cratis-expected-rehearsal"
         val audited = CopyOnWriteArrayList<AuditRecord>()
     }
 }

@@ -104,9 +104,19 @@ Availability overrides outside Development apply only inside a rehearsal that de
 
 A host counts as behind AuthProxy when `cratis.arc.forwarded-identity.enabled` or `cratis.arc.platform-identity.enabled` is on, or an `ArcRehearsalProofVerifier` bean is registered. With [signed forwarded identity](security.mdx#verify-the-authproxy-signed-forwarded-identity) on, Arc verifies the AuthProxy proof itself and trusts a rehearsal only under a v3 proof. Without a verifier, such a host refuses every rehearsal header and drops every override. [Signed forwarded identity v2](security.mdx#verify-the-signed-forwarded-identity-v2) does not cover the rehearsal, so a host with only v2 on is not behind AuthProxy here, and a rehearsal header is decided by the switching policy, as on Arc for .NET.
 
-Clients without a browser never send a rehearsal header. AuthProxy selects their rehearsal: from a rehearsal claim in the token (an identity provider app role or scope such as `rehearsal:Staging`) for delegated clients such as an MCP server, otherwise from its client registration mapping (`client_id` to rehearsal) for machine clients, otherwise production. It forwards the selection in `x-cratis-rehearsal` under the v3 proof, which Arc trusts like a browser's selection. Personal access tokens are issued for one rehearsal, and an on-behalf session runs in the rehearsal it is pinned to.
+Clients without a browser never send the rehearsal selection header (`x-cratis-rehearsal`). AuthProxy selects their rehearsal: from a rehearsal claim in the token (an identity provider app role or scope such as `rehearsal:Staging`) for delegated clients such as an MCP server, otherwise from its client registration mapping (`client_id` to rehearsal) for machine clients, otherwise production. It forwards the selection in `x-cratis-rehearsal` under the v3 proof, which Arc trusts like a browser's selection. Personal access tokens are issued for one rehearsal, and an on-behalf session runs in the rehearsal it is pinned to.
 
 The rehearsal follows the request into its handler, its query and its observable query, and every coroutine they start. Read it with `currentRehearsal()`, and run work the application starts itself in a rehearsal, such as handling an event of it, with `withRehearsal(context) { ... }`.
+
+### Expecting a rehearsal
+
+A client can send `x-cratis-expected-rehearsal` with the rehearsal name it expects to run in, or `production`. Arc checks the expectation after resolving and allowing the rehearsal, before auditing the request or running a handler. If the expectation does not match, Arc responds with `409 Conflict`, `Cache-Control: no-store`, and the effective rehearsal. This keeps a page loaded in one rehearsal from writing into another after a switch:
+
+```json
+{"refusal": "rehearsal-mismatch", "effective": "production"}
+```
+
+Arc ignores case and surrounding whitespace. Without the header, the request makes no claim and runs as before. An empty value or a repeated header is a mismatch. This header never selects a rehearsal; `x-cratis-rehearsal` does. A refused rehearsal still gets its `403` first. Arc also rejects a mismatch on a WebSocket or Server-Sent Events request before the socket upgrades or the stream opens.
 
 ## Give a rehearsal its own configuration
 

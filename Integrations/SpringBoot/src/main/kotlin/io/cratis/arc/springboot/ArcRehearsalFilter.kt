@@ -42,6 +42,7 @@ public object ArcRehearsalAttributes {
 /**
  * Admits every request into its rehearsal context after authentication, or refuses it with 403 and
  * `{"refusal": "..."}` when it asks for a rehearsal it may not run in. A refused request is never run in production instead.
+ * A request that expects a different context than the one resolved is refused with 409 before it runs or is audited.
  *
  * Most requests are decided at once. When the switching policy has to decide (a rehearsal asked for directly outside
  * Development), the request is decided asynchronously in the Arc application scope and dispatched again once admitted.
@@ -64,8 +65,7 @@ internal class ArcRehearsalFilter(
         val httpResponse = response as? HttpServletResponse ?: return chain.doFilter(request, response)
         val cached = httpRequest.getAttribute(ArcRehearsalAttributes.RESOLUTION) as? RehearsalResolution
         if (cached != null) {
-            val refusal = cached.refusal
-            if (refusal == null) chain.doFilter(request, response) else refuse(httpResponse, refusal)
+            if (admittedContext(httpRequest, httpResponse, cached) != null) chain.doFilter(request, response)
             return
         }
 
@@ -74,7 +74,7 @@ internal class ArcRehearsalFilter(
         val rehearsalRequest = RehearsalRequest(principal, headersOf(httpRequest), proofOf(httpRequest), tenant)
         val immediate = resolver.resolveWithoutPolicy(rehearsalRequest)
         if (immediate != null) {
-            if (conclude(httpRequest, principal, tenant, immediate)) chain.doFilter(request, response) else refuse(httpResponse, immediate.refusal!!)
+            if (conclude(httpRequest, httpResponse, rehearsalRequest, immediate)) chain.doFilter(request, response)
             return
         }
         if (!httpRequest.isAsyncSupported) {
@@ -82,14 +82,12 @@ internal class ArcRehearsalFilter(
             refuse(httpResponse, RehearsalRefusal.NotPermitted)
             return
         }
-        resolveAsynchronously(httpRequest, httpResponse, principal, tenant, rehearsalRequest)
+        resolveAsynchronously(httpRequest, httpResponse, rehearsalRequest)
     }
 
     private fun resolveAsynchronously(
         request: HttpServletRequest,
         response: HttpServletResponse,
-        principal: ArcPrincipal,
-        tenant: String?,
         rehearsalRequest: RehearsalRequest
     ) {
         val asyncContext = request.startAsync()
@@ -97,10 +95,9 @@ internal class ArcRehearsalFilter(
         val job = coroutineScope.tryLaunch(start = CoroutineStart.LAZY) {
             try {
                 val resolution = resolver.resolve(rehearsalRequest)
-                if (conclude(request, principal, tenant, resolution)) {
+                if (conclude(request, response, rehearsalRequest, resolution)) {
                     asyncContext.dispatch()
                 } else {
-                    refuse(response, resolution.refusal!!)
                     asyncContext.complete()
                 }
             } catch (exception: CancellationException) {
@@ -122,26 +119,44 @@ internal class ArcRehearsalFilter(
         job.start()
     }
 
-    // Records the resolution on the request; true when the request may continue.
-    private fun conclude(request: HttpServletRequest, principal: ArcPrincipal, tenant: String?, resolution: RehearsalResolution): Boolean {
+    // Records the resolution on the request and writes any refusal; true when the request may continue.
+    private fun conclude(
+        request: HttpServletRequest,
+        response: HttpServletResponse,
+        rehearsalRequest: RehearsalRequest,
+        resolution: RehearsalResolution
+    ): Boolean {
         request.setAttribute(ArcRehearsalAttributes.RESOLUTION, resolution)
-        if (resolution.overridesDropped) {
-            logger.info("A request to '{}' sent availability overrides it may not apply; they were dropped", request.requestURI)
-        }
-        val context = resolution.context
-        if (context == null) {
+        val refusal = resolution.refusal
+        if (refusal != null) {
             logger.warn(
                 "A request to '{}' asked for the rehearsal '{}' and was refused: {}",
                 request.requestURI,
                 resolution.requestedRehearsal,
-                resolution.refusal
+                refusal
             )
-            auditing.refused(principal, tenant, resolution.requestedRehearsal, resolution.refusal!!)
-            return false
+            auditing.refused(rehearsalRequest.principal, rehearsalRequest.tenantId, resolution.requestedRehearsal, refusal)
+        }
+        val context = admittedContext(request, response, resolution) ?: return false
+        if (resolution.overridesDropped) {
+            logger.info("A request to '{}' sent availability overrides it may not apply; they were dropped", request.requestURI)
         }
         request.setAttribute(ArcRehearsalAttributes.CONTEXT, context)
-        auditing.admitted(principal, tenant, context)
+        auditing.admitted(rehearsalRequest.principal, rehearsalRequest.tenantId, context)
         return true
+    }
+
+    private fun admittedContext(
+        request: HttpServletRequest,
+        response: HttpServletResponse,
+        resolution: RehearsalResolution
+    ): RehearsalContext? {
+        val context = resolution.context
+        if (context == null) {
+            refuse(response, resolution.refusal!!)
+            return null
+        }
+        return context.takeUnless { refuseMismatch(request, response, it) }
     }
 
     // A verifier that fails proves nothing.
@@ -163,13 +178,26 @@ internal class ArcRehearsalFilter(
         null
     }
 
-    private fun refuse(response: HttpServletResponse, refusal: RehearsalRefusal) {
+    private fun refuseMismatch(request: HttpServletRequest, response: HttpServletResponse, context: RehearsalContext): Boolean {
+        val values = request.getHeaders(RehearsalHeaders.EXPECTED_REHEARSAL)?.toList().orEmpty()
+        if (values.isEmpty()) return false
+        val effective = context.name?.value() ?: "production"
+        if (values.singleOrNull()?.trim()?.equals(effective, ignoreCase = true) == true) return false
+
+        writeRefusal(response, HttpServletResponse.SC_CONFLICT, mapOf("refusal" to "rehearsal-mismatch", "effective" to effective))
+        return true
+    }
+
+    private fun refuse(response: HttpServletResponse, refusal: RehearsalRefusal) =
+        writeRefusal(response, HttpServletResponse.SC_FORBIDDEN, mapOf("refusal" to refusal.wireName))
+
+    private fun writeRefusal(response: HttpServletResponse, status: Int, body: Map<String, String>) {
         if (response.isCommitted) return
-        response.status = HttpServletResponse.SC_FORBIDDEN
+        response.status = status
         response.contentType = "application/json"
         response.characterEncoding = StandardCharsets.UTF_8.name()
         response.setHeader("Cache-Control", "no-store")
-        objectMapper.writeValue(response.outputStream, mapOf("refusal" to refusal.wireName))
+        objectMapper.writeValue(response.outputStream, body)
     }
 
     private class CancelOnFailure(private val job: Job) : AsyncListener {
