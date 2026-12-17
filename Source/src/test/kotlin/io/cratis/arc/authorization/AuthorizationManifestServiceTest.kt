@@ -25,6 +25,9 @@ internal class AuthorizationManifestServiceTest {
     @RoleName("auditor-v1")
     class Auditor : Role()
 
+    @SystemOwnerRole
+    class Support : Role("Helps customers")
+
     private val commands = ConcurrentCommandHandlerRegistry()
 
     private fun service(vararg roles: Role) =
@@ -53,6 +56,14 @@ internal class AuthorizationManifestServiceTest {
         val declaration = Maintainer().declaration()
 
         assertEquals(RoleDeclaration("Maintainer", "Runs the workspace", listOf("Reader"), true), declaration)
+    }
+
+    @Test
+    fun `a role for the system owner says so, and no other role does`() {
+        val manifest = service(Support(), Maintainer()).manifest()
+
+        assertTrue(manifest.roles.first { it.name == "Support" }.systemOwner)
+        assertFalse(manifest.roles.first { it.name == "Maintainer" }.systemOwner)
     }
 
     @Test

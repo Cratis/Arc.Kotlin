@@ -10,10 +10,13 @@ package io.cratis.arc.authorization
  * @property description What the role is for; empty when unsaid.
  * @property carries The names of the roles a holder of this role also holds, in ordinal order.
  * @property operatorOnly Whether only the operator of the product may assign the role.
+ * @property systemOwner Whether the role is for the organization that owns the solution: it is surfaced and assignable only
+ * in the system owner tenant.
  */
-public data class RoleDeclaration(
+public data class RoleDeclaration @JvmOverloads constructor(
     val name: String,
     val description: String = "",
     val carries: List<String> = emptyList(),
-    val operatorOnly: Boolean = false
+    val operatorOnly: Boolean = false,
+    val systemOwner: Boolean = false
 )
