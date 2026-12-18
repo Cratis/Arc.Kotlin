@@ -20,17 +20,16 @@ import org.springframework.data.mongodb.MongoDatabaseFactory
  *
  * The wrapped factory, database or collection reads [ReadModelOverlays.current] whenever a read starts. In production
  * it reads as before. Otherwise finds, counts, distinct values and aggregations run as one aggregation over the
- * overlaid collection (see [MongoOverlayPipeline]), and change streams watch the collections of every layer. Writes
- * always go to production's collections: Chronicle writes the read models of a rehearsal or branch itself.
+ * overlaid collection (see [MongoOverlayPipeline]), and collection change streams watch the collections of every
+ * layer. Arc observable queries also watch the layers' tombstones in the event-store databases. Writes always go to
+ * production's collections: Chronicle writes the read models of a rehearsal or branch itself.
  *
  * Spring Data MongoDB templates and repositories built on a wrapped factory are overlaid, including derived and
  * annotated queries, paging and counts. The Arc Spring Data MongoDB auto-configuration wraps every
  * [MongoDatabaseFactory] bean; wrap a factory or database the application creates itself, such as one per tenant,
  * with [wrap].
  *
- * Index hints apply to production's collection and are left out of overlaid reads. A change stream does not watch the
- * tombstones of the layers, which live in an event store database, so removing an instance a layer only saw through
- * from production is not observed until another change in the watched collections.
+ * Index hints apply to production's collection and are left out of overlaid reads.
  */
 public object MongoReadModelOverlays {
     /**

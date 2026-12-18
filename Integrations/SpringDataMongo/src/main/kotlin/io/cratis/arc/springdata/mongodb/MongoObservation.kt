@@ -3,9 +3,12 @@
 
 package io.cratis.arc.springdata.mongodb
 
+import com.mongodb.MongoCommandException
 import com.mongodb.client.model.changestream.ChangeStreamDocument
 import com.mongodb.client.model.changestream.FullDocument
 import com.mongodb.client.model.changestream.OperationType
+import io.cratis.arc.springdata.mongodb.overlays.OverlayCollection
+import io.cratis.arc.springdata.mongodb.overlays.OverlayTombstoneWatch
 import java.time.Duration
 import java.util.concurrent.Flow as JdkFlow
 import java.util.concurrent.TimeUnit
@@ -21,13 +24,17 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.shareIn
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.bson.BsonDocument
@@ -106,16 +113,18 @@ public class SpringDataMongoChangeStreamSource(
     ): MongoChangeStreamCursor {
         val operations = operationsResolver.resolve(tenantId)
         val collectionName = operations.getCollectionName(documentType)
-        var stream = operations.getCollection(collectionName)
-            .watch()
+        val collection = operations.getCollection(collectionName)
+        val tombstones = OverlayCollection.tombstoneWatches(collection)
+        var stream = collection.watch()
             .fullDocument(FullDocument.UPDATE_LOOKUP)
             .maxAwaitTime(options.cursorAwaitTime.toMillis(), TimeUnit.MILLISECONDS)
         if (resumeToken != null) stream = stream.resumeAfter(resumeToken)
         val cursor = stream.cursor()
-        return object : MongoChangeStreamCursor {
+        val primary = object : MongoChangeStreamCursor {
             override fun next(): MongoChange? = cursor.tryNext()?.toMongoChange(collectionName, tenantId)
             override fun close() = cursor.close()
         }
+        return if (tombstones.isEmpty()) primary else OverlayObservationCursor(primary, collectionName, tombstones)
     }
 
     private fun ChangeStreamDocument<org.bson.Document>.toMongoChange(
@@ -148,47 +157,98 @@ public class ReconnectingMongoChangeStreamWatcher @JvmOverloads constructor(
     private val logger = LoggerFactory.getLogger(ReconnectingMongoChangeStreamWatcher::class.java)
 
     override fun watch(documentType: Class<*>, tenantId: String?, documentKey: Any?): Flow<MongoChange> {
-        val changes = flow {
-            var resumeToken: BsonDocument? = null
-            var reconnectDelay = options.initialReconnectDelay
-            while (currentCoroutineContext().isActive) {
-                try {
-                    val cursor = withContext(Dispatchers.IO) { source.open(documentType, tenantId, resumeToken) }
-                    try {
-                        reconnectDelay = options.initialReconnectDelay
-                        while (currentCoroutineContext().isActive) {
-                            currentCoroutineContext().ensureActive()
-                            val change = withContext(Dispatchers.IO) { cursor.next() }
-                            if (change == null) continue
-                            resumeToken = change.resumeToken
-                            if (change.operation == MongoChangeOperation.INVALIDATE) resumeToken = null
-                            if (documentKey == null || change.operation == MongoChangeOperation.INVALIDATE ||
-                                change.documentKey.matches(documentKey)) {
-                                emit(change)
-                            }
-                            if (change.operation == MongoChangeOperation.INVALIDATE) break
-                        }
-                    } finally {
-                        withContext(NonCancellable + Dispatchers.IO) { cursor.close() }
-                    }
-                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                    throw cancelled
-                } catch (failure: Exception) {
-                    logger.warn(
-                        "MongoDB change stream for {} and tenant {} failed; reconnecting in {} ms",
-                        documentType.name,
-                        tenantId,
-                        reconnectDelay.toMillis(),
-                        failure
-                    )
-                }
-                currentCoroutineContext().ensureActive()
-                delay(reconnectDelay.toMillis())
-                reconnectDelay = reconnectDelay.multipliedBy(2).coerceAtMost(options.maximumReconnectDelay)
+        val changes = reconnectingChanges(documentType, tenantId) { token -> source.open(documentType, tenantId, token) }
+            .filter { change ->
+                documentKey == null || change.operation == MongoChangeOperation.INVALIDATE || change.documentKey.matches(documentKey)
             }
-        }
         return if (options.bufferCapacity == 0) changes else changes.buffer(options.bufferCapacity)
     }
+
+    private fun reconnectingChanges(
+        documentType: Class<*>,
+        tenantId: String?,
+        refresh: MongoChange? = null,
+        open: (BsonDocument?) -> MongoChangeStreamCursor,
+    ): Flow<MongoChange> = flow {
+        var resumeToken: BsonDocument? = null
+        var reconnectDelay = options.initialReconnectDelay
+        while (currentCoroutineContext().isActive) {
+            try {
+                var cursor: MongoChangeStreamCursor? = null
+                try {
+                    withContext(Dispatchers.IO) { cursor = open(resumeToken) }
+                    val opened = checkNotNull(cursor)
+                    reconnectDelay = options.initialReconnectDelay
+                    // A tombstone stream without a token cannot replay writes before its cursor opened.
+                    if (refresh != null && resumeToken == null) emit(refresh)
+                    val changes = opened.changes().onEach { change ->
+                        resumeToken = change.resumeToken.takeUnless { change.operation == MongoChangeOperation.INVALIDATE }
+                    }
+                    emitAll(if (opened is OverlayObservationCursor) changes.withTombstones(opened, documentType, tenantId) else changes)
+                } finally {
+                    cursor?.let { withContext(NonCancellable + Dispatchers.IO) { it.close() } }
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (refresh != null && failure is MongoCommandException) {
+                    if (failure.isChangeStreamUnsupported()) {
+                        logger.warn("MongoDB tombstone change stream is not supported", failure)
+                        return@flow
+                    }
+                    if (failure.hasInvalidResumeToken()) resumeToken = null
+                }
+                logger.warn(
+                    "MongoDB change stream for {} and tenant {} failed; reconnecting in {} ms",
+                    documentType.name,
+                    tenantId,
+                    reconnectDelay.toMillis(),
+                    failure,
+                )
+            }
+            currentCoroutineContext().ensureActive()
+            delay(reconnectDelay.toMillis())
+            reconnectDelay = reconnectDelay.multipliedBy(2).coerceAtMost(options.maximumReconnectDelay)
+        }
+    }
+
+    private fun MongoChangeStreamCursor.changes(): Flow<MongoChange> = flow {
+        while (currentCoroutineContext().isActive) {
+            val change = withContext(Dispatchers.IO) { next() } ?: continue
+            emit(change)
+            if (change.operation == MongoChangeOperation.INVALIDATE) break
+        }
+    }
+
+    private fun Flow<MongoChange>.withTombstones(
+        cursor: OverlayObservationCursor,
+        documentType: Class<*>,
+        tenantId: String?,
+    ): Flow<MongoChange> = channelFlow {
+        val refresh = MongoChange(MongoChangeOperation.INVALIDATE, cursor.collectionName, tenantId, null, null)
+        val watchers = cursor.tombstones.map { watch ->
+            launch {
+                reconnectingChanges(documentType, tenantId, refresh) { token ->
+                    watch.open(cursor.collectionName, tenantId, options.cursorAwaitTime, token)
+                }.collect { send(refresh) }
+            }
+        }
+        try {
+            collect { send(it) }
+        } finally {
+            watchers.forEach { it.cancel() }
+        }
+    }.buffer(0)
+
+    private fun MongoCommandException.isChangeStreamUnsupported(): Boolean =
+        errorCode == 40573 || message.orEmpty().let {
+            it.contains("\$changeStream", ignoreCase = true) &&
+                (errorCode in setOf(40324, 16436, 115) || it.contains("not supported", ignoreCase = true) ||
+                    it.contains("unrecognized pipeline stage", ignoreCase = true) || it.contains("only supported on replica sets", ignoreCase = true))
+        }
+
+    private fun MongoCommandException.hasInvalidResumeToken(): Boolean =
+        errorCode in setOf(286, 260, 280) || errorCodeName in setOf("ChangeStreamHistoryLost", "InvalidResumeToken", "ChangeStreamFatalError")
 
     private fun BsonDocument?.matches(expected: Any): Boolean {
         val actual = this?.get("_id") ?: return false
@@ -285,5 +345,11 @@ public class MongoObservableQuery @JvmOverloads constructor(
         watcher.watch(documentType, tenantId, documentKey).collect { emit(snapshot()) }
     }.flowOn(Dispatchers.IO).buffer(0).distinctUntilChanged()
 }
+
+private class OverlayObservationCursor(
+    primary: MongoChangeStreamCursor,
+    val collectionName: String,
+    val tombstones: List<OverlayTombstoneWatch>,
+) : MongoChangeStreamCursor by primary
 
 private fun Duration.coerceAtMost(maximum: Duration): Duration = if (this > maximum) maximum else this
