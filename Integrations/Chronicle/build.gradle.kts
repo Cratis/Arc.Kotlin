@@ -22,6 +22,7 @@ dependencies {
     testImplementation(project(":Integrations:SpringDataJpa"))
     testImplementation(project(":Integrations:SpringDataMongo"))
     testImplementation("org.springframework.boot:spring-boot-starter-test:$springBootVersion")
+    testRuntimeOnly("org.springframework.boot:spring-boot-starter-webmvc:$springBootVersion")
     testImplementation("io.mockk:mockk:$mockkVersion")
 }
 

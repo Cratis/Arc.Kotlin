@@ -40,6 +40,7 @@ public final class io/cratis/arc/testing/CommandScenarioExtensionContext {
 	public final fun addPolicy (Ljava/lang/String;Lio/cratis/arc/authorization/AuthorizationPolicy;)V
 	public final fun addReadModelResolver (Lio/cratis/arc/queries/CanResolveReadModelForCommand;)V
 	public final fun addResponseHandler (Lio/cratis/arc/commands/CommandResponseValueHandler;)V
+	public final fun addResponsePreflight (Lio/cratis/arc/commands/CommandResponsePreflight;)V
 	public final fun addScope (Lio/cratis/arc/commands/CommandExecutionScope;)V
 	public final fun addService (Ljava/lang/Class;Ljava/lang/Object;)V
 	public final fun getCommandHandlers ()Lio/cratis/arc/commands/CommandHandlerRegistry;

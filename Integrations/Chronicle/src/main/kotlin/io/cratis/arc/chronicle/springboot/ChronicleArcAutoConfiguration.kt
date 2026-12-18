@@ -4,6 +4,7 @@
 package io.cratis.arc.chronicle.springboot
 
 import io.cratis.arc.chronicle.ChronicleCommandExecutionScope
+import io.cratis.arc.chronicle.ChronicleCommandResponsePreflight
 import io.cratis.arc.chronicle.ChronicleCommandResponseValueHandler
 import io.cratis.arc.chronicle.ChronicleCommandSideEffectHandler
 import io.cratis.arc.chronicle.ChronicleCommandTransaction
@@ -132,6 +133,12 @@ public class ChronicleArcAutoConfiguration {
     public fun chronicleCommandExecutionScope(
         transactions: ChronicleCommandTransaction
     ): ChronicleCommandExecutionScope = ChronicleCommandExecutionScope(transactions)
+
+    /** Refuses idempotency keys in any Chronicle event returned by a command. */
+    @Bean("chronicleCommandResponsePreflight")
+    @ConditionalOnBean(TenantEventStoreResolver::class, CommandHandlerRegistry::class)
+    @ConditionalOnMissingBean(ChronicleCommandResponsePreflight::class)
+    internal fun chronicleCommandResponsePreflight(): ChronicleCommandResponsePreflight = ChronicleCommandResponsePreflight()
 
     /** Appends event values returned by commands and backs off for application-provided behavior. */
     @Bean
