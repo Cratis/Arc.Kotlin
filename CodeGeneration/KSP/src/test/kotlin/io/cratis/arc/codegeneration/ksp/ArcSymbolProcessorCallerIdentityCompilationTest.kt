@@ -50,6 +50,25 @@ internal class ArcSymbolProcessorCallerIdentityCompilationTest {
         )
     }
 
+    @Test
+    fun `the published manifest omits caller identity parameters while the runtime descriptors keep them`() {
+        val result = compile(
+            """
+            @CallerIdentity(CallerIdentityPart.ID) id: String,
+            count: Int
+            """.trimIndent()
+        )
+
+        assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode, result.messages)
+        val manifest = work.walkTopDown().first { it.isFile && it.path.endsWith("META-INF/cratis/arc/Caller.json") }
+        val names = io.cratis.arc.json.ArcObjectMapper.create().readTree(manifest).path("queries").values().single().path("parameters").values()
+            .map { it.path("name").asString() }
+        assertEquals(listOf("count"), names)
+        val runtime = result.classLoader.loadClass("io.cratis.arc.generated.CallerArcArtifactModule")
+            .getConstructor().newInstance() as ArcArtifactModule
+        assertEquals(listOf("id", "count"), runtime.queryPerformers.single().descriptor.parameters.map { it.name })
+    }
+
     @ParameterizedTest
     @ValueSource(
         strings = [
@@ -62,7 +81,11 @@ internal class ArcSymbolProcessorCallerIdentityCompilationTest {
             "@CallerIdentity(CallerIdentityPart.ID) TenantId: String",
             "@CallerIdentity(CallerIdentityPart.ID) sorting: String",
             "@CallerIdentity(CallerIdentityPart.ID) callerId: String, @CallerIdentity(CallerIdentityPart.USER_NAME) CALLERID: String",
-            "@CallerIdentity(CallerIdentityPart.ID) callerId: String, CallerId: String"
+            "@CallerIdentity(CallerIdentityPart.ID) callerId: String, CallerId: String",
+            "@CallerIdentity(CallerIdentityPart.ID) callerId: String, caller_id: String",
+            "@CallerIdentity(CallerIdentityPart.ID) caller_id: String, callerId: String",
+            "@CallerIdentity(CallerIdentityPart.ID) page_size: String",
+            "@CallerIdentity(CallerIdentityPart.ID) wait_for_first_result: String"
         ]
     )
     fun `an unsupported caller identity declaration fails code generation naming the parameter`(declaration: String) {

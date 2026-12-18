@@ -121,6 +121,10 @@ private class ArcObservableHandshakeInterceptor(
             servletRequest.getHeader(properties.correlationHeader)
         )
         response.headers.set(properties.correlationHeader, correlationId.toString())
+        if (performer != null && transport.refusesCallerIdentity(servletRequest, performer)) {
+            response.setStatusCode(HttpStatus.FORBIDDEN)
+            return false
+        }
         val lease = transport.tryReserveConnection() ?: run {
             response.setStatusCode(HttpStatus.SERVICE_UNAVAILABLE)
             response.headers.set("Retry-After", properties.observableQueries.overloadRetryAfterSeconds.toString())
@@ -332,9 +336,16 @@ private class ArcObservableHubWebSocketHandler(
         when (frame.type) {
             ObservableQueryHubMessageType.Subscribe -> {
                 val queryId = frame.queryId ?: return
-                val request = transport.parseSubscription(frame.payload) ?: run {
-                    connection.writer.send(error(queryId, frame.revision, "Malformed observable query subscription."))
-                    return
+                val request = when (val read = transport.readSubscription(frame.payload, connection.hub.handshake.principal)) {
+                    is SubscriptionRead.Ready -> read.request
+                    SubscriptionRead.Unauthorized -> {
+                        connection.writer.send(transport.unauthorized(queryId, frame.revision))
+                        return
+                    }
+                    SubscriptionRead.Malformed -> {
+                        connection.writer.send(error(queryId, frame.revision, "Malformed observable query subscription."))
+                        return
+                    }
                 }
                 when (transport.subscribe(connection.hub, queryId, frame.revision, request)) {
                     HubSubscribeResult.ACCEPTED -> Unit

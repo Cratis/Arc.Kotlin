@@ -72,6 +72,19 @@ public object QueryCallerIdentity {
     /** The declared and wire (camel-case) spellings of [name], case-folded. */
     private fun spellings(name: String): Set<String> = setOf(fold(name), fold(name.toCamelCase()), fold(name).filterNot { it == '_' || it == '-' })
 
+    /**
+     * Whether [first] and [second] can be the same request key under any declared or wire spelling (`caller_id` and
+     * `callerId` overlap). The single spelling rule shared by reflection and code generation registration checks.
+     */
+    @JvmStatic
+    public fun spellingsOverlap(first: String, second: String): Boolean = spellings(first).any { it in spellings(second) }
+
+    /** Whether any spelling of [name] equals any spelling of a request key the host reads, or of one of [reservedRequestKeys]. */
+    @JvmStatic
+    @JvmOverloads
+    public fun collidesWithHostKey(name: String, reservedRequestKeys: Collection<String> = emptyList()): Boolean =
+        (HOST_REQUEST_KEYS + reservedRequestKeys).any { spellingsOverlap(name, it) }
+
     private fun fold(name: String): String = name.lowercase(Locale.ROOT)
 
     /** Returns [arguments] without any key that matches a caller-identity parameter of [descriptor], case-insensitively. */
@@ -122,20 +135,20 @@ public object QueryCallerIdentity {
     @JvmStatic
     @JvmOverloads
     public fun validate(descriptor: QueryDescriptor, reservedRequestKeys: Collection<String> = emptyList()) {
-        val reserved = HOST_REQUEST_KEYS + reservedRequestKeys.map { it.lowercase(Locale.ROOT) }
         val queryName = descriptor.fullyQualifiedName
-        parameters(descriptor).forEach { parameter ->
+        descriptor.parameters.forEachIndexed { index, parameter ->
+            if (partOf(parameter.source) == null) return@forEachIndexed
             val shape = parameter.shape
             val isPlainString = shape.kind == TypeShapeKind.VALUE && !shape.nullable && shape.typeName == STRING_TYPE
             if (!isPlainString) {
                 throw InvalidCallerIdentityParameterException(queryName, parameter.name, "it must be a non-null kotlin.String.")
             }
-            if (spellings(parameter.name).any { it in reserved }) {
+            if (collidesWithHostKey(parameter.name, reservedRequestKeys)) {
                 throw InvalidCallerIdentityParameterException(
                     queryName, parameter.name, "its name collides with a request key the host reads."
                 )
             }
-            if (descriptor.parameters.any { it !== parameter && spellings(it.name).any { s -> s in spellings(parameter.name) } }) {
+            if (descriptor.parameters.withIndex().any { (other, candidate) -> other != index && spellingsOverlap(candidate.name, parameter.name) }) {
                 throw InvalidCallerIdentityParameterException(
                     queryName, parameter.name, "its name collides with another parameter of the query."
                 )

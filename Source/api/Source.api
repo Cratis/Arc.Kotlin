@@ -3037,6 +3037,9 @@ public final class io/cratis/arc/queries/QueryCallerIdentity {
 	public static final field HOST_REQUEST_KEYS Ljava/util/Set;
 	public static final field INSTANCE Lio/cratis/arc/queries/QueryCallerIdentity;
 	public static final fun canResolve (Lio/cratis/arc/metadata/QueryDescriptor;Lio/cratis/arc/authorization/ArcPrincipal;)Z
+	public static final fun collidesWithHostKey (Ljava/lang/String;)Z
+	public static final fun collidesWithHostKey (Ljava/lang/String;Ljava/util/Collection;)Z
+	public static synthetic fun collidesWithHostKey$default (Ljava/lang/String;Ljava/util/Collection;ILjava/lang/Object;)Z
 	public static final fun isCallerIdentityKey (Lio/cratis/arc/metadata/QueryDescriptor;Ljava/lang/String;)Z
 	public static final fun isDeclaredBy (Lio/cratis/arc/metadata/QueryDescriptor;)Z
 	public static final fun parameters (Lio/cratis/arc/metadata/QueryDescriptor;)Ljava/util/List;
@@ -3044,6 +3047,7 @@ public final class io/cratis/arc/queries/QueryCallerIdentity {
 	public static final fun resolve (Lio/cratis/arc/authorization/ArcPrincipal;Lio/cratis/arc/queries/CallerIdentityPart;)Ljava/lang/String;
 	public static final fun resolveOrThrow (Lio/cratis/arc/queries/QueryContext;Ljava/lang/String;Lio/cratis/arc/queries/CallerIdentityPart;)Ljava/lang/String;
 	public static final fun sourceOf (Lio/cratis/arc/queries/CallerIdentityPart;)Lio/cratis/arc/metadata/QueryParameterSource;
+	public static final fun spellingsOverlap (Ljava/lang/String;Ljava/lang/String;)Z
 	public static final fun strip (Lio/cratis/arc/metadata/QueryDescriptor;Lio/cratis/arc/queries/QueryRequest;)Lio/cratis/arc/queries/QueryRequest;
 	public static final fun strip (Lio/cratis/arc/metadata/QueryDescriptor;Ljava/util/Map;)Ljava/util/Map;
 	public static final fun validate (Lio/cratis/arc/metadata/QueryDescriptor;)V

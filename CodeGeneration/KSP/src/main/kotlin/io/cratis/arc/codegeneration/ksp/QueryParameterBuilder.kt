@@ -19,6 +19,7 @@ import io.cratis.arc.metadata.TypeShapeDescriptor
 private class QueryParameterContext(
     val queryName: String,
     val name: String,
+    val index: Int,
     val parameter: KSValueParameter,
     val type: KSType,
     val declaration: KSClassDeclaration,
@@ -53,8 +54,8 @@ internal class QueryParameterBuilder(
     fun build(): List<QueryParameterModel>? {
         val documentation = DocumentationSummaryParser.parse(function.docString)
         val parameters = mutableListOf<QueryParameterModel>()
-        function.parameters.forEach { parameter ->
-            val context = contextFor(parameter) ?: return null
+        function.parameters.forEachIndexed { index, parameter ->
+            val context = contextFor(parameter, index) ?: return null
             if (!validate(context)) return null
             parameters.add(createModel(context, documentation) ?: return null)
         }
@@ -69,7 +70,7 @@ internal class QueryParameterBuilder(
         return validateClientOrService(context)
     }
 
-    private fun contextFor(parameter: KSValueParameter): QueryParameterContext? {
+    private fun contextFor(parameter: KSValueParameter, index: Int): QueryParameterContext? {
         val name = parameter.name?.asString()
         if (name == null) {
             logger.error("Query '$queryName' has an unnamed parameter.", parameter)
@@ -86,7 +87,7 @@ internal class QueryParameterBuilder(
             logger.error("Query parameter '$queryName.$name' must have a resolvable class or interface type.", parameter)
             return null
         }
-        return QueryParameterContext(queryName, name, parameter, type, declaration, qualifiedName)
+        return QueryParameterContext(queryName, name, index, parameter, type, declaration, qualifiedName)
     }
 
     private fun fail(context: QueryParameterContext, diagnostic: ArcDiagnostic, message: String): Boolean {
@@ -114,10 +115,12 @@ internal class QueryParameterBuilder(
             context.type.nullability == Nullability.NULLABLE || context.parameter.hasNullableAnnotation() -> "it must be a non-null String"
             context.fromServices || context.infrastructureSource != null -> "it cannot also be a service or infrastructure parameter"
             context.parameter.hasDefault -> "it must not declare a default value because Arc always supplies it"
-            context.name.lowercase(java.util.Locale.ROOT) in io.cratis.arc.queries.QueryCallerIdentity.HOST_REQUEST_KEYS ->
+            io.cratis.arc.queries.QueryCallerIdentity.collidesWithHostKey(context.name) ->
                 "its name collides with a request key the host reads"
-            function.parameters.any { other ->
-                other !== context.parameter && other.name?.asString().equals(context.name, ignoreCase = true)
+            function.parameters.withIndex().any { (otherIndex, other) ->
+                otherIndex != context.index && other.name?.asString()?.let {
+                    io.cratis.arc.queries.QueryCallerIdentity.spellingsOverlap(it, context.name)
+                } == true
             } -> "its name collides with another parameter of the query"
             else -> null
         }

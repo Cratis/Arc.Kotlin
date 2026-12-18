@@ -10,6 +10,8 @@ import io.cratis.arc.authorization.ArcPrincipal
 import io.cratis.arc.commands.CommandHandlerRegistry
 import io.cratis.arc.identity.IdentityConstants
 import io.cratis.arc.metadata.EndpointRouteHelper
+import io.cratis.arc.metadata.QueryDescriptor
+import io.cratis.arc.queries.QueryCallerIdentity
 import io.cratis.arc.queries.QueryPerformerRegistry
 import io.cratis.arc.tenancy.TenantId
 import jakarta.servlet.AsyncEvent
@@ -28,6 +30,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+
+/** The [io.cratis.arc.metadata.QueryDescriptor] of a request to a caller-identity query, recorded for the filters after authentication. */
+internal const val CALLER_IDENTITY_QUERY_ATTRIBUTE = "io.cratis.arc.springboot.authentication.callerIdentityQuery"
 
 /** Stable servlet request attributes populated by Arc authentication. */
 public object ArcAuthenticationAttributes {
@@ -58,6 +63,8 @@ internal class ArcAuthenticationFilter(
             httpRequest.getHeader(properties.correlationHeader)
         )
         httpResponse.setHeader(properties.correlationHeader, correlationId.toString())
+        // An anonymous caller of a caller-identity query is not challenged: it is refused with 403 right after authentication.
+        endpoint.callerIdentityQuery?.let { httpRequest.setAttribute(CALLER_IDENTITY_QUERY_ATTRIBUTE, it) }
         if (!authentication.hasHandlers || endpoint.literalAnonymous) {
             chain.doFilter(request, response)
             return
@@ -70,6 +77,10 @@ internal class ArcAuthenticationFilter(
             return
         }
         if (!httpRequest.isAsyncSupported) {
+            if (endpoint.callerIdentityQuery != null) {
+                chain.doFilter(request, response)
+                return
+            }
             writeUnauthorized(httpResponse, correlationId.toString())
             return
         }
@@ -82,7 +93,7 @@ internal class ArcAuthenticationFilter(
                 val result = authentication.handleAuthentication(context)
                 httpRequest.setAttribute(ArcAuthenticationAttributes.RESULT, result)
                 result.principal?.let { httpRequest.setAttribute(ArcAuthenticationAttributes.PRINCIPAL, it) }
-                if (result.isAuthenticated || endpoint.allowAnonymous) {
+                if (result.isAuthenticated || endpoint.allowAnonymous || endpoint.callerIdentityQuery != null) {
                     httpRequest.setAttribute(AUTHENTICATION_DISPATCHED_ATTRIBUTE, true)
                     asyncContext.dispatch()
                 } else {
@@ -227,7 +238,11 @@ private class ArcAuthenticationEndpointMatcher(
         performers.forEach { performer ->
             val namespace = performer.descriptor.location.drop(options.segmentsToSkipForRoute).joinToString(".")
             val route = EndpointRouteHelper.queryRoute(performer.descriptor, options, (queryCounts[namespace] ?: 0) > 1)
-            val endpoint = AuthenticationEndpoint(performer.allowsAnonymous, false)
+            val endpoint = AuthenticationEndpoint(
+                performer.allowsAnonymous,
+                false,
+                performer.descriptor.takeIf(QueryCallerIdentity::isDeclaredBy)
+            )
             routes[RouteKey("GET", route)] = endpoint
             if (properties.endpoints.isEnableQueryHttpMethod) {
                 routes[RouteKey("QUERY", route)] = endpoint
@@ -259,7 +274,11 @@ private class ArcAuthenticationEndpointMatcher(
     private data class RouteKey(val method: String, val path: String)
 }
 
-private data class AuthenticationEndpoint(val allowAnonymous: Boolean, val literalAnonymous: Boolean)
+private data class AuthenticationEndpoint(
+    val allowAnonymous: Boolean,
+    val literalAnonymous: Boolean,
+    val callerIdentityQuery: QueryDescriptor? = null
+)
 
 private const val AUTHENTICATION_DISPATCHED_ATTRIBUTE = "io.cratis.arc.springboot.authentication.dispatched"
 

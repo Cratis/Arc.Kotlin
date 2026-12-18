@@ -245,6 +245,22 @@ internal class QueryCallerIdentityTest {
     )
 
     @Test
+    fun `a wire alias of another parameter fails registration`() = assertRejected(
+        listOf(
+            ParameterDescriptor("caller_id", TypeShapeDescriptor.value("kotlin.String"), QueryParameterSource.CLIENT),
+            caller("callerId", TypeShapeDescriptor.value("kotlin.String"))
+        ),
+        "callerId"
+    )
+
+    @Test
+    fun `the same descriptor instance repeated in the parameter list fails registration`() {
+        val repeated = caller("callerId", TypeShapeDescriptor.value("kotlin.String"))
+
+        assertRejected(listOf(repeated, repeated), "callerId")
+    }
+
+    @Test
     fun `a rejected declaration is not registered`() {
         val registry = ConcurrentQueryPerformerRegistry()
         assertThrows(InvalidCallerIdentityParameterException::class.java) {

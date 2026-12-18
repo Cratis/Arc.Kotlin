@@ -10,7 +10,9 @@ import io.cratis.arc.springboot.localization.usesQueryLocalization
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import com.fasterxml.jackson.annotation.JsonInclude
+import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.node.ObjectNode
 import tools.jackson.databind.json.JsonMapper
 import io.cratis.arc.ExceptionDetailRedactor
 import io.cratis.arc.authorization.ArcPrincipal
@@ -136,6 +138,14 @@ public class ArcObservableQueryTransport internal constructor(
         }
     }
 
+    /**
+     * Whether [performer] declares a caller identity the caller of [request] cannot supply. Decided before a connection
+     * is reserved, so a refusal can never be preceded by a capacity answer.
+     */
+    internal fun refusesCallerIdentity(request: HttpServletRequest, performer: QueryPerformer): Boolean =
+        QueryCallerIdentity.isDeclaredBy(performer.descriptor) &&
+            !QueryCallerIdentity.canResolve(performer.descriptor, principalFactory.create(request, requiredRoles(performer)))
+
     internal fun captureHandshake(
         request: HttpServletRequest,
         correlationId: UUID,
@@ -184,6 +194,30 @@ public class ArcObservableQueryTransport internal constructor(
 
     internal fun parseHubMessage(value: String): ObservableQueryHubMessage =
         objectMapper.readValue(value, ObservableQueryHubMessage::class.java)
+
+    /**
+     * Reads a raw subscription [payload]. For a caller-identity query the identity is checked from the raw query name
+     * and spoofed argument keys (of any value shape) are removed before the payload is decoded into typed values.
+     */
+    internal fun readSubscription(payload: Any?, principal: ArcPrincipal): SubscriptionRead {
+        val raw = payload as? Map<*, *> ?: return parsed(payload)
+        val queryName = raw.entries.firstOrNull { (it.key as? String).equals("queryName", ignoreCase = true) }?.value as? String
+        val performer = queryName?.takeIf { it.isNotBlank() }?.let { performers.find(FullyQualifiedQueryName(it)) }
+            ?: return parsed(payload)
+        if (!QueryCallerIdentity.isDeclaredBy(performer.descriptor)) return parsed(payload)
+        if (!QueryCallerIdentity.canResolve(performer.descriptor, principal)) return SubscriptionRead.Unauthorized
+        val stripped = raw.entries.associate { (key, value) ->
+            if (!(key as? String).equals("arguments", ignoreCase = true) || value !is Map<*, *>) {
+                key to value
+            } else {
+                key to value.filterKeys { name -> name !is String || !QueryCallerIdentity.isCallerIdentityKey(performer.descriptor, name) }
+            }
+        }
+        return parsed(stripped)
+    }
+
+    private fun parsed(payload: Any?): SubscriptionRead =
+        parseSubscription(payload)?.let(SubscriptionRead::Ready) ?: SubscriptionRead.Malformed
 
     internal fun parseSubscription(payload: Any?): ObservableQuerySubscriptionRequest? = runCatching {
         subscriptionMapper.convertValue(payload, ObservableQuerySubscriptionRequest::class.java)
@@ -420,6 +454,10 @@ public class ArcObservableQueryTransport internal constructor(
     }
 
     private fun openDirectSse(request: HttpServletRequest, response: HttpServletResponse, performer: QueryPerformer) {
+        if (refusesCallerIdentity(request, performer)) {
+            response.status = HttpServletResponse.SC_FORBIDDEN
+            return
+        }
         val lease = tryReserveConnection() ?: run {
             overloaded(response, HttpServletResponse.SC_SERVICE_UNAVAILABLE)
             return
@@ -564,15 +602,23 @@ public class ArcObservableQueryTransport internal constructor(
             methodNotAllowed(response)
             return
         }
-        val body = readBody(request, ObservableQuerySSESubscribeRequest::class.java) ?: run {
+        val tree = readBody(request, JsonNode::class.java)?.takeIf(JsonNode::isObject) ?: run {
             response.status = HttpServletResponse.SC_BAD_REQUEST
             return
         }
-        val state = sseConnections[body.connectionId] ?: run {
+        val rawPerformer = tree.path("request").path("queryName").asString("").takeIf { it.isNotBlank() }
+            ?.let { performers.find(FullyQualifiedQueryName(it)) }
+        val marked = rawPerformer != null && QueryCallerIdentity.isDeclaredBy(rawPerformer.descriptor)
+        // A caller-identity query is judged before its typed values are decoded; any other query keeps its order.
+        var body = if (marked) null else decodeSubscribeBody(tree) ?: run {
+            response.status = HttpServletResponse.SC_BAD_REQUEST
+            return
+        }
+        val state = sseConnections[body?.connectionId ?: tree.path("connectionId").asString("")] ?: run {
             response.status = HttpServletResponse.SC_NOT_FOUND
             return
         }
-        val performer = performers.find(FullyQualifiedQueryName(body.request.queryName))
+        val performer = body?.let { performers.find(FullyQualifiedQueryName(it.request.queryName)) } ?: rawPerformer
         val subscriptionHandshake = try {
             captureHandshake(request, correlationId, performer)
         } catch (_: TenantAccessDeniedException) {
@@ -584,6 +630,13 @@ public class ArcObservableQueryTransport internal constructor(
         } catch (_: TenantResolutionRequiredException) {
             response.status = HttpServletResponse.SC_BAD_REQUEST
             return
+        }
+        if (body == null) {
+            stripCallerIdentityArguments(tree, rawPerformer!!)
+            body = decodeSubscribeBody(tree) ?: run {
+                response.status = HttpServletResponse.SC_BAD_REQUEST
+                return
+            }
         }
         if (!state.connection.handshake.sameCaller(subscriptionHandshake)) {
             response.status = HttpServletResponse.SC_NOT_FOUND
@@ -602,6 +655,20 @@ public class ArcObservableQueryTransport internal constructor(
         if (response.status == 429 || response.status == HttpServletResponse.SC_SERVICE_UNAVAILABLE) {
             response.setHeader("Retry-After", properties.overloadRetryAfterSeconds.toString())
         }
+    }
+
+    private fun decodeSubscribeBody(tree: JsonNode): ObservableQuerySSESubscribeRequest? = try {
+        objectMapper.treeToValue(tree, ObservableQuerySSESubscribeRequest::class.java)
+    } catch (exception: Exception) {
+        logger.debug("Arc observable query body could not be read as {}.", ObservableQuerySSESubscribeRequest::class.java.name, exception)
+        null
+    }
+
+    private fun stripCallerIdentityArguments(tree: JsonNode, performer: QueryPerformer) {
+        val arguments = tree.path("request").path("arguments") as? ObjectNode ?: return
+        arguments.propertyNames().toList()
+            .filter { QueryCallerIdentity.isCallerIdentityKey(performer.descriptor, it) }
+            .forEach { arguments.remove(it) }
     }
 
     private fun unsubscribeHubSse(request: HttpServletRequest, response: HttpServletResponse) {
@@ -930,6 +997,12 @@ internal data class ArcObservableHandshake(
 
 /** Raised when a caller-identity query is requested by a caller without a usable identity. Always unauthorized. */
 internal class CallerIdentityRefusedException : RuntimeException("The caller identity is not available.")
+
+internal sealed interface SubscriptionRead {
+    data object Unauthorized : SubscriptionRead
+    data object Malformed : SubscriptionRead
+    class Ready(val request: ObservableQuerySubscriptionRequest) : SubscriptionRead
+}
 
 internal enum class HubSubscribeResult { ACCEPTED, MALFORMED, OVERLOADED, UNAVAILABLE, UNAUTHORIZED }
 

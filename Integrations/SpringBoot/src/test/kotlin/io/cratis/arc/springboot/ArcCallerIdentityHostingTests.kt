@@ -139,6 +139,27 @@ internal class ArcCallerIdentityHostingTests {
         assertEquals("  padded-id  |alice", objectMapper.readTree(response.body()).path("data").stringValue())
     }
 
+    @Test
+    fun `GET answers an anonymous caller of a protected caller identity query with 403 and never challenges or consults rehearsal`() {
+        val plain = get(PROTECTED_ROUTE)
+        val mismatch = http.send(
+            HttpRequest.newBuilder(httpUri(PROTECTED_ROUTE)).header("X-Cratis-Rehearsal", "unknown-rehearsal")
+                .header("X-Cratis-Expected-Rehearsal", "production").GET().build(),
+            HttpResponse.BodyHandlers.ofString()
+        )
+
+        assertEquals(403, plain.statusCode(), plain.body())
+        assertEquals(403, mismatch.statusCode(), mismatch.body())
+        assertEquals(0, CallerFixture.invocations.get())
+    }
+
+    @Test
+    fun `GET serves an authenticated caller of a protected caller identity query`() {
+        val response = get(PROTECTED_ROUTE, FULL)
+
+        assertEquals(200, response.statusCode(), response.body())
+    }
+
     // HTTP QUERY
 
     @Test
@@ -241,6 +262,40 @@ internal class ArcCallerIdentityHostingTests {
         val result = socket.await { it.path("type").stringValue() == "QueryResult" && it.path("queryId").stringValue() == "q-ok" }
         assertEquals("authenticated-id|pref", result.path("payload").path("data").path(0).path("value").stringValue())
         assertEquals(setOf("count"), CallerFixture.argumentKeys.single())
+    }
+
+    @Test
+    fun `WebSocket hub answers Unauthorized before decoding paging and serves an object valued spoofed key after stripping it`() {
+        val anonymous = openSocket(HUB_WS_ROUTE, null)
+        anonymous.await { it.path("type").stringValue() == "Connected" }
+        anonymous.send(
+            """{"type":"Subscribe","queryId":"q-paging","revision":1,"payload":{"queryName":"$OBSERVABLE_NAME","page":{"bad":true},"pageSize":"zzz"}}"""
+        )
+        assertEquals("q-paging", anonymous.await { it.path("type").stringValue() == "Unauthorized" }.path("queryId").stringValue())
+
+        val socket = openSocket(HUB_WS_ROUTE, FULL)
+        socket.await { it.path("type").stringValue() == "Connected" }
+        socket.send(subscribeFrame("q-obj", """{"count":1,"callerId":{"nested":[1]}}""", OBSERVABLE_NAME))
+        val result = socket.await { it.path("type").stringValue() == "QueryResult" && it.path("queryId").stringValue() == "q-obj" }
+        assertEquals("authenticated-id|pref", result.path("payload").path("data").path(0).path("value").stringValue())
+    }
+
+    @Test
+    fun `SSE subscribe refuses an anonymous caller with 403 before decoding typed values and strips object valued spoofed keys`() {
+        val refusedStream = openSse(null)
+        val refusedConnection = readSseMessage(BufferedReader(refusedStream.body().reader())).path("payload").stringValue()
+        val refused = postJson(
+            SSE_SUBSCRIBE_ROUTE,
+            """{"connectionId":"$refusedConnection","queryId":"q","revision":1,"request":{"queryName":"$OBSERVABLE_NAME","page":{"bad":true}}}""",
+            null
+        )
+        assertEquals(403, refused.statusCode(), refused.body())
+
+        val stream = openSse(FULL)
+        val reader = BufferedReader(stream.body().reader())
+        val connectionId = readSseMessage(reader).path("payload").stringValue()
+        val accepted = postJson(SSE_SUBSCRIBE_ROUTE, subscribeBody(connectionId, "q-obj", """{"count":1,"callerId":{"nested":1}}"""), FULL)
+        assertEquals(200, accepted.statusCode(), accepted.body())
     }
 
     @Test
@@ -393,6 +448,7 @@ internal class ArcCallerIdentityHostingTests {
         const val NO_SUB = "Bearer no-sub"
         const val BLANK_SUB = "Bearer blank-sub"
         const val HTTP_ROUTE = "/api/fixtures/caller-http"
+        const val PROTECTED_ROUTE = "/api/fixtures/caller-protected"
         const val OBSERVABLE_ROUTE = "/api/fixtures/caller-observable"
         const val OBSERVABLE_NAME = "io.cratis.arc.springboot.CallerFixture.observe"
         const val HUB_WS_ROUTE = "/.cratis/queries/ws"
@@ -403,7 +459,11 @@ internal class ArcCallerIdentityHostingTests {
 
 private class CallerFixture : ArcArtifactModule(
     emptyList(),
-    listOf(CallerPerformer("http", "/api/fixtures/caller-http", observable = false), CallerPerformer("observe", "/api/fixtures/caller-observable", observable = true))
+    listOf(
+        CallerPerformer("http", "/api/fixtures/caller-http", observable = false),
+        CallerPerformer("observe", "/api/fixtures/caller-observable", observable = true),
+        CallerPerformer("protectedHttp", "/api/fixtures/caller-protected", observable = false, anonymous = false)
+    )
 ) {
     companion object {
         val invocations = AtomicInteger()
@@ -413,7 +473,7 @@ private class CallerFixture : ArcArtifactModule(
     }
 }
 
-private class CallerPerformer(name: String, path: String, private val observable: Boolean) : QueryPerformer {
+private class CallerPerformer(name: String, path: String, private val observable: Boolean, anonymous: Boolean = true) : QueryPerformer {
     override val fullyQualifiedName = FullyQualifiedQueryName("io.cratis.arc.springboot.CallerFixture.$name")
     override val descriptor = QueryDescriptor(
         name,
@@ -427,13 +487,13 @@ private class CallerPerformer(name: String, path: String, private val observable
         routeOptions = RouteOptions(path),
         fullyQualifiedName = fullyQualifiedName.value,
         location = listOf("fixtures"),
-        authorization = AuthorizationMetadata(true, null, emptyList(), emptyList()),
+        authorization = AuthorizationMetadata(anonymous, null, emptyList(), emptyList()),
         explicitPath = path,
         queryHttpMethod = if (observable) QueryHttpMethodType.GET else QueryHttpMethodType.AUTO,
         transport = if (observable) QueryTransportType.OBSERVABLE else QueryTransportType.REQUEST_RESPONSE,
         isEnumerable = observable
     )
-    override val allowsAnonymous = true
+    override val allowsAnonymous = anonymous
     override val supportsPaging = false
 
     override suspend fun perform(context: QueryContext): Any {
@@ -443,5 +503,53 @@ private class CallerPerformer(name: String, path: String, private val observable
         val userName = QueryCallerIdentity.resolveOrThrow(context, "callerName", CallerIdentityPart.USER_NAME)
         val value = "$id|$userName"
         return if (observable) flowOf(listOf(Item(1, value))) else value
+    }
+}
+
+/** A refusal that is already complete is written before any queue or connection admission can answer 503. */
+@SpringBootTest(
+    classes = [ArcCallerIdentityHostingTests.Application::class],
+    webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+    properties = [
+        "cratis.arc.observable-queries.maximum-connections=1",
+        "cratis.arc.tenancy.resolvers=development",
+        "cratis.arc.tenancy.fixed-tenant-id=caller-tenant"
+    ]
+)
+internal class ArcCallerIdentitySaturatedHostingTests {
+    @LocalServerPort
+    var port: Int = 0
+
+    private val http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(5)).build()
+    private val held = mutableListOf<HttpResponse<java.io.InputStream>>()
+
+    @AfterEach
+    fun cleanup() = held.forEach { runCatching { it.body().close() } }
+
+    @Test
+    fun `an anonymous caller is refused with 403 rather than 503 while the connections are full`() {
+        held.add(
+            http.send(
+                HttpRequest.newBuilder(URI.create("http://127.0.0.1:$port/.cratis/queries/sse")).header("Accept", "text/event-stream")
+                    .header("Authorization", "Bearer full").GET().build(),
+                HttpResponse.BodyHandlers.ofInputStream()
+            )
+        )
+        val sse = request("/api/fixtures/caller-observable", "text/event-stream")
+        val handshake = runCatching {
+            http.newWebSocketBuilder()
+                .buildAsync(URI.create("ws://127.0.0.1:$port/api/fixtures/caller-observable"), object : WebSocket.Listener {})
+                .get(5, TimeUnit.SECONDS)
+        }.exceptionOrNull()
+        val rejected = generateSequence(handshake) { it.cause }.filterIsInstance<java.net.http.WebSocketHandshakeException>().first()
+
+        assertEquals(403, sse.statusCode(), sse.body())
+        assertEquals(403, rejected.response.statusCode())
+    }
+
+    private fun request(path: String, accept: String?): HttpResponse<String> {
+        val builder = HttpRequest.newBuilder(URI.create("http://127.0.0.1:$port$path"))
+        if (accept != null) builder.header("Accept", accept)
+        return http.send(builder.GET().build(), HttpResponse.BodyHandlers.ofString())
     }
 }

@@ -102,6 +102,10 @@ internal class ArcQueryHttpRequestHandler(
                 exception
             )
         }
+        if (capturedRequest is CapturedQueryRequest.Completed && capturedRequest.writeImmediately) {
+            writeResult(response, capturedRequest.result, capturedRequest.hostException, capturedRequest.statusOverride)
+            return
+        }
         if (asyncManager.asyncWebRequest == null) {
             asyncManager.setAsyncWebRequest(StandardServletAsyncWebRequest(request, response))
         }
@@ -164,7 +168,9 @@ internal class ArcQueryHttpRequestHandler(
         val principal = principalFactory.create(request, requiredRoles)
         // A caller without a usable identity is refused before tenant, headers, paging, sorting or argument parsing.
         if (!QueryCallerIdentity.canResolve(performer.descriptor, principal)) {
-            return CapturedQueryRequest.Completed(correlationId, QueryResult.unauthorized<Any?>(correlationId))
+            return CapturedQueryRequest.Completed(
+                correlationId, QueryResult.unauthorized<Any?>(correlationId), writeImmediately = true
+            )
         }
         val tenantId = try {
             tenantResolution.resolve(request, principal).value
@@ -290,7 +296,9 @@ internal class ArcQueryHttpRequestHandler(
             override val correlationId: UUID,
             val result: QueryResult<*>,
             val hostException: Throwable? = null,
-            val statusOverride: Int? = null
+            val statusOverride: Int? = null,
+            // A refusal that is already complete is written at once, so no queue admission can answer 503 first.
+            val writeImmediately: Boolean = false
         ) : CapturedQueryRequest
     }
 
