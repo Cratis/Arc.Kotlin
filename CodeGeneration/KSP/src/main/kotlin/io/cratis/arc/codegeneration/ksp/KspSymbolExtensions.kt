@@ -55,6 +55,9 @@ internal fun KSAnnotation.roleNames(): List<String> =
         }
     }
 
+internal fun KSAnnotation.enumArgument(name: String): String? =
+    arguments.firstOrNull { argument -> argument.name?.asString() == name }?.value?.toString()?.substringAfterLast('.')
+
 internal fun KSAnnotation.stringArgument(name: String): String? =
     arguments.firstOrNull { argument -> argument.name?.asString() == name }?.value as? String
 

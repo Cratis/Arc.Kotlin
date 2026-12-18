@@ -184,7 +184,15 @@ public class ArcAutoConfiguration {
     /** Registry populated from generated query performers. */
     @Bean
     @ConditionalOnMissingBean
-    public fun arcQueryPerformerRegistry(): QueryPerformerRegistry = ConcurrentQueryPerformerRegistry()
+    public fun arcQueryPerformerRegistry(properties: ArcProperties): QueryPerformerRegistry = ConcurrentQueryPerformerRegistry(
+        // The request keys this host is configured to read, which a caller-identity parameter must not collide with.
+        listOfNotNull(
+            properties.tenancy.queryParameterName,
+            properties.tenancy.headerName,
+            properties.tenantHeader,
+            properties.correlationHeader
+        )
+    )
 
     /** Loads generated modules from both ServiceLoader and ordinary Spring beans. */
     @Bean

@@ -14,6 +14,9 @@ public class QueryAuthorizationFilter(
     override suspend fun execute(context: QueryContext): QueryResult<*> {
         val performer = performers.find(context.queryName)
             ?: return QueryResult.missingPerformer<Any?>(context.correlationId, context.queryName.value)
+        if (!QueryCallerIdentity.canResolve(performer.descriptor, context.principal)) {
+            return QueryResult.unauthorized<Any?>(context.correlationId)
+        }
         val result = evaluator.evaluate(performer.descriptor.authorization, context.principal)
         return if (result.isAuthorized) {
             QueryResult.success<Any?>(context.correlationId)

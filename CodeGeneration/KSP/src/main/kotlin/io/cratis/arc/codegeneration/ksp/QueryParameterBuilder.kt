@@ -31,10 +31,13 @@ private class QueryParameterContext(
     /** Assigned after the infrastructure-like checks so the annotation is only resolved at the original point. */
     var fromServices = false
 
+    /** Set when the parameter carries a valid caller-identity marker; it is then never read from the request. */
+    var callerIdentitySource: QueryParameterSource? = null
+
     val identity: String get() = "$queryName.$name"
 
     val parameterSource: QueryParameterSource
-        get() = infrastructureSource ?: if (fromServices) QueryParameterSource.SERVICE else QueryParameterSource.CLIENT
+        get() = infrastructureSource ?: callerIdentitySource ?: if (fromServices) QueryParameterSource.SERVICE else QueryParameterSource.CLIENT
 }
 
 /** Validates and models the parameters of a single query function. */
@@ -61,6 +64,7 @@ internal class QueryParameterBuilder(
     private fun validate(context: QueryParameterContext): Boolean {
         if (!validateInfrastructureLike(context)) return false
         context.fromServices = context.parameter.hasAnnotation(FROM_SERVICES_ANNOTATION)
+        if (context.parameter.hasAnnotation(CALLER_IDENTITY_ANNOTATION)) return validateCallerIdentity(context)
         if (context.infrastructureSource != null && !validateInfrastructure(context)) return false
         return validateClientOrService(context)
     }
@@ -93,6 +97,39 @@ internal class QueryParameterBuilder(
     private fun failUnclassified(context: QueryParameterContext, message: String): Boolean {
         logger.error(message, context.parameter)
         return false
+    }
+
+    private fun validateCallerIdentity(context: QueryParameterContext): Boolean {
+        val annotations = context.parameter.annotationsNamed(CALLER_IDENTITY_ANNOTATION).toList()
+        val part = annotations.singleOrNull()?.enumArgument("part")
+        val source = when (part) {
+            "ID" -> QueryParameterSource.CALLER_IDENTITY_ID
+            "USER_NAME" -> QueryParameterSource.CALLER_IDENTITY_USER_NAME
+            else -> null
+        }
+        val problem = when {
+            annotations.size != 1 -> "it must carry exactly one @CallerIdentity marker"
+            source == null -> "its @CallerIdentity part must be ID or USER_NAME"
+            context.qualifiedName != "kotlin.String" || context.type.arguments.isNotEmpty() -> "it must be a non-null String"
+            context.type.nullability == Nullability.NULLABLE || context.parameter.hasNullableAnnotation() -> "it must be a non-null String"
+            context.fromServices || context.infrastructureSource != null -> "it cannot also be a service or infrastructure parameter"
+            context.parameter.hasDefault -> "it must not declare a default value because Arc always supplies it"
+            context.name.lowercase(java.util.Locale.ROOT) in io.cratis.arc.queries.QueryCallerIdentity.HOST_REQUEST_KEYS ->
+                "its name collides with a request key the host reads"
+            function.parameters.any { other ->
+                other !== context.parameter && other.name?.asString().equals(context.name, ignoreCase = true)
+            } -> "its name collides with another parameter of the query"
+            else -> null
+        }
+        if (problem != null) {
+            return fail(
+                context,
+                ArcDiagnostic.QUERY_PARAMETER,
+                "Query caller-identity parameter '${context.identity}' is invalid: $problem."
+            )
+        }
+        context.callerIdentitySource = source
+        return true
     }
 
     private fun validateInfrastructureLike(context: QueryParameterContext): Boolean {

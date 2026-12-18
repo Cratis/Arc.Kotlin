@@ -17,6 +17,15 @@ When Spring has a Jakarta `Validator` bean, Arc automatically validates caller-s
 
 [Direct concept exclusions](commands.mdx#exclude-a-direct-concept-rule-edge) apply within supplied argument graphs. They match the exact runtime owner and direct concept member, not the argument name or a dotted path. Root concept arguments remain validated; each supplied argument has independent identity tracking, and explicit null or an omitted default creates no concept node. Jakarta and model rules remain active on excluded edges.
 
+## Read the caller's identity in a query
+
+Mark a non-null `String` query parameter with `@CallerIdentity(CallerIdentityPart.ID)` (the `sub` claim) or `@CallerIdentity(CallerIdentityPart.USER_NAME)` (`preferred_username`, falling back to the principal name). Arc fills it from the authenticated principal only, never from `ArcPrincipal.id`, and trims the value; a blank claim counts as missing.
+
+- The parameter is not a client argument: it is absent from OpenAPI, introspection and generated TypeScript proxies, and a request value under its name (any casing, query string, QUERY body or subscription arguments) is discarded before filters, policies and validation see it.
+- A caller without an authenticated principal and a usable claim is refused with 403 and an unauthorized result before tenant resolution, paging, sorting and argument parsing, and before the query runs. A malformed value from such a caller therefore gets 403, not 400. The check runs before availability filters, as in .NET Arc.
+- The same refusal applies to HTTP GET and QUERY, wait-for-first, direct SSE and WebSocket, the WebSocket hub and SSE subscribe.
+- Any other form fails code generation (KSP) and registration, naming the parameter: nullable or non-`String` types, collections, a default value, combining with `@FromServices`, a duplicate declaration, an ordinary parameter of the same name, or a name that matches case-insensitively a key the host reads (paging, sorting, wait-for-first, tenant, rehearsal, localization and culture, severity, correlation).
+
 ## Choose a route and method
 
 [Shared fluent model arguments](validation.mdx#validate-a-supplied-query-model) use request-response RFC QUERY with explicit QUERY preference. Concrete object arguments bind from JSON and run shared rules before invocation; omission and supplied null remain distinct. Shared-model GET and observable transport are not supported and fail proxy generation rather than dropping client validation.

@@ -139,6 +139,10 @@ private class ArcObservableHandshakeInterceptor(
             lease.close()
             response.setStatusCode(HttpStatus.FORBIDDEN)
             false
+        } catch (_: CallerIdentityRefusedException) {
+            lease.close()
+            response.setStatusCode(HttpStatus.FORBIDDEN)
+            false
         } catch (exception: Exception) {
             lease.close()
             throw exception
@@ -197,6 +201,9 @@ internal class ArcDirectObservableWebSocketHandler(
                 handshake.withSocketParameters(session),
                 performer
             )
+        } catch (_: CallerIdentityRefusedException) {
+            writer.close(CloseStatus.POLICY_VIOLATION)
+            return
         } catch (_: MalformedQueryRequestException) {
             writer.close(CloseStatus.BAD_DATA)
             return
@@ -333,6 +340,9 @@ private class ArcObservableHubWebSocketHandler(
                     HubSubscribeResult.ACCEPTED -> Unit
                     HubSubscribeResult.MALFORMED -> connection.writer.send(
                         error(queryId, frame.revision, "Malformed observable query subscription.")
+                    )
+                    HubSubscribeResult.UNAUTHORIZED -> connection.writer.send(
+                        transport.unauthorized(queryId, frame.revision)
                     )
                     HubSubscribeResult.OVERLOADED -> connection.writer.send(
                         error(queryId, frame.revision, "Observable query subscription limit exceeded.")

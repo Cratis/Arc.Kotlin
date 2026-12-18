@@ -20,6 +20,7 @@ import io.cratis.arc.metadata.ParameterDescriptor
 import io.cratis.arc.metadata.QueryParameterSource
 import io.cratis.arc.queries.QueryExecutionOptions
 import io.cratis.arc.queries.QueryPaging
+import io.cratis.arc.queries.QueryCallerIdentity
 import io.cratis.arc.queries.QueryPerformer
 import io.cratis.arc.queries.QueryPipeline
 import io.cratis.arc.queries.QueryRequest
@@ -161,6 +162,10 @@ internal class ArcQueryHttpRequestHandler(
             .filter(String::isNotEmpty)
             .distinct()
         val principal = principalFactory.create(request, requiredRoles)
+        // A caller without a usable identity is refused before tenant, headers, paging, sorting or argument parsing.
+        if (!QueryCallerIdentity.canResolve(performer.descriptor, principal)) {
+            return CapturedQueryRequest.Completed(correlationId, QueryResult.unauthorized<Any?>(correlationId))
+        }
         val tenantId = try {
             tenantResolution.resolve(request, principal).value
         } catch (_: TenantResolutionRequiredException) {
@@ -335,7 +340,9 @@ internal class ArcQueryRequestBinder(
     fun fromGet(request: HttpServletRequest, performer: QueryPerformer): QueryRequest =
         fromParameters(request.argumentParameters(), performer)
 
-    fun fromParameters(parameters: Map<String, List<String>>, performer: QueryPerformer): QueryRequest {
+    fun fromParameters(rawParameters: Map<String, List<String>>, performer: QueryPerformer): QueryRequest {
+        // A spoofed caller-identity key is discarded before anything can read, validate or reject it.
+        val parameters = rawParameters.filterKeys { !QueryCallerIdentity.isCallerIdentityKey(performer.descriptor, it) }
         val supplied = caseInsensitiveEntries(parameters.entries.map { entry -> entry.key to entry.value })
         val clientParameters = performer.descriptor.parameters.filter { parameter ->
             parameter.source == QueryParameterSource.CLIENT && !isReserved(parameter.name)
@@ -365,7 +372,9 @@ internal class ArcQueryRequestBinder(
 
     fun fromSubscription(request: ObservableQuerySubscriptionRequest, performer: QueryPerformer): QueryRequest {
         val arguments = linkedMapOf<String, Any?>()
-        val suppliedArguments = caseInsensitiveEntries(request.arguments.orEmpty().entries.map { entry ->
+        val suppliedArguments = caseInsensitiveEntries(request.arguments.orEmpty().entries.filter { entry ->
+            !QueryCallerIdentity.isCallerIdentityKey(performer.descriptor, entry.key)
+        }.map { entry ->
             entry.key to entry.value
         })
         val clientParameters = performer.descriptor.parameters.filter { parameter ->
@@ -415,7 +424,9 @@ internal class ArcQueryRequestBinder(
             parameter.source == QueryParameterSource.CLIENT
         }
         val suppliedArguments = argumentsNode?.takeUnless(JsonNode::isNull)?.let { node ->
-            caseInsensitiveEntries(node.properties().map { entry -> entry.key to entry.value })
+            caseInsensitiveEntries(node.properties().filter { entry ->
+                !QueryCallerIdentity.isCallerIdentityKey(performer.descriptor, entry.key)
+            }.map { entry -> entry.key to entry.value })
         }.orEmpty()
         if (suppliedArguments.keys.any { name ->
                 performer.descriptor.parameters.none { it.name.equals(name, ignoreCase = true) }

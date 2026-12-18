@@ -88,6 +88,25 @@ internal class IntrospectionServiceTest {
     }
 
     @Test
+    fun `caller identity parameters are absent from introspection parameters and argument schema`() {
+        val queries = ConcurrentQueryPerformerRegistry()
+        queries.register(
+            query(
+                "io.example.Model.mine",
+                parameters = listOf(
+                    ParameterDescriptor("count", TypeShapeDescriptor.value("kotlin.Int"), QueryParameterSource.CLIENT),
+                    ParameterDescriptor("callerId", TypeShapeDescriptor.value("kotlin.String"), QueryParameterSource.CALLER_IDENTITY_ID)
+                )
+            )
+        )
+        val metadata = DefaultIntrospectionService(ConcurrentCommandHandlerRegistry(), queries).queries.single()
+
+        assertEquals(listOf("count"), metadata.parameters.map { it.name })
+        assertFalse(metadata.argumentsSchema["properties"].has("callerId"))
+        assertFalse(metadata.argumentsSchema["required"].values().map(JsonNode::stringValue).contains("callerId"))
+    }
+
+    @Test
     fun `command schemas classify direct and enumerable terminal textual scalars as strings`() {
         val commands = ConcurrentCommandHandlerRegistry()
         commands.register(command(ACommand::class.java, "ACommand", terminalTextualProperties()))

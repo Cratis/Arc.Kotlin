@@ -101,12 +101,14 @@ final class TypeShapeMetadataJavaConformanceTest {
 
     @Test
     void everyParameterSourceIsAnOrdinaryJavaEnumValue() {
-        assertEquals(5, QueryParameterSource.values().length);
+        assertEquals(7, QueryParameterSource.values().length);
         assertEquals(QueryParameterSource.CLIENT, QueryParameterSource.valueOf("CLIENT"));
         assertEquals(QueryParameterSource.SERVICE, QueryParameterSource.valueOf("SERVICE"));
         assertEquals(QueryParameterSource.QUERY_REQUEST, QueryParameterSource.valueOf("QUERY_REQUEST"));
         assertEquals(QueryParameterSource.QUERY_CONTEXT, QueryParameterSource.valueOf("QUERY_CONTEXT"));
         assertEquals(QueryParameterSource.HOST_ADAPTER, QueryParameterSource.valueOf("HOST_ADAPTER"));
+        assertEquals(QueryParameterSource.CALLER_IDENTITY_ID, QueryParameterSource.valueOf("CALLER_IDENTITY_ID"));
+        assertEquals(QueryParameterSource.CALLER_IDENTITY_USER_NAME, QueryParameterSource.valueOf("CALLER_IDENTITY_USER_NAME"));
     }
 
     @Test

@@ -34,6 +34,7 @@ import io.cratis.arc.queries.QueryExecutionOptions
 import io.cratis.arc.queries.QueryHealthTracker
 import io.cratis.arc.queries.QueryPerformer
 import io.cratis.arc.queries.QueryPerformerRegistry
+import io.cratis.arc.queries.QueryCallerIdentity
 import io.cratis.arc.queries.QueryRequest
 import io.cratis.arc.queries.QuerySubscriptionClientInfo
 import io.cratis.arc.queries.QuerySubscriptionMetadata
@@ -141,6 +142,7 @@ public class ArcObservableQueryTransport internal constructor(
         performer: QueryPerformer? = null
     ): ArcObservableHandshake {
         val principal = principalFactory.create(request, requiredRoles(performer))
+        if (performer != null) requireCallerIdentity(performer, principal)
         val tenantId = tenantResolution.resolve(request, principal).value
         return ArcObservableHandshake(
             principal,
@@ -156,8 +158,9 @@ public class ArcObservableQueryTransport internal constructor(
         )
     }
 
-    internal fun createDirectRequest(handshake: ArcObservableHandshake, performer: QueryPerformer): CapturedObservableQuery =
-        captured(
+    internal fun createDirectRequest(handshake: ArcObservableHandshake, performer: QueryPerformer): CapturedObservableQuery {
+        requireCallerIdentity(performer, handshake.principal)
+        return captured(
             handshake.principal,
             handshake.tenantId,
             requestBinder.fromParameters(handshake.parameters, performer),
@@ -166,6 +169,11 @@ public class ArcObservableQueryTransport internal constructor(
                 handshake.allowedValidationSeverity, performer, properties.command,
             )
         )
+    }
+
+    private fun requireCallerIdentity(performer: QueryPerformer, principal: ArcPrincipal) {
+        if (!QueryCallerIdentity.canResolve(performer.descriptor, principal)) throw CallerIdentityRefusedException()
+    }
 
     internal suspend fun open(captured: CapturedObservableQuery, transferMode: ObservableQueryTransferMode): ObservableQueryOpenResult =
         pipeline.open(captured.request, captured.options, transferMode)
@@ -236,9 +244,14 @@ public class ArcObservableQueryTransport internal constructor(
         request: ObservableQuerySubscriptionRequest,
         subscriptionHandshake: ArcObservableHandshake
     ): HubSubscribeResult {
+        // A caller-identity query refuses an unidentified caller before any other subscription value is judged.
+        val known = if (request.queryName.isBlank()) null else performers.find(FullyQualifiedQueryName(request.queryName))
+        if (known != null && !QueryCallerIdentity.canResolve(known.descriptor, subscriptionHandshake.principal)) {
+            return HubSubscribeResult.UNAUTHORIZED
+        }
         if (!ObservableQuerySubscriptionRevision.isValid(revision)) return HubSubscribeResult.MALFORMED
         if (queryId.isBlank() || request.queryName.isBlank()) return HubSubscribeResult.MALFORMED
-        val performer = performers.find(FullyQualifiedQueryName(request.queryName)) ?: run {
+        val performer = known ?: run {
             connection.send(error(queryId, revision, "No performer found for query ${request.queryName}"))
             return HubSubscribeResult.ACCEPTED
         }
@@ -342,6 +355,9 @@ public class ArcObservableQueryTransport internal constructor(
         } catch (_: TenantAccessDeniedException) {
             writeResult(response, QueryResult.unauthorized<Any?>(correlationId))
             return
+        } catch (_: CallerIdentityRefusedException) {
+            writeResult(response, QueryResult.unauthorized<Any?>(correlationId))
+            return
         } catch (exception: ArcRequestBodyTooLargeException) {
             writeResult(response, malformedQueryResult(correlationId, request.isLocalized()), HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE)
             return
@@ -417,6 +433,10 @@ public class ArcObservableQueryTransport internal constructor(
         val captured = try {
             capture(request, performer, correlationId)
         } catch (_: TenantAccessDeniedException) {
+            lease.close()
+            response.status = HttpServletResponse.SC_FORBIDDEN
+            return
+        } catch (_: CallerIdentityRefusedException) {
             lease.close()
             response.status = HttpServletResponse.SC_FORBIDDEN
             return
@@ -558,6 +578,9 @@ public class ArcObservableQueryTransport internal constructor(
         } catch (_: TenantAccessDeniedException) {
             response.status = HttpServletResponse.SC_FORBIDDEN
             return
+        } catch (_: CallerIdentityRefusedException) {
+            response.status = HttpServletResponse.SC_FORBIDDEN
+            return
         } catch (_: TenantResolutionRequiredException) {
             response.status = HttpServletResponse.SC_BAD_REQUEST
             return
@@ -572,6 +595,7 @@ public class ArcObservableQueryTransport internal constructor(
             null -> HttpServletResponse.SC_NOT_FOUND
             HubSubscribeResult.ACCEPTED -> HttpServletResponse.SC_OK
             HubSubscribeResult.MALFORMED -> HttpServletResponse.SC_BAD_REQUEST
+            HubSubscribeResult.UNAUTHORIZED -> HttpServletResponse.SC_FORBIDDEN
             HubSubscribeResult.OVERLOADED -> 429
             HubSubscribeResult.UNAVAILABLE -> HttpServletResponse.SC_SERVICE_UNAVAILABLE
         }
@@ -668,6 +692,7 @@ public class ArcObservableQueryTransport internal constructor(
 
     private fun capture(request: HttpServletRequest, performer: QueryPerformer, correlationId: UUID): CapturedObservableQuery {
         val principal = principalFactory.create(request, requiredRoles(performer))
+        requireCallerIdentity(performer, principal)
         val queryRequest = if (request.method.equals("QUERY", ignoreCase = true)) {
             requestBinder.fromQuery(performer, boundedRequestBody(request, properties.maximumRequestBodyBytes))
         } else {
@@ -802,7 +827,7 @@ public class ArcObservableQueryTransport internal constructor(
         message
     )
 
-    private fun unauthorized(queryId: String, revision: Long?) = ObservableQueryHubMessage(
+    internal fun unauthorized(queryId: String, revision: Long?) = ObservableQueryHubMessage(
         ObservableQueryHubMessageType.Unauthorized,
         queryId,
         revision
@@ -903,7 +928,10 @@ internal data class ArcObservableHandshake(
             rehearsalContext[RehearsalCoroutineContext]?.rehearsal?.name == other.rehearsalContext[RehearsalCoroutineContext]?.rehearsal?.name
 }
 
-internal enum class HubSubscribeResult { ACCEPTED, MALFORMED, OVERLOADED, UNAVAILABLE }
+/** Raised when a caller-identity query is requested by a caller without a usable identity. Always unauthorized. */
+internal class CallerIdentityRefusedException : RuntimeException("The caller identity is not available.")
+
+internal enum class HubSubscribeResult { ACCEPTED, MALFORMED, OVERLOADED, UNAVAILABLE, UNAUTHORIZED }
 
 internal class ArcHubConnection(
     val id: String,
