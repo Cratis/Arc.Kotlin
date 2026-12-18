@@ -201,7 +201,8 @@ public class ArcObservableQueryTransport internal constructor(
      */
     internal fun readSubscription(payload: Any?, principal: ArcPrincipal): SubscriptionRead {
         val raw = payload as? Map<*, *> ?: return parsed(payload)
-        val queryName = raw.entries.firstOrNull { (it.key as? String).equals("queryName", ignoreCase = true) }?.value as? String
+        // The exact key the decoder binds, so the identity check and the decoded request always name the same query.
+        val queryName = raw["queryName"] as? String
         val performer = queryName?.takeIf { it.isNotBlank() }?.let { performers.find(FullyQualifiedQueryName(it)) }
             ?: return parsed(payload)
         if (!QueryCallerIdentity.isDeclaredBy(performer.descriptor)) return parsed(payload)

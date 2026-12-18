@@ -4,6 +4,7 @@
 package io.cratis.arc.springboot
 
 import io.cratis.arc.artifacts.ArcArtifactModule
+import io.cratis.arc.authentication.AuthenticationFailureReason
 import io.cratis.arc.authentication.AuthenticationHandler
 import io.cratis.arc.authentication.AuthenticationResult
 import io.cratis.arc.authorization.ArcPrincipal
@@ -154,6 +155,14 @@ internal class ArcCallerIdentityHostingTests {
     }
 
     @Test
+    fun `GET keeps rejected credentials terminal with 401 on a protected caller identity query`() {
+        val response = get(PROTECTED_ROUTE, REJECTED)
+
+        assertEquals(401, response.statusCode(), response.body())
+        assertEquals(0, CallerFixture.invocations.get())
+    }
+
+    @Test
     fun `GET serves an authenticated caller of a protected caller identity query`() {
         val response = get(PROTECTED_ROUTE, FULL)
 
@@ -278,6 +287,19 @@ internal class ArcCallerIdentityHostingTests {
         socket.send(subscribeFrame("q-obj", """{"count":1,"callerId":{"nested":[1]}}""", OBSERVABLE_NAME))
         val result = socket.await { it.path("type").stringValue() == "QueryResult" && it.path("queryId").stringValue() == "q-obj" }
         assertEquals("authenticated-id|pref", result.path("payload").path("data").path(0).path("value").stringValue())
+    }
+
+    @Test
+    fun `WebSocket hub checks identity for the query the decoder binds, not a differently cased decoy name`() {
+        val anonymous = openSocket(HUB_WS_ROUTE, null)
+        anonymous.await { it.path("type").stringValue() == "Connected" }
+        anonymous.send(
+            """{"type":"Subscribe","queryId":"q-decoy","revision":1,"payload":{"QueryName":"io.cratis.Nothing.missing","queryName":"$OBSERVABLE_NAME","transferMode":"full","arguments":{"callerId":{"nested":1}}}}"""
+        )
+        val answer = anonymous.await { it.path("queryId").stringValue() == "q-decoy" }
+
+        assertEquals("Unauthorized", answer.path("type").stringValue(), answer.toString())
+        assertEquals(0, CallerFixture.invocations.get())
     }
 
     @Test
@@ -434,6 +456,7 @@ internal class ArcCallerIdentityHostingTests {
                 PADDED -> AuthenticationResult.succeeded(principal("alice", "sub" to "  padded-id  "))
                 NO_SUB -> AuthenticationResult.succeeded(principal("alice"))
                 BLANK_SUB -> AuthenticationResult.succeeded(principal("alice", "sub" to "   "))
+                REJECTED -> AuthenticationResult.failed(AuthenticationFailureReason.of("rejected"))
                 else -> AuthenticationResult.ANONYMOUS
             }
         }
@@ -447,6 +470,7 @@ internal class ArcCallerIdentityHostingTests {
         const val PADDED = "Bearer padded"
         const val NO_SUB = "Bearer no-sub"
         const val BLANK_SUB = "Bearer blank-sub"
+        const val REJECTED = "Bearer rejected"
         const val HTTP_ROUTE = "/api/fixtures/caller-http"
         const val PROTECTED_ROUTE = "/api/fixtures/caller-protected"
         const val OBSERVABLE_ROUTE = "/api/fixtures/caller-observable"

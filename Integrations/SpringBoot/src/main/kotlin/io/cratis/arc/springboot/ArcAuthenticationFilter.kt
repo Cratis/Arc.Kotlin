@@ -77,8 +77,9 @@ internal class ArcAuthenticationFilter(
             return
         }
         if (!httpRequest.isAsyncSupported) {
+            // Arc cannot authenticate here, so a caller-identity query has no identity to read: refused with 403, fail closed.
             if (endpoint.callerIdentityQuery != null) {
-                chain.doFilter(request, response)
+                writeForbidden(httpResponse, correlationId.toString())
                 return
             }
             writeUnauthorized(httpResponse, correlationId.toString())
@@ -93,7 +94,9 @@ internal class ArcAuthenticationFilter(
                 val result = authentication.handleAuthentication(context)
                 httpRequest.setAttribute(ArcAuthenticationAttributes.RESULT, result)
                 result.principal?.let { httpRequest.setAttribute(ArcAuthenticationAttributes.PRINCIPAL, it) }
-                if (result.isAuthenticated || endpoint.allowAnonymous || endpoint.callerIdentityQuery != null) {
+                // An anonymous caller of a caller-identity query is dispatched to be refused with 403; rejected credentials stay terminal.
+                val anonymousCallerIdentityQuery = endpoint.callerIdentityQuery != null && result.failure == null
+                if (result.isAuthenticated || endpoint.allowAnonymous || anonymousCallerIdentityQuery) {
                     httpRequest.setAttribute(AUTHENTICATION_DISPATCHED_ATTRIBUTE, true)
                     asyncContext.dispatch()
                 } else {
@@ -148,6 +151,13 @@ internal class ArcAuthenticationFilter(
         response.characterEncoding = StandardCharsets.UTF_8.name()
         response.writer.write(SERVICE_UNAVAILABLE_RESPONSE)
         response.writer.flush()
+    }
+
+    private fun writeForbidden(response: HttpServletResponse, correlationId: String) {
+        if (response.isCommitted) return
+        response.reset()
+        response.setHeader(properties.correlationHeader, correlationId)
+        response.status = HttpServletResponse.SC_FORBIDDEN
     }
 
     private fun writeUnauthorized(response: HttpServletResponse, correlationId: String) {
