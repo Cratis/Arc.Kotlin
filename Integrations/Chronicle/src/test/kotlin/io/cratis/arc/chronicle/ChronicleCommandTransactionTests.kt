@@ -300,7 +300,7 @@ internal class ChronicleCommandTransactionTests {
     }
 
     private fun fixture(command: TransactionalCommand): Fixture {
-        val eventLog = mockk<IEventLog>()
+        val eventLog = emptyEventLog()
         val eventStore = mockk<IEventStore>()
         every { eventStore.namespace } returns "default"
         every { eventStore.eventLog } returns eventLog

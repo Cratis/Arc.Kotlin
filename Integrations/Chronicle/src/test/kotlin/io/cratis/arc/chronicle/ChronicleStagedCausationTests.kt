@@ -19,6 +19,7 @@ import io.cratis.chronicle.auditing.Causation
 import io.cratis.chronicle.auditing.CausationType
 import io.cratis.chronicle.eventSequences.EventForEventSourceId
 import io.cratis.chronicle.eventSequences.EventLog
+import io.cratis.chronicle.eventSequences.EventSequenceNumber
 import io.cratis.chronicle.events.EventType
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -120,6 +121,11 @@ internal class ChronicleStagedCausationTests {
     ): Fixture {
         val request = slot<Sequences.AppendManyForEventSourcesRequest>()
         val stub = mockk<EventSequencesGrpcKt.EventSequencesCoroutineStub>()
+        coEvery { stub.tailSequenceNumber(any(), any()) } returns
+            Sequences.QueryResult_EventSequenceTailResponse.newBuilder()
+                .setIsAuthorized(true)
+                .setData(Sequences.EventSequenceTailResponse.newBuilder().setSequenceNumber(EventSequenceNumber.unavailable.value))
+                .build()
         coEvery { stub.appendManyForEventSources(capture(request), any()) } returns response
         val log = EventLog("fixture", "default", stub, unitOfWorkManager = mockk())
         val store = mockk<IEventStore>()

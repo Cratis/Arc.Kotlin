@@ -37,20 +37,18 @@ public class AuthorizationManifestService(
     private val introspection: IntrospectionService,
     private val declared: () -> List<Role> = { emptyList() }
 ) {
-    /** The manifest as of now. Declaring one role twice with different content throws. */
+    /** The manifest as of now. A self-carried role or conflicting declarations throw. */
     public fun manifest(): AuthorizationManifest {
         val roles = linkedMapOf<String, RoleDeclaration>()
         declared().map(Role::declaration).forEach { declaration ->
+            require(declaration.name !in declaration.carries) { "The role '${declaration.name}' carries itself." }
             val existing = roles[declaration.name]
             require(existing == null || existing == declaration) {
                 "The role '${declaration.name}' is declared more than once with different descriptions, carried roles or operator restriction."
             }
             roles[declaration.name] = declaration
         }
-        val commands = introspection.commands.map { command ->
-            val name = if (command.namespace.isEmpty()) command.name else "${command.namespace}.${command.name}"
-            operation(COMMAND, name, command.authorization)
-        }
+        val commands = introspection.commands.map { command -> operation(COMMAND, command.type, command.authorization) }
         val queries = introspection.queries.map { query -> operation(QUERY, query.fullyQualifiedName, query.authorization) }
         val operations = (commands + queries).sortedWith(compareBy<OperationAuthorization>({ it.kind }, { it.name }))
         operations.flatMap { it.roles }.forEach { roles.getOrPut(it) { RoleDeclaration(it) } }
