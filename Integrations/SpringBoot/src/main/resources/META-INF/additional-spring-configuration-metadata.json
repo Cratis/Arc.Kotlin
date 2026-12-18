@@ -48,6 +48,18 @@
   ],
   "properties": [
     {
+      "name": "cratis.arc.introspection.enabled",
+      "type": "java.lang.Boolean",
+      "defaultValue": true,
+      "description": "Whether the command and query catalogs and the authorization manifest are mapped. Does not control identity discovery."
+    },
+    {
+      "name": "cratis.arc.introspection.roles",
+      "type": "java.lang.String",
+      "defaultValue": null,
+      "description": "Comma-separated discovery roles. When set, callers must be authenticated and have at least one role to read the catalogs or manifest. When unset, catalogs remain anonymous and the manifest requires authentication outside Development."
+    },
+    {
       "name": "cratis.arc.switching.allow-tenant-switching",
       "type": "java.lang.Boolean",
       "defaultValue": false,

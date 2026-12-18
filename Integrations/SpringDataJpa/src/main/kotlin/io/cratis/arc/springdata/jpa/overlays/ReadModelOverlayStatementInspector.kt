@@ -15,6 +15,7 @@ import java.util.function.BiFunction
 import java.util.function.Supplier
 import javax.sql.DataSource
 import org.hibernate.resource.jdbc.spi.StatementInspector
+import org.springframework.jdbc.datasource.DataSourceUtils
 
 /**
  * A Hibernate [StatementInspector] that makes queries in a rehearsal or branch read the rehearsal's or branch's rows on
@@ -26,8 +27,9 @@ import org.hibernate.resource.jdbc.spi.StatementInspector
  * on production's tables, Chronicle writes the read models of a rehearsal or branch itself.
  *
  * Chronicle creates the table of a rehearsal or branch the first time it projects into it. Before each query in a
- * rehearsal or branch the inspector asks the database, through [dataSource], which of the tables exist, which columns
- * the production table has and which its key is, and reads only the layers that exist. A table without a primary key
+ * rehearsal or branch the inspector asks the database, using the Spring transaction's connection when bound to
+ * [dataSource], which of the tables exist, which columns the production table has and which its key is, and reads only
+ * the layers that exist. A table without a primary key
  * cannot be overlaid and is read from production. A branch of production reads production at its fork point when the
  * table has Chronicle's `__lastHandledEventSequenceNumber` column.
  *
@@ -56,7 +58,10 @@ public class ReadModelOverlayStatementInspector @JvmOverloads constructor(
         val references = TABLE_REFERENCE.findAll(sql).toList()
         if (references.isEmpty()) return sql
         return try {
-            dataSource.connection.use { connection -> rewrite(sql, references, current, connection) }
+            val connection = DataSourceUtils.doGetConnection(dataSource)
+            AutoCloseable { DataSourceUtils.doReleaseConnection(connection, dataSource) }.use {
+                rewrite(sql, references, current, connection)
+            }
         } catch (exception: java.sql.SQLException) {
             throw IllegalStateException("The query could not be read through the read model overlay '$current'.", exception)
         }

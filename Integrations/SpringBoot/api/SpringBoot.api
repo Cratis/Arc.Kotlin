@@ -151,6 +151,14 @@ public final class io/cratis/arc/springboot/ArcForwardedIdentityProperties$V2 {
 	public fun setRealmIssuer (Ljava/lang/String;)V
 }
 
+public final class io/cratis/arc/springboot/ArcIntrospectionProperties {
+	public fun <init> ()V
+	public fun getRoles ()Ljava/lang/String;
+	public fun isEnabled ()Z
+	public fun setEnabled (Z)V
+	public fun setRoles (Ljava/lang/String;)V
+}
+
 public final class io/cratis/arc/springboot/ArcObservableQueryTransport : java/lang/AutoCloseable {
 	public fun close ()V
 }
@@ -222,6 +230,7 @@ public final class io/cratis/arc/springboot/ArcProperties {
 	public fun getEndpoints ()Lio/cratis/arc/springboot/ArcProperties$EndpointProperties;
 	public fun getExposeExceptionDetails ()Ljava/lang/Boolean;
 	public fun getIdentityCookieSecurePolicy ()Lio/cratis/arc/springboot/IdentityCookieSecurePolicy;
+	public fun getIntrospection ()Lio/cratis/arc/springboot/ArcIntrospectionProperties;
 	public fun getMaximumRequestBodyBytes ()J
 	public fun getObservableQueries ()Lio/cratis/arc/springboot/ArcProperties$ObservableQueryProperties;
 	public fun getOverloadRetryAfterSeconds ()I
@@ -238,6 +247,7 @@ public final class io/cratis/arc/springboot/ArcProperties {
 	public fun setEndpoints (Lio/cratis/arc/springboot/ArcProperties$EndpointProperties;)V
 	public fun setExposeExceptionDetails (Ljava/lang/Boolean;)V
 	public fun setIdentityCookieSecurePolicy (Lio/cratis/arc/springboot/IdentityCookieSecurePolicy;)V
+	public fun setIntrospection (Lio/cratis/arc/springboot/ArcIntrospectionProperties;)V
 	public fun setMaximumRequestBodyBytes (J)V
 	public fun setObservableQueries (Lio/cratis/arc/springboot/ArcProperties$ObservableQueryProperties;)V
 	public fun setOverloadRetryAfterSeconds (I)V

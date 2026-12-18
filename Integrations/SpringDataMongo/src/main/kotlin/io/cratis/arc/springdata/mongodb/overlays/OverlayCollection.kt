@@ -16,6 +16,7 @@ import com.mongodb.client.model.EstimatedDocumentCountOptions
 import io.cratis.arc.rehearsals.readmodels.ReadModelOverlay
 import java.lang.reflect.InvocationHandler
 import java.lang.reflect.Method
+import java.lang.reflect.Proxy
 import java.util.concurrent.TimeUnit
 import org.bson.BsonArray
 import org.bson.BsonDocument
@@ -111,6 +112,13 @@ internal class OverlayCollection(
         }
     }
 
+    private fun tombstoneWatches(): List<OverlayTombstoneWatch> = sources.overlay.get().layers
+        .mapNotNull { sources.tombstones.location(database, it) }
+        .groupBy { it.databaseName }
+        .map { (databaseName, collections) ->
+            OverlayTombstoneWatch({ sources.databaseNamed.apply(databaseName) }, collections.toSet())
+        }
+
     internal fun stagesFor(overlay: ReadModelOverlay, session: ClientSession?): List<BsonDocument> {
         val name = collection.namespace.collectionName
         val removed = overlay.layers.map { layer ->
@@ -150,6 +158,14 @@ internal class OverlayCollection(
     internal companion object {
         const val COUNT_FIELD: String = "count"
         const val VALUE_FIELD: String = "value"
+
+        // The driver's watch iterable owns a single cursor. Arc observations open the event-store streams separately.
+        fun tombstoneWatches(collection: MongoCollection<*>): List<OverlayTombstoneWatch> =
+            if (MongoReadModelOverlays.isWrapped(collection)) {
+                (Proxy.getInvocationHandler(collection) as OverlayCollection).tombstoneWatches()
+            } else {
+                emptyList()
+            }
     }
 }
 
