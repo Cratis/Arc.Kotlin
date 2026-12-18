@@ -30,6 +30,11 @@ public final class io/cratis/arc/chronicle/ChronicleCommandExecutionScope : io/c
 	public fun complete (Lio/cratis/arc/commands/CommandContext;Lio/cratis/arc/results/CommandResult;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
+public final class io/cratis/arc/chronicle/ChronicleCommandResponsePreflight : io/cratis/arc/commands/CommandResponsePreflight {
+	public fun <init> ()V
+	public fun refusal (Lio/cratis/arc/commands/CommandContext;Ljava/util/List;)Ljava/lang/String;
+}
+
 public final class io/cratis/arc/chronicle/ChronicleCommandResponseValueHandler : io/cratis/arc/commands/CommandResponseValueHandler {
 	public fun <init> (Lio/cratis/arc/chronicle/TenantEventStoreResolver;Lio/cratis/arc/commands/CommandHandlerRegistry;)V
 	public fun <init> (Lio/cratis/arc/chronicle/TenantEventStoreResolver;Lio/cratis/arc/commands/CommandHandlerRegistry;Lio/cratis/arc/chronicle/ChronicleCommandTransaction;)V
