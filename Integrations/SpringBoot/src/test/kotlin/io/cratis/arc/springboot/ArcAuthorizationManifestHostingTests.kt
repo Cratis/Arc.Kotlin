@@ -15,6 +15,8 @@ import java.net.http.HttpResponse
 import java.time.Duration
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration
 import org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
@@ -39,8 +41,8 @@ internal class ArcAuthorizationManifestHostingTests {
 
     private val http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(5)).build()
 
-    private fun get(token: String?): HttpResponse<String> {
-        val request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:$port/.cratis/authorization"))
+    private fun get(token: String?, route: String = "/.cratis/authorization"): HttpResponse<String> {
+        val request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:$port$route"))
             .GET()
             .timeout(Duration.ofSeconds(10))
         token?.let { request.header("Authorization", "Bearer $it") }
@@ -50,6 +52,12 @@ internal class ArcAuthorizationManifestHostingTests {
     @Test
     fun `the manifest needs a caller that is signed in outside Development`() {
         assertEquals(401, get(null).statusCode())
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["/.cratis/commands", "/.cratis/queries"])
+    fun `catalogs remain anonymously accessible by default outside Development`(route: String) {
+        assertEquals(200, get(null, route).statusCode())
     }
 
     @Test
