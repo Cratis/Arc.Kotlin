@@ -16,7 +16,6 @@ import io.cratis.arc.springdata.jpa.JpaCommandExecutionScope
 import io.cratis.arc.springdata.mongodb.MongoCommandExecutionScope
 import io.cratis.chronicle.IEventStore
 import io.cratis.chronicle.eventSequences.EventForEventSourceId
-import io.cratis.chronicle.eventSequences.IEventLog
 import io.cratis.chronicle.eventSequences.concurrency.ConcurrencyScope
 import io.cratis.chronicle.events.EventType
 import io.mockk.coEvery
@@ -100,7 +99,7 @@ internal class ChronicleCommandScopeOrderingTests {
         val mongoManager: MongoTransactionManager = mockk(relaxed = true) {
             every { getTransaction(any()) } returns mongoStatus
         }
-        val eventLog: IEventLog = mockk()
+        val eventLog = emptyEventLog()
         private val eventStore: IEventStore = mockk<IEventStore>().also { store ->
             every { store.namespace } returns "default"
             every { store.eventLog } returns eventLog

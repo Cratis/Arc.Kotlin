@@ -21,12 +21,24 @@ import kotlinx.coroutines.CancellationException
  * Manually constructed contexts must capture or explicitly supply that key for plain events; routing never resolves it again.
  * A command running in a rehearsal appends to the rehearsal's event store, through [rehearsals].
  */
-public class ChronicleCommandResponseValueHandler @JvmOverloads constructor(
+public class ChronicleCommandResponseValueHandler(
     private val eventStoreResolver: TenantEventStoreResolver,
     private val commandHandlers: CommandHandlerRegistry,
     private val transactions: ChronicleCommandTransaction?,
-    private val rehearsals: ChronicleRehearsals = ChronicleRehearsals()
+    private val rehearsals: ChronicleRehearsals,
+    concurrencyScopeStrategy: ConcurrencyScopeStrategy
 ) : CommandResponseValueHandler {
+    private val concurrencyScopes = CommandConcurrencyScopeBuilder(concurrencyScopeStrategy)
+
+    /** Creates a handler with the default optimistic concurrency strategy. */
+    @JvmOverloads
+    public constructor(
+        eventStoreResolver: TenantEventStoreResolver,
+        commandHandlers: CommandHandlerRegistry,
+        transactions: ChronicleCommandTransaction?,
+        rehearsals: ChronicleRehearsals = ChronicleRehearsals()
+    ) : this(eventStoreResolver, commandHandlers, transactions, rehearsals, OptimisticCommandConcurrencyScopeStrategy)
+
     /** Creates a handler without transactional enrollment. */
     public constructor(
         eventStoreResolver: TenantEventStoreResolver,
@@ -77,15 +89,17 @@ public class ChronicleCommandResponseValueHandler @JvmOverloads constructor(
         val eventSourceId = context.commandKey.toChronicleKey()
             ?: return missingCommandKey(context)
         val routedEvents = events.map { event -> EventForEventSourceId(eventSourceId, event) }
+        val eventLog = eventStore.eventLog
+        val scopes = concurrencyScopes.build(context, eventLog, routedEvents)
         if (transactions != null) {
-            transactions.enroll(context, eventStore, routedEvents)
+            transactions.enrollWithImplicitScopes(context, eventStore, routedEvents, scopes)
             return CommandResult.success(context.correlationId)
         }
-        val appendOptions = context.toChronicleAppendOptions()
+        val appendOptions = context.toChronicleAppendOptions(scopes[eventSourceId])
         val results = if (events.size == 1) {
-            listOf(eventStore.eventLog.append(eventSourceId, events.single(), appendOptions))
+            listOf(eventLog.append(eventSourceId, events.single(), appendOptions))
         } else {
-            eventStore.eventLog.appendMany(eventSourceId, events, appendOptions)
+            eventLog.appendMany(eventSourceId, events, appendOptions)
         }
         return appendResultsToCommandResult(context, results, events.size)
     }
@@ -115,13 +129,15 @@ public class ChronicleCommandResponseValueHandler @JvmOverloads constructor(
         if (events.any { !it.eventSourceId.isValidEventSourceId() }) {
             return invalidEventSourceId(context, "eventSourceId")
         }
+        val eventLog = eventStore.eventLog
+        val scopes = concurrencyScopes.build(context, eventLog, events)
         if (transactions != null) {
-            transactions.enroll(context, eventStore, events)
+            transactions.enrollWithImplicitScopes(context, eventStore, events, scopes)
             return CommandResult.success(context.correlationId)
         }
-        val results = eventStore.eventLog.appendMany(
+        val results = eventLog.appendMany(
             events = context.withChronicleCausation(events),
-            concurrencyScopes = emptyMap(),
+            concurrencyScopes = scopes,
             correlationId = context.correlationId
         )
         return appendResultsToCommandResult(context, results, events.size)

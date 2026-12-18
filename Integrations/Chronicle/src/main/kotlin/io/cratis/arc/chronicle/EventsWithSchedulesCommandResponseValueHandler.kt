@@ -17,11 +17,22 @@ import kotlinx.coroutines.CancellationException
  * Appends [EventsWithSchedules] as one atomic Chronicle batch: the events now and the schedules with them, so they exist
  * together or not at all. A command running in a rehearsal appends to the rehearsal's event store, through [rehearsals].
  */
-public class EventsWithSchedulesCommandResponseValueHandler @JvmOverloads constructor(
+public class EventsWithSchedulesCommandResponseValueHandler(
     private val eventStoreResolver: TenantEventStoreResolver,
-    private val transactions: ChronicleCommandTransaction? = null,
-    private val rehearsals: ChronicleRehearsals = ChronicleRehearsals()
+    private val transactions: ChronicleCommandTransaction?,
+    private val rehearsals: ChronicleRehearsals,
+    concurrencyScopeStrategy: ConcurrencyScopeStrategy
 ) : CommandResponseValueHandler {
+    private val concurrencyScopes = CommandConcurrencyScopeBuilder(concurrencyScopeStrategy)
+
+    /** Creates a handler with the default optimistic concurrency strategy. */
+    @JvmOverloads
+    public constructor(
+        eventStoreResolver: TenantEventStoreResolver,
+        transactions: ChronicleCommandTransaction? = null,
+        rehearsals: ChronicleRehearsals = ChronicleRehearsals()
+    ) : this(eventStoreResolver, transactions, rehearsals, OptimisticCommandConcurrencyScopeStrategy)
+
     override fun canHandle(context: CommandContext, value: Any): Boolean = value is EventsWithSchedules
 
     override suspend fun handle(context: CommandContext, value: Any): CommandResult<*> {
@@ -38,14 +49,16 @@ public class EventsWithSchedulesCommandResponseValueHandler @JvmOverloads constr
             return invalidResponse(context)
         }
         val eventStore = resolveEventStore(context) ?: return eventStoreUnavailable(context)
+        val eventLog = eventStore.eventLog
+        val scopes = concurrencyScopes.build(context, eventLog, response.events)
         if (transactions != null) {
-            transactions.enroll(context, eventStore, response.events, emptyMap(), response.schedules)
+            transactions.enrollWithImplicitScopes(context, eventStore, response.events, scopes, response.schedules)
             return CommandResult.success(context.correlationId)
         }
-        val result = eventStore.eventLog.appendManyWithSchedules(
+        val result = eventLog.appendManyWithSchedules(
             context.withChronicleCausation(response.events),
             response.schedules.map { it.copy(event = context.withChronicleCausation(listOf(it.event)).single()) },
-            emptyMap(),
+            scopes,
             context.correlationId
         )
         return scheduledAppendToCommandResult(context, result, response.events.size)

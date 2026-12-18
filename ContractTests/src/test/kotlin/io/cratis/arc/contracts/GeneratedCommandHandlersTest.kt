@@ -456,6 +456,7 @@ internal class GeneratedCommandHandlersTest {
     @Test
     fun `generated routed collections execute through Chronicle transaction without client leakage`() = runBlocking {
         val eventLog = mockk<IEventLog>()
+        coEvery { eventLog.getTailSequenceNumber(any()) } returns EventSequenceNumber.unavailable
         val eventStore = mockk<IEventStore>()
         every { eventStore.namespace } returns "default"
         every { eventStore.eventLog } returns eventLog

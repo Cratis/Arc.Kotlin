@@ -193,8 +193,6 @@ private class ArcAuthenticationEndpointMatcher(
         val connectionAnonymous = AuthenticationEndpoint(true, false)
         val authenticated = AuthenticationEndpoint(false, false)
         val routes = linkedMapOf(
-            RouteKey("GET", COMMANDS_INTROSPECTION_ROUTE) to literalAnonymous,
-            RouteKey("GET", QUERIES_INTROSPECTION_ROUTE) to literalAnonymous,
             RouteKey("GET", QUERY_HEALTH_ROUTE) to authenticated,
             RouteKey("QUERY", QUERY_HEALTH_ROUTE) to authenticated,
             RouteKey("GET", USERS_ROUTE) to literalAnonymous,
@@ -205,12 +203,12 @@ private class ArcAuthenticationEndpointMatcher(
             RouteKey("GET", REHEARSALS_ROUTE) to connectionAnonymous,
             RouteKey("GET", SELECTABLE_REHEARSALS_ROUTE) to authenticated,
             RouteKey("GET", AVAILABILITY_MODEL_ROUTE) to connectionAnonymous,
-            RouteKey("GET", AUTHORIZATION_ROUTE) to connectionAnonymous,
             RouteKey("GET", OBSERVABLE_QUERY_WS_ROUTE) to connectionAnonymous,
             RouteKey("GET", OBSERVABLE_QUERY_SSE_ROUTE) to connectionAnonymous,
             RouteKey("POST", OBSERVABLE_QUERY_SSE_SUBSCRIBE_ROUTE) to connectionAnonymous,
             RouteKey("POST", OBSERVABLE_QUERY_SSE_UNSUBSCRIBE_ROUTE) to connectionAnonymous
         )
+        routes.putAll(introspectionRoutes(literalAnonymous, connectionAnonymous))
         val handlers = commandHandlers.snapshot()
         val commandCounts = handlers.groupingBy { handler ->
             handler.metadata.location.drop(options.segmentsToSkipForRoute).joinToString(".")
@@ -244,14 +242,26 @@ private class ArcAuthenticationEndpointMatcher(
         val routes: Map<RouteKey, AuthenticationEndpoint>
     )
 
+    private fun introspectionRoutes(
+        literalAnonymous: AuthenticationEndpoint,
+        connectionAnonymous: AuthenticationEndpoint,
+    ): Map<RouteKey, AuthenticationEndpoint> {
+        if (!properties.introspection.isEnabled) return emptyMap()
+        // Let the handler enforce discovery access using either Arc or host authentication.
+        val catalogs = if (properties.introspection.roles == null) literalAnonymous else connectionAnonymous
+        return mapOf(
+            RouteKey("GET", COMMANDS_INTROSPECTION_ROUTE) to catalogs,
+            RouteKey("GET", QUERIES_INTROSPECTION_ROUTE) to catalogs,
+            RouteKey("GET", AUTHORIZATION_ROUTE) to connectionAnonymous,
+        )
+    }
+
     private data class RouteKey(val method: String, val path: String)
 }
 
 private data class AuthenticationEndpoint(val allowAnonymous: Boolean, val literalAnonymous: Boolean)
 
 private const val AUTHENTICATION_DISPATCHED_ATTRIBUTE = "io.cratis.arc.springboot.authentication.dispatched"
-private const val COMMANDS_INTROSPECTION_ROUTE = "/.cratis/commands"
-private const val QUERIES_INTROSPECTION_ROUTE = "/.cratis/queries"
 
 /**
  * Observable query health. It reports connection and subscription identifiers, remote addresses, user agents, and

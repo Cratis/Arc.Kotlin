@@ -15,6 +15,7 @@ import org.springframework.core.env.Profiles;
 @ConfigurationProperties("cratis.arc")
 public final class ArcProperties {
     private EndpointProperties endpoints = new EndpointProperties();
+    private ArcIntrospectionProperties introspection = new ArcIntrospectionProperties();
     private String correlationHeader = "X-Correlation-ID";
     private String tenantHeader = "x-cratis-tenant-id";
     private ArcTenancyProperties tenancy = new ArcTenancyProperties();
@@ -39,6 +40,17 @@ public final class ArcProperties {
     /** Sets HTTP endpoint route settings. */
     public void setEndpoints(EndpointProperties value) {
         endpoints = value;
+    }
+
+    /** Gets exposure settings for the command and query catalogs and the authorization manifest. */
+    public ArcIntrospectionProperties getIntrospection() {
+        return introspection;
+    }
+
+    /** Sets exposure settings for the command and query catalogs and the authorization manifest. */
+    public void setIntrospection(ArcIntrospectionProperties value) {
+        if (value == null) throw new IllegalArgumentException("introspection cannot be null.");
+        introspection = value;
     }
 
     /** Gets the request and response header carrying Arc correlation identifiers. */

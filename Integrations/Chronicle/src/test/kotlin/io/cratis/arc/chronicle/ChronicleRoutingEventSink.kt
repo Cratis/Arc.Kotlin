@@ -8,7 +8,6 @@ import io.cratis.chronicle.eventSequences.AppendOptions
 import io.cratis.chronicle.eventSequences.AppendResult
 import io.cratis.chronicle.eventSequences.EventForEventSourceId
 import io.cratis.chronicle.eventSequences.EventSequenceNumber
-import io.cratis.chronicle.eventSequences.IEventLog
 import io.cratis.chronicle.eventSequences.concurrency.ConcurrencyScope
 import io.mockk.coEvery
 import io.mockk.every
@@ -24,7 +23,7 @@ public class ChronicleRoutingEventSink {
     public var appendKind: String? = null
         private set
 
-    private val eventLog = mockk<IEventLog>()
+    private val eventLog = emptyEventLog()
     public val eventStore: IEventStore = mockk {
         every { namespace } returns "default"
         every { eventLog } returns this@ChronicleRoutingEventSink.eventLog

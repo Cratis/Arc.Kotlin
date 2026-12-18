@@ -200,7 +200,7 @@ internal class ChronicleScheduledEventsTests {
     }
 
     private fun fixture(command: TestCommand, transactional: Boolean = true): Fixture {
-        val eventLog = mockk<IEventLog>()
+        val eventLog = emptyEventLog()
         val eventStore = mockk<IEventStore>()
         every { eventStore.namespace } returns "default"
         every { eventStore.eventLog } returns eventLog

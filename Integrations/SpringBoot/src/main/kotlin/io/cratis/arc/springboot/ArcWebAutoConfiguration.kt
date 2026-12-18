@@ -86,8 +86,6 @@ import org.springframework.web.servlet.handler.SimpleUrlHandlerMapping
 
 private const val IDENTITY_ROUTE = "/.cratis/me"
 private const val IDENTITY_SCHEMA_ROUTE = "/.cratis/identity-details/schema"
-private const val COMMANDS_INTROSPECTION_ROUTE = "/.cratis/commands"
-private const val QUERIES_INTROSPECTION_ROUTE = "/.cratis/queries"
 private const val QUERY_HEALTH_ROUTE = "/.cratis/queries/health"
 private const val IDENTITY_ARTIFACT = "Arc identity"
 private const val ARC_AUTHENTICATION_FILTER_ORDER = -90
@@ -268,20 +266,7 @@ public class ArcWebAutoConfiguration {
             identityDetailsProviders,
             asyncIdentityDetailsProviders
         )
-        register(
-            routes,
-            COMMANDS_INTROSPECTION_ROUTE,
-            GET_METHOD,
-            "Introspect available command endpoints",
-            ArcIntrospectionHttpRequestHandler({ introspectionService.commands }, objectMapper)
-        )
-        register(
-            routes,
-            QUERIES_INTROSPECTION_ROUTE,
-            GET_METHOD,
-            "Introspect available query endpoints",
-            ArcIntrospectionHttpRequestHandler({ introspectionService.queries }, objectMapper)
-        )
+        registerIntrospectionRoutes(routes, introspectionService, principalFactory, objectMapper, properties, environment)
         val queryHealthHandler = ArcQueryHealthHttpRequestHandler(queryHealthTracker, objectMapper, properties)
         register(routes, QUERY_HEALTH_ROUTE, GET_METHOD, "Observable query health", queryHealthHandler)
         register(routes, QUERY_HEALTH_ROUTE, QUERY_METHOD, "Observable query health", queryHealthHandler)
@@ -332,20 +317,6 @@ public class ArcWebAutoConfiguration {
             )
         }
         registerRehearsalRoutes(routes, principalFactory, tenantResolution, objectMapper, coroutineScope, properties, environment)
-        register(
-            routes,
-            AUTHORIZATION_ROUTE,
-            GET_METHOD,
-            "Arc authorization manifest",
-            ArcAuthorizationManifestHttpRequestHandler(
-                AuthorizationManifestService(introspectionService) {
-                    applicationContext.getBeansOfType(Role::class.java).values.toList()
-                },
-                ArcProperties.isDevelopmentHost(environment),
-                principalFactory,
-                objectMapper
-            )
-        )
         val commandHandlers = handlers.snapshot()
         val commandNamespaceCounts = commandHandlers.groupingBy { handler ->
             handler.metadata.location.drop(endpointOptions.segmentsToSkipForRoute).joinToString(".")
@@ -508,6 +479,37 @@ public class ArcWebAutoConfiguration {
         }
     }
 
+    private fun registerIntrospectionRoutes(
+        routes: MutableMap<String, MutableMap<String, RegisteredEndpoint>>,
+        service: IntrospectionService,
+        principalFactory: ArcPrincipalFactory,
+        objectMapper: ObjectMapper,
+        properties: ArcProperties,
+        environment: Environment,
+    ) {
+        if (!properties.introspection.isEnabled) return
+        val roles = properties.introspection.roles?.split(',').orEmpty()
+        val isDevelopment = ArcProperties.isDevelopmentHost(environment)
+        if (roles.isEmpty() && !isDevelopment) {
+            logger.warn(
+                "The discovery endpoints ({}, {}) are exposed anonymously outside Development; " +
+                    "set cratis.arc.introspection.roles to restrict access or cratis.arc.introspection.enabled=false to disable discovery.",
+                COMMANDS_INTROSPECTION_ROUTE,
+                QUERIES_INTROSPECTION_ROUTE,
+            )
+        }
+        fun registerDiscovery(route: String, description: String, manifest: Boolean = false, content: () -> Any) {
+            val authenticateByDefault = manifest && !isDevelopment
+            val handler = ArcIntrospectionHttpRequestHandler(content, principalFactory, roles, authenticateByDefault, manifest, objectMapper)
+            register(routes, route, GET_METHOD, description, handler)
+        }
+
+        registerDiscovery(COMMANDS_INTROSPECTION_ROUTE, "Introspect available command endpoints") { service.commands }
+        registerDiscovery(QUERIES_INTROSPECTION_ROUTE, "Introspect available query endpoints") { service.queries }
+        val manifestService = AuthorizationManifestService(service) { applicationContext.getBeansOfType(Role::class.java).values.toList() }
+        registerDiscovery(AUTHORIZATION_ROUTE, "Arc authorization manifest", manifest = true, content = manifestService::manifest)
+    }
+
     private fun register(
         routes: MutableMap<String, MutableMap<String, RegisteredEndpoint>>,
         route: String,
@@ -550,6 +552,7 @@ public class ArcWebAutoConfiguration {
         const val GET_METHOD = "GET"
         const val POST_METHOD = "POST"
         const val QUERY_METHOD = "QUERY"
+        val logger = LoggerFactory.getLogger(ArcWebAutoConfiguration::class.java)
     }
 
     /** Uses Spring Security's captured Authentication only when Spring Security is present. */
@@ -741,17 +744,6 @@ private class ArcQueryHealthHttpRequestHandler(
         if (request.method.equals("QUERY", ignoreCase = true)) response.setHeader("Cache-Control", "no-store")
         response.contentType = MediaType.APPLICATION_JSON_VALUE
         objectMapper.writeValue(response.outputStream, QueryResult.success(correlationId, tracker.snapshot()))
-    }
-}
-
-private class ArcIntrospectionHttpRequestHandler(
-    private val metadata: () -> Any,
-    private val objectMapper: ObjectMapper
-) : HttpRequestHandler {
-    override fun handleRequest(request: HttpServletRequest, response: HttpServletResponse) {
-        response.status = HttpServletResponse.SC_OK
-        response.contentType = MediaType.APPLICATION_JSON_VALUE
-        objectMapper.writeValue(response.outputStream, metadata())
     }
 }
 
