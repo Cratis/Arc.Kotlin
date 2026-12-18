@@ -108,6 +108,21 @@ native `JSON.stringify` because those classes lack `toJSON()`, rather than invok
 scalar serializer. Prefer GET until upstream serialization uses the typed serializer or `toJSON()`.
 `Guid` has `toJSON()` and is unaffected.
 
+## Single-request SSE subscribe
+
+On `GET /.cratis/queries/sse`, the optional `subscribe` parameter is base64url-encoded JSON with the
+same `queryId`, `request`, and optional `revision` as the POST subscribe body; the server assigns
+`connectionId`. If `cratis.arc.observable-queries.single-request-subscribe` is off (the default) or
+the parameter is malformed, the server returns 400. An untrusted origin returns 403 before the
+payload is decoded or authorized; a value over 4 KiB encoded returns 414 after the origin check.
+
+Browsers do not preflight credentialed GETs. For a GET carrying `subscribe`, an explicit `Origin`
+must be a plain HTTP(S) origin matching the request's secure status and `Host` header or an entry in
+`cratis.arc.observable-queries.allowed-origins`. Comparison normalizes the scheme, host and effective
+port. A configured `*` (after trimming) accepts any explicit origin, including `null`; avoid it for
+credentialed requests. Without `Origin`, the request is accepted unless `Sec-Fetch-Site` equals
+`cross-site` (ignoring case), even with `*`. Plain SSE connects and legacy POST controls are unchanged.
+
 ## Observable transport lifecycle on the JVM
 
 Default observable emission guards reconstruct
