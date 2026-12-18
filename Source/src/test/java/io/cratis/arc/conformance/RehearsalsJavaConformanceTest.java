@@ -25,6 +25,8 @@ import io.cratis.arc.rehearsals.Rehearsals;
 import io.cratis.arc.switching.AvailabilityOverridePermission;
 import io.cratis.arc.switching.SwitchingOptions;
 import io.cratis.arc.switching.SwitchingPolicy;
+import java.net.URI;
+import java.net.http.HttpRequest;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -75,6 +77,15 @@ final class RehearsalsJavaConformanceTest {
         assertEquals(AvailabilityOverridePermission.Narrow, staging.getOverrides().getPermission());
         assertEquals("RehearsalUsers", staging.getOverrides().getGates().getPolicy());
         assertEquals("not-available", RehearsalAccess.NotAvailable.getWireName());
+    }
+
+    @Test
+    void aJavaClientCanSendItsRehearsalExpectation() {
+        var request = HttpRequest.newBuilder(URI.create("https://example.test/api/orders"))
+            .header(RehearsalHeaders.EXPECTED_REHEARSAL, "Staging")
+            .build();
+
+        assertEquals(List.of("Staging"), request.headers().allValues("x-cratis-expected-rehearsal"));
     }
 
     @Test
