@@ -489,8 +489,17 @@ public class ArcWebAutoConfiguration {
     ) {
         if (!properties.introspection.isEnabled) return
         val roles = properties.introspection.roles?.split(',').orEmpty()
+        val isDevelopment = ArcProperties.isDevelopmentHost(environment)
+        if (roles.isEmpty() && !isDevelopment) {
+            logger.warn(
+                "The discovery endpoints ({}, {}) are exposed anonymously outside Development; " +
+                    "set cratis.arc.introspection.roles to restrict access or cratis.arc.introspection.enabled=false to disable discovery.",
+                COMMANDS_INTROSPECTION_ROUTE,
+                QUERIES_INTROSPECTION_ROUTE,
+            )
+        }
         fun registerDiscovery(route: String, description: String, manifest: Boolean = false, content: () -> Any) {
-            val authenticateByDefault = manifest && !ArcProperties.isDevelopmentHost(environment)
+            val authenticateByDefault = manifest && !isDevelopment
             val handler = ArcIntrospectionHttpRequestHandler(content, principalFactory, roles, authenticateByDefault, manifest, objectMapper)
             register(routes, route, GET_METHOD, description, handler)
         }
@@ -543,6 +552,7 @@ public class ArcWebAutoConfiguration {
         const val GET_METHOD = "GET"
         const val POST_METHOD = "POST"
         const val QUERY_METHOD = "QUERY"
+        val logger = LoggerFactory.getLogger(ArcWebAutoConfiguration::class.java)
     }
 
     /** Uses Spring Security's captured Authentication only when Spring Security is present. */
