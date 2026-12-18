@@ -25,6 +25,7 @@ import io.cratis.arc.metadata.QueryParameterSource
 import io.cratis.arc.metadata.TypeDescriptor
 import io.cratis.arc.metadata.TypeShapeDescriptor
 import io.cratis.arc.metadata.TypeShapeKind
+import io.cratis.arc.queries.QueryTransportType
 import io.swagger.v3.oas.models.Components
 import io.swagger.v3.oas.models.OpenAPI
 import io.swagger.v3.oas.models.Operation
@@ -149,7 +150,7 @@ public class ArcOpenApiGenerator @JvmOverloads constructor(
                 .summary("Execute ${descriptor.name}")
                 .tags(listOf(tag(descriptor.location, options)))
                 .requestBody(jsonRequest(ref(names.forType(descriptor.typeName)), "The ${descriptor.name} command payload"))
-                .responses(resultResponses(responseSchema, includeAccepted = false))
+                .responses(resultResponses(responseSchema))
             applyAuthorization(execute, descriptor.authorization)
             addOperation(paths, route, HttpVerb.POST, execute)
 
@@ -158,7 +159,7 @@ public class ArcOpenApiGenerator @JvmOverloads constructor(
                 .summary("Validate ${descriptor.name}")
                 .tags(listOf(tag(descriptor.location, options)))
                 .requestBody(jsonRequest(ref(names.forType(descriptor.typeName)), "The ${descriptor.name} command payload"))
-                .responses(resultResponses(ref(COMMAND_RESULT), includeAccepted = false))
+                .responses(resultResponses(ref(COMMAND_RESULT)))
             applyAuthorization(validate, descriptor.authorization)
             addOperation(paths, validationRoute(route), HttpVerb.POST, validate)
         }
@@ -184,7 +185,7 @@ public class ArcOpenApiGenerator @JvmOverloads constructor(
                 .operationId("Execute${descriptor.fullyQualifiedName}")
                 .summary("Execute ${descriptor.name}")
                 .tags(listOf(tag(descriptor.location, options)))
-                .responses(resultResponses(queryResultSchema(descriptor, names), includeAccepted = true))
+                .responses(queryResponses(descriptor, names))
             descriptor.parameters
                 .filter { parameter -> parameter.source == QueryParameterSource.CLIENT }
                 .filterNot { parameter -> parameter.name.lowercase() in RESERVED_QUERY_PARAMETERS }
@@ -257,6 +258,19 @@ public class ArcOpenApiGenerator @JvmOverloads constructor(
             schema.addProperty("response", response)
         }
         return schema
+    }
+
+    private fun queryResponses(descriptor: QueryDescriptor, names: SchemaNames): ApiResponses {
+        val schema = queryResultSchema(descriptor, names)
+        val acceptedSchema = if (descriptor.transport == QueryTransportType.OBSERVABLE) {
+            queryResultSchema(descriptor, names).addProperty(
+                "notReadyHint",
+                stringSchema().description("How to wait for the first observable query result.")
+            )
+        } else {
+            schema
+        }
+        return resultResponses(schema, acceptedSchema)
     }
 
     private fun queryResultSchema(descriptor: QueryDescriptor, names: SchemaNames): Schema<Any> {
@@ -511,13 +525,13 @@ public class ArcOpenApiGenerator @JvmOverloads constructor(
         "isSuccess" to booleanSchema()
     )
 
-    private fun resultResponses(schema: Schema<Any>, includeAccepted: Boolean): ApiResponses {
+    private fun resultResponses(schema: Schema<Any>, acceptedSchema: Schema<Any>? = null): ApiResponses {
         val responses = ApiResponses()
             .addApiResponse("200", jsonResponse("Successful Arc result", schema))
             .addApiResponse("400", jsonResponse("Validation error or malformed request", schema))
             .addApiResponse("403", jsonResponse("Forbidden", schema))
             .addApiResponse("500", jsonResponse("Internal server error", schema))
-        if (includeAccepted) responses.addApiResponse("202", jsonResponse("Query data is not ready", schema))
+        if (acceptedSchema != null) responses.addApiResponse("202", jsonResponse("Query data is not ready", acceptedSchema))
         return responses
     }
 

@@ -62,6 +62,7 @@ import org.springframework.context.annotation.Bean
         "cratis.arc.observable-queries.keep-alive-interval=200ms",
         "cratis.arc.observable-queries.connection-timeout=10s",
         "cratis.arc.observable-queries.maximum-connections=16",
+        "cratis.arc.observable-queries.wait-for-first-result-timeout=12500ms",
         "cratis.arc.correlation-header=X-Arc-Correlation",
         "cratis.arc.tenancy.resolvers=development",
         "cratis.arc.tenancy.fixed-tenant-id=observable-tenant"
@@ -120,13 +121,19 @@ internal class ArcObservableQueryHostingTests {
     }
 
     @Test
-    fun `observable HTTP snapshot serves a current value and accepts a source without one`() {
+    fun `observable HTTP snapshot hints how to wait only when no current value is available`() {
         val pending = http.send(
             HttpRequest.newBuilder(httpUri(DEFAULTED_ROUTE)).GET().build(),
             HttpResponse.BodyHandlers.ofString()
         )
         assertEquals(202, pending.statusCode())
-        assertFalse(objectMapper.readTree(pending.body()).path("isReady").booleanValue())
+        val pendingEnvelope = objectMapper.readTree(pending.body())
+        assertFalse(pendingEnvelope.path("isReady").booleanValue())
+        assertFalse(pendingEnvelope.path("hasExceptions").booleanValue())
+        val hint = requireNotNull(pendingEnvelope.path("notReadyHint").stringValue())
+        assertTrue(hint.contains("waitForFirstResult=true"))
+        assertTrue(hint.contains("waitForFirstResultTimeout=<seconds>"))
+        assertTrue(hint.contains("12.5"))
 
         val immediate = http.send(
             HttpRequest.newBuilder(httpUri(OBSERVABLE_ROUTE)).GET().build(),
@@ -136,6 +143,7 @@ internal class ArcObservableQueryHostingTests {
         val immediateEnvelope = objectMapper.readTree(immediate.body())
         assertTrue(immediateEnvelope.path("isReady").booleanValue())
         assertEquals("one", immediateEnvelope.path("data").path(0).path("value").stringValue())
+        assertFalse(immediateEnvelope.has("notReadyHint"))
 
         val correlationId = "168e3990-d5c9-4c64-a725-8d672efa28b3"
         val ready = http.send(
@@ -186,7 +194,9 @@ internal class ArcObservableQueryHostingTests {
             HttpResponse.BodyHandlers.ofString()
         )
         assertEquals(200, absent.statusCode())
-        assertEquals("default-7", objectMapper.readTree(absent.body()).path("data").path(0).path("value").stringValue())
+        val waitedEnvelope = objectMapper.readTree(absent.body())
+        assertEquals("default-7", waitedEnvelope.path("data").path(0).path("value").stringValue())
+        assertFalse(waitedEnvelope.has("notReadyHint"))
 
         val supplied = http.send(
             HttpRequest.newBuilder(
@@ -204,10 +214,9 @@ internal class ArcObservableQueryHostingTests {
             HttpResponse.BodyHandlers.ofString()
         )
         assertEquals(400, malformed.statusCode())
-        assertEquals(
-            "malformedRequest",
-            objectMapper.readTree(malformed.body()).path("validationResults").path(0).path("reason").stringValue()
-        )
+        val malformedEnvelope = objectMapper.readTree(malformed.body())
+        assertEquals("malformedRequest", malformedEnvelope.path("validationResults").path(0).path("reason").stringValue())
+        assertFalse(malformedEnvelope.has("notReadyHint"))
 
         val socket = openSocket(OBSERVABLE_QUERY_WS_ROUTE)
         socket.awaitType("Connected")
@@ -220,7 +229,7 @@ internal class ArcObservableQueryHostingTests {
     }
 
     @Test
-    fun `direct SSE and WebSocket preserve their caller supplied correlation IDs`() {
+    fun `direct SSE and WebSocket preserve their caller supplied correlation IDs without a snapshot hint`() {
         val sseCorrelation = "3ea2f3d6-bb3a-4ca5-b5e4-f178e40dd04d"
         val sse = openSse(OBSERVABLE_ROUTE, sseCorrelation)
         assertEquals(sseCorrelation, sse.headers().firstValue("X-Arc-Correlation").orElse(""))
@@ -229,13 +238,16 @@ internal class ArcObservableQueryHostingTests {
         val sseEnvelope = objectMapper.readTree(line.removePrefix("data: "))
         assertEquals(sseCorrelation, sseEnvelope.path("correlationId").stringValue())
         assertEquals("one", sseEnvelope.path("data").path(0).path("value").stringValue())
+        assertFalse(sseEnvelope.has("notReadyHint"))
 
         val webSocketCorrelation = "c77e8e51-5aca-4884-bc4e-b20533185a97"
         val socket = openSocket(OBSERVABLE_ROUTE, correlationId = webSocketCorrelation)
         val data = socket.awaitJson()
         assertEquals("Data", data.path("type").stringValue())
-        assertEquals(webSocketCorrelation, data.path("data").path("correlationId").stringValue())
-        assertEquals("one", data.path("data").path("data").path(0).path("value").stringValue())
+        val webSocketEnvelope = data.path("data")
+        assertEquals(webSocketCorrelation, webSocketEnvelope.path("correlationId").stringValue())
+        assertEquals("one", webSocketEnvelope.path("data").path(0).path("value").stringValue())
+        assertFalse(webSocketEnvelope.has("notReadyHint"))
         socket.socket.sendText("""{"type":"Ping","timestamp":42}""", true).get(2, TimeUnit.SECONDS)
         val pong = socket.awaitType("Pong")
         assertEquals(42, pong.path("timestamp").longValue())

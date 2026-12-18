@@ -12,6 +12,7 @@ import kotlin.coroutines.EmptyCoroutineContext
 import com.fasterxml.jackson.annotation.JsonInclude
 import tools.jackson.databind.ObjectMapper
 import tools.jackson.databind.json.JsonMapper
+import tools.jackson.databind.node.ObjectNode
 import io.cratis.arc.ExceptionDetailRedactor
 import io.cratis.arc.authorization.ArcPrincipal
 import io.cratis.arc.commands.ServiceResolver
@@ -47,9 +48,11 @@ import jakarta.servlet.AsyncListener
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
 import java.io.IOException
+import java.math.BigDecimal
 import java.net.URI
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -365,7 +368,7 @@ public class ArcObservableQueryTransport internal constructor(
                             if (current != null) {
                                 writeResult(response, current)
                             } else {
-                                writeResult(response, QueryResult.notReady<Any?>(correlationId), HttpServletResponse.SC_ACCEPTED)
+                                writeNotReadySnapshot(response, correlationId)
                             }
                         } else {
                             val timeout = requestedSnapshotTimeout(request)
@@ -718,18 +721,38 @@ public class ArcObservableQueryTransport internal constructor(
         null
     }
 
+    private fun writeNotReadySnapshot(response: HttpServletResponse, correlationId: UUID) {
+        if (response.isCommitted) return
+        val defaultSeconds = BigDecimal.valueOf(defaultSnapshotTimeout().toMillis(), 3).stripTrailingZeros().toPlainString()
+        val result = objectMapper.valueToTree<ObjectNode>(QueryResult.notReady<Any?>(correlationId))
+        result.put(
+            "notReadyHint",
+            "No result is available for this request yet. Repeat the request with the query-string parameter " +
+                "'$WAIT_FOR_FIRST=true' to wait for the first available result " +
+                "('$WAIT_FOR_FIRST_TIMEOUT=<seconds>' overrides the $defaultSeconds-second default)."
+        )
+        writeJsonResult(response, result, HttpServletResponse.SC_ACCEPTED)
+    }
+
     private fun writeResult(response: HttpServletResponse, result: QueryResult<*>, status: Int? = null) {
         if (response.isCommitted) return
         val wireResult = wire(result)
-        response.status = status ?: ArcHttpStatusMapper.map(wireResult).code
-        response.contentType = MediaType.APPLICATION_JSON_VALUE
-        objectMapper.writeValue(response.outputStream, wireResult)
+        writeJsonResult(response, wireResult, status ?: ArcHttpStatusMapper.map(wireResult).code)
     }
 
-    private fun requestedSnapshotTimeout(request: HttpServletRequest): java.time.Duration {
+    private fun writeJsonResult(response: HttpServletResponse, result: Any, status: Int) {
+        response.status = status
+        response.contentType = MediaType.APPLICATION_JSON_VALUE
+        objectMapper.writeValue(response.outputStream, result)
+    }
+
+    private fun defaultSnapshotTimeout(): Duration = minOf(settings.waitForFirstResultTimeout, properties.requestTimeout)
+
+    private fun requestedSnapshotTimeout(request: HttpServletRequest): Duration {
         val requested = request.getParameter(WAIT_FOR_FIRST_TIMEOUT)?.toDoubleOrNull()?.takeIf { it > 0 }
-            ?.let { java.time.Duration.ofMillis((it * 1000).toLong()) }
-        return listOfNotNull(requested, settings.waitForFirstResultTimeout, properties.requestTimeout).minOrNull()!!
+            ?.let { Duration.ofMillis((it * 1000).toLong()) }
+        val default = defaultSnapshotTimeout()
+        return if (requested == null) default else minOf(requested, default)
     }
 
     private fun allowedSeverity(request: HttpServletRequest): ValidationResultSeverity? {

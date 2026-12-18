@@ -57,6 +57,19 @@ internal class ArcOpenApiGeneratorTests {
     }
 
     @Test
+    fun `only the accepted observable snapshot response documents the not-ready hint`() {
+        val openApi = ArcOpenApiGenerator().generate(listOf(FixtureModule())).openApi
+        val observableResponses = openApi.paths.getValue("/custom/observe-widgets").get.responses
+        assertTrue(observableResponses.containsKey("202"))
+        observableResponses.forEach { (status, response) ->
+            val schema = response.content.getValue("application/json").schema
+            assertEquals(if (status == "202") "string" else null, schema.properties["notReadyHint"]?.type, status)
+        }
+        val regularAcceptedResponse = openApi.paths.getValue("/custom/widgets").get.responses.getValue("202")
+        assertNull(regularAcceptedResponse.content.getValue("application/json").schema.properties["notReadyHint"])
+    }
+
+    @Test
     fun `document uses exact routes schemas enums responses security and custom query paths`() {
         val document = ArcOpenApiGenerator().generate(
             listOf(FixtureModule()),
@@ -448,7 +461,7 @@ internal class ArcOpenApiGeneratorTests {
 
     private class FixtureModule : ArcArtifactModule(
         commandHandlers = listOf(FixtureCommandHandler),
-        queryPerformers = listOf(FixtureQueryPerformer),
+        queryPerformers = listOf(FixtureQueryPerformer, FixtureObservableQueryPerformer),
         types = listOf(
             TypeDescriptor(
                 "CreateWidget",
@@ -542,6 +555,19 @@ internal class ArcOpenApiGeneratorTests {
             isEnumerable = true,
             supportsPaging = true,
             supportsSorting = true
+        )
+        override val fullyQualifiedName = FullyQualifiedQueryName(descriptor.fullyQualifiedName)
+        override suspend fun perform(context: QueryContext): Any? = null
+    }
+
+    private object FixtureObservableQueryPerformer : QueryPerformer {
+        override val descriptor = QueryDescriptor(
+            "observeWidgets",
+            "io.cratis.samples.widgets.Widgets",
+            WIDGET,
+            explicitPath = "/custom/observe-widgets",
+            transport = QueryTransportType.OBSERVABLE,
+            isEnumerable = true,
         )
         override val fullyQualifiedName = FullyQualifiedQueryName(descriptor.fullyQualifiedName)
         override suspend fun perform(context: QueryContext): Any? = null
