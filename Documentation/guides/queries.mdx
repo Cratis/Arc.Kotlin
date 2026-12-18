@@ -73,6 +73,15 @@ the capability. If a GET with `subscribe` fails before `Connected`, the client r
 without `subscribe`. The one-request form removes the need for instance affinity at startup, but
 legacy POST subscribe and other control requests still have to reach the stream's owning instance.
 
+Without an `Origin` header, a GET with `Sec-Fetch-Site: same-site` (for example, from a sibling
+subdomain) is accepted, as in .NET Arc. A `cross-site` token in any `Sec-Fetch-Site` value rejects
+an Origin-less GET.
+
+With Spring's `ForwardedHeaderFilter` or native forwarding, the servlet's `isSecure` reflects the
+forwarded scheme, but Arc still compares `Origin` with the raw `Host` header. If your proxy rewrites
+`Host`, list the public origin in `cratis.arc.observable-queries.allowed-origins` so requests with
+that `Origin` do not fail with 403.
+
 Do not include secrets in subscription arguments sent this way. Base64url only encodes the payload;
 request URLs may be logged by browsers, proxies and servers. See the
 [SSE HTTP contract](../reference/http-contract.md#single-request-sse-subscribe) for the origin gate and limits.

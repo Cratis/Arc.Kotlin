@@ -22,7 +22,7 @@ internal const val MAXIMUM_INITIAL_SUBSCRIPTION_LENGTH = 4 * 1024
 
 internal fun HttpServletRequest.trustsInitialSubscription(allowedOrigins: List<String>): Boolean {
     val origin = combinedHeader("Origin")
-    if (origin == null) return !combinedHeader("Sec-Fetch-Site").equals("cross-site", ignoreCase = true)
+    if (origin == null) return !hasCrossSiteFetchMetadata()
 
     if (allowedOrigins.any { it.trim() == "*" }) return true
     val normalized = normalizeOrigin(origin) ?: return false
@@ -32,6 +32,11 @@ internal fun HttpServletRequest.trustsInitialSubscription(allowedOrigins: List<S
     val scheme = if (isSecure) "https" else "http"
     return normalizeOrigin("$scheme://$host") == normalized
 }
+
+private fun HttpServletRequest.hasCrossSiteFetchMetadata(): Boolean =
+    getHeaders("Sec-Fetch-Site")?.asSequence()
+        ?.flatMap { it.splitToSequence(',') }
+        ?.any { it.trim().equals("cross-site", ignoreCase = true) } == true
 
 private fun HttpServletRequest.combinedHeader(name: String): String? =
     getHeaders(name)?.takeIf { it.hasMoreElements() }?.asSequence()?.joinToString(",")
@@ -107,7 +112,7 @@ internal fun ObjectMapper.readInitialSseSubscription(encoded: String, connection
 
 private fun decodeBase64Url(encoded: String): String? {
     val token = encoded.filterNot { it == ' ' || it == '\t' || it == '\r' || it == '\n' }
-    val digits = token.trimEnd('=', '%')
+    val digits = token.trimEnd('=')
     val padding = (4 - digits.length % 4) % 4
     if (token.length - digits.length > padding) return null
     val bytes = Base64.getUrlDecoder().decode(digits)
