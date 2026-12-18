@@ -1606,12 +1606,14 @@ public final class io/cratis/arc/identity/IdentityConstants {
 
 public final class io/cratis/arc/identity/IdentityDetails {
 	public fun <init> (ZLjava/lang/Object;)V
+	public fun <init> (ZLjava/lang/Object;Ljava/util/List;)V
 	public final fun component1 ()Z
 	public final fun component2 ()Ljava/lang/Object;
 	public final fun copy (ZLjava/lang/Object;)Lio/cratis/arc/identity/IdentityDetails;
 	public static synthetic fun copy$default (Lio/cratis/arc/identity/IdentityDetails;ZLjava/lang/Object;ILjava/lang/Object;)Lio/cratis/arc/identity/IdentityDetails;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getDetails ()Ljava/lang/Object;
+	public final fun getRoles ()Ljava/util/List;
 	public fun hashCode ()I
 	public final fun isUserAuthorized ()Z
 	public fun toString ()Ljava/lang/String;
