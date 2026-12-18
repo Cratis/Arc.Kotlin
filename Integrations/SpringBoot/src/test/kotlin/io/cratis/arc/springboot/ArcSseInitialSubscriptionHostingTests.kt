@@ -65,9 +65,16 @@ internal class ArcSseInitialSubscriptionHostingTests {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["", "not!base64", "===="])
+    @ValueSource(strings = ["", "not!base64", "====", "QQ%25%25"])
     fun `bad base64url is rejected`(encoded: String) {
         assertRejected(400, encoded)
+    }
+
+    @Test
+    fun `only equals signs are accepted as base64url padding`() {
+        val padded = Base64.getUrlEncoder().encodeToString(initialJson().toByteArray(Charsets.UTF_8))
+        assertRejected(400, padded.replace("=", "%25"))
+        stream(padded).body().bufferedReader().use { assertConnectedThenResult(it) }
     }
 
     @ParameterizedTest
@@ -97,6 +104,22 @@ internal class ArcSseInitialSubscriptionHostingTests {
     )
     fun `untrusted GETs are rejected before decoding even for large payloads`(origin: String?, fetchSite: String) {
         assertRejected(403, "!".repeat(4097), origin, fetchSite)
+    }
+
+    @ParameterizedTest
+    @CsvSource("cross-site, cross-site", "same-site, CrOsS-SiTe", "'same-origin, cross-site',")
+    fun `an Origin-less GET rejects any cross-site fetch metadata token`(first: String, second: String?) {
+        val response = open(base64Url(initialJson()), null, first) {
+            second?.let { header("Sec-Fetch-Site", it) }
+        }
+        response.body().use { assertEquals(403, response.statusCode()) }
+    }
+
+    @Test
+    fun `an Origin-less same-site GET may subscribe on the same request`() {
+        stream(base64Url(initialJson()), fetchSite = "same-site").body().bufferedReader().use {
+            assertConnectedThenResult(it)
+        }
     }
 
     @ParameterizedTest

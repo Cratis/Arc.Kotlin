@@ -1061,7 +1061,14 @@ internal class ArcOutboundWriter(
         try {
             for (frame in channel) {
                 write(frame.payload)
-                frame.afterWrite?.invoke()
+                try {
+                    frame.afterWrite?.invoke()
+                } catch (exception: Exception) {
+                    if (exception is CancellationException || exception is IOException) throw exception
+                    // Exception messages and causes may include subscription arguments.
+                    logger.error("Arc outbound after-write action failed. exceptionType={}", exception.javaClass.name)
+                    break
+                }
             }
         } catch (_: IOException) {
             // Client disconnected.
@@ -1160,6 +1167,10 @@ internal class ArcOutboundWriter(
         } finally {
             closed.complete(Unit)
         }
+    }
+
+    private companion object {
+        val logger = LoggerFactory.getLogger(ArcOutboundWriter::class.java)
     }
 }
 

@@ -120,8 +120,9 @@ Browsers do not preflight credentialed GETs. For a GET carrying `subscribe`, an 
 must be a plain HTTP(S) origin matching the request's secure status and `Host` header or an entry in
 `cratis.arc.observable-queries.allowed-origins`. Comparison normalizes the scheme, host and effective
 port. A configured `*` (after trimming) accepts any explicit origin, including `null`; avoid it for
-credentialed requests. Without `Origin`, the request is accepted unless `Sec-Fetch-Site` equals
-`cross-site` (ignoring case), even with `*`. Plain SSE connects and legacy POST controls are unchanged.
+credentialed requests. Without `Origin`, the request is accepted unless any `Sec-Fetch-Site` header
+contains a `cross-site` token (ignoring case), even with `*`. Plain SSE connects and legacy POST
+controls are unchanged.
 
 ## Observable transport lifecycle on the JVM
 
