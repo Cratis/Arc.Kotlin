@@ -16,6 +16,8 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 
 internal class AuthorizationManifestServiceTest {
     class Reader : Role("Reads the workspace")
@@ -30,16 +32,25 @@ internal class AuthorizationManifestServiceTest {
 
     private val commands = ConcurrentCommandHandlerRegistry()
 
-    private fun service(vararg roles: Role) =
+    private fun service(vararg roles: Role, segmentsToSkipForRoute: Int = 0) =
         AuthorizationManifestService(
-            DefaultIntrospectionService(commands, ConcurrentQueryPerformerRegistry(), ApiEndpointOptions(routePrefix = "api"))
+            DefaultIntrospectionService(
+                commands,
+                ConcurrentQueryPerformerRegistry(),
+                ApiEndpointOptions(segmentsToSkipForRoute = segmentsToSkipForRoute),
+            )
         ) { roles.toList() }
 
     private fun command(type: Class<*>, name: String, authorization: AuthorizationMetadata) {
         commands.register(
             object : CommandHandler {
                 override val commandType: Class<*> = type
-                override val metadata = CommandDescriptor(name, type.name, emptyList(), authorization = authorization)
+                override val metadata = CommandDescriptor(
+                    name,
+                    type.name,
+                    location = type.packageName.split('.'),
+                    authorization = authorization,
+                )
                 override suspend fun invoke(context: CommandContext): Any? = null
             }
         )
@@ -85,11 +96,24 @@ internal class AuthorizationManifestServiceTest {
 
         val operations = service().manifest().operations
 
-        assertEquals(listOf("java.lang.Open", "java.lang.Rename"), operations.map { it.name })
-        assertEquals(listOf("Finance"), operations.last().policies)
-        assertEquals(listOf("Maintainer"), operations.last().roles)
-        assertTrue(operations.first().allowsAnonymous)
-        assertFalse(operations.last().allowsAnonymous)
+        assertEquals(listOf("java.lang.Object", "java.lang.String"), operations.map { it.name })
+        assertEquals(listOf("Finance"), operations.first().policies)
+        assertEquals(listOf("Maintainer"), operations.first().roles)
+        assertTrue(operations.last().allowsAnonymous)
+        assertFalse(operations.first().allowsAnonymous)
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = [0, 1, 2])
+    fun `commands with the same name keep distinct full type names when route segments are skipped`(segmentsToSkipForRoute: Int) {
+        command(java.sql.Date::class.java, "Date", AuthorizationMetadata(roles = listOf("Maintainer")))
+        command(java.util.Date::class.java, "Date", AuthorizationMetadata(allowAnonymous = true))
+
+        val operations = service(segmentsToSkipForRoute = segmentsToSkipForRoute).manifest().operations
+
+        assertEquals(listOf("java.sql.Date", "java.util.Date"), operations.map { it.name })
+        assertEquals(listOf("Maintainer"), operations.first().roles)
+        assertTrue(operations.last().allowsAnonymous)
     }
 
     @Test
