@@ -3,10 +3,13 @@
 """Run with python3 -B -m unittest discover -s <capture-directory> -v, through lifecycle."""
 
 import base64
+import ctypes
 import hashlib
 import json
 import os
 from pathlib import Path
+import platform
+import sys
 import tempfile
 import subprocess
 import unittest
@@ -179,6 +182,100 @@ class CaptureTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             capture.publish(self.root / "nonexistent", output, self.root)
         self.assertEqual(before, capture.inventory(output))
+
+    def occupied_destinations(self):
+        """Every destination shape publication must refuse, created before validation."""
+        published = self.root / "published"
+        published.mkdir()
+        (published / "capture-manifest.json").write_text('{"owner":"arc-kotlin-dotnet-capture"}')
+        empty = self.root / "empty"
+        empty.mkdir()
+        manual = self.root / "manual"
+        manual.mkdir()
+        (manual / "precious.txt").write_text("preserve me")
+        file = self.root / "file"
+        file.write_text("preserve me")
+        link = self.root / "link"
+        link.symlink_to(self.root / "nowhere", target_is_directory=True)
+        parent = self.root / "parent-link"
+        parent.symlink_to(self.root, target_is_directory=True)
+        return {"existing capture": published, "pre-created empty directory": empty,
+                "manually placed directory": manual, "manually placed file": file,
+                "dangling symlink": link, "symlinked parent": parent / "capture"}
+
+    def test_publish_refuses_every_occupied_destination_and_keeps_the_stage(self):
+        stage = self.prepared()
+        staged = capture.inventory(stage)
+        for kind, target in self.occupied_destinations().items():
+            before = target.read_bytes() if target.is_file() else sorted(os.listdir(target.parent))
+            with self.subTest(kind=kind), self.assertRaises(ValueError):
+                capture.publish(stage, target, self.root)
+            self.assertEqual(before, target.read_bytes() if target.is_file() else sorted(os.listdir(target.parent)))
+            self.assertEqual(staged, capture.inventory(stage))
+
+    def test_kernel_no_replace_refuses_destinations_raced_in_after_validation(self):
+        # Runs the host's real no-replace rename: renameat2(RENAME_NOREPLACE) on Linux and
+        # renamex_np(RENAME_EXCL) on macOS. Python-level checks have already passed.
+        stage = self.prepared()
+        staged = capture.inventory(stage)
+        real_destination = capture.destination
+        races = {"empty directory": lambda path: path.mkdir(),
+                 "manual directory": lambda path: (path.mkdir(), (path / "precious.txt").write_text("keep")),
+                 "manual file": lambda path: path.write_text("keep")}
+        for kind, occupy in races.items():
+            output = self.root / ("raced-" + kind.replace(" ", "-"))
+
+            def race(path, root):
+                result = real_destination(path, root)
+                occupy(result)
+                return result
+            with self.subTest(kind=kind), patch.object(capture, "destination", side_effect=race):
+                with self.assertRaises(FileExistsError):
+                    capture.publish(stage, output, self.root)
+            self.assertEqual(staged, capture.inventory(stage))
+            self.assertFalse((output / "capture-manifest.json").exists())
+            if output.is_dir():
+                self.assertEqual(["precious.txt"] if kind == "manual directory" else [], os.listdir(output))
+            else:
+                self.assertEqual("keep", output.read_text())
+
+    def test_linux_publication_uses_renameat2_no_replace(self):
+        if not sys.platform.startswith("linux"):
+            if os.environ.get("ARC_CAPTURE_REQUIRE_LINUX"):
+                self.fail("ARC_CAPTURE_REQUIRE_LINUX is set but this host is not Linux")
+            self.skipTest("Linux-only: renameat2 is not available on " + sys.platform)
+        name, version = platform.libc_ver()
+        self.assertEqual("glibc", name)
+        self.assertGreaterEqual(tuple(map(int, version.split(".")[:2])), (2, 28))
+        self.assertTrue(hasattr(ctypes.CDLL(None), "renameat2"))
+        stage = self.prepared()
+        output = self.root / "capture"
+        capture.publish(stage, output, self.root)
+        capture.verify_capture(output)
+        self.assertFalse(stage.exists())
+
+    def test_hosts_without_an_atomic_no_replace_rename_are_refused(self):
+        stage = self.prepared()
+        staged = capture.inventory(stage)
+
+        class NoRenameat2:
+            def __init__(self, *args, **kwargs):
+                pass
+        for host, library in (("freebsd14", ctypes.CDLL), ("linux", NoRenameat2)):
+            output = self.root / ("capture-" + host)
+            with self.subTest(host=host), patch.object(capture.sys, "platform", host), \
+                    patch.object(capture.ctypes, "CDLL", library):
+                with self.assertRaisesRegex(ValueError, "requires macOS or Linux renameat2"):
+                    capture.publish(stage, output, self.root)
+            self.assertFalse(output.exists())
+            self.assertEqual(staged, capture.inventory(stage))
+
+    def test_every_external_process_runs_under_a_deadline(self):
+        with patch.object(capture.subprocess, "run") as run:
+            run.return_value.stdout = b"10.0.400\n"
+            self.assertEqual("10.0.400", capture.run(["dotnet", "--version"], self.root, {}))
+        self.assertEqual(180, run.call_args.kwargs["timeout"])
+        self.assertTrue(run.call_args.kwargs["check"])
 
     def test_prepare_rejects_empty_unexpected_and_symlink_output(self):
         raw = self.root / "raw"

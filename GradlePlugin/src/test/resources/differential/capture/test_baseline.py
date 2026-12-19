@@ -6,6 +6,7 @@ import copy
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import tempfile
 import unittest
@@ -39,10 +40,10 @@ class BaselineTest(unittest.TestCase):
     def check(self):
         return verifier.verify_baseline(self.source, self.baseline, self.receipt_file)
 
-    def full_capture(self):
+    def full_capture(self, name="full", time=b"2026-09-14T07:42:48.6501150Z", metadata=None, mutate=None):
         # Synthetic test evidence only; real candidate provenance was separately obtained from the pinned tool.
-        raw = self.root / "raw"
-        stage = self.root / "full"
+        raw = self.root / (name + "-raw")
+        stage = self.root / name
         raw.mkdir()
         stage.mkdir()
         for name in verifier.FIXTURE_FILES:
@@ -50,10 +51,51 @@ class BaselineTest(unittest.TestCase):
             target.parent.mkdir(parents=True, exist_ok=True)
             data = (self.baseline / name).read_bytes()
             if not name.endswith("/index.ts"):
-                data = data.replace(b". Hash:", b". Time: 2026-09-14T07:42:48.6501150Z. Hash:", 1)
-            target.write_bytes(data)
-        capture.prepare(raw, stage, verifier.pinned_metadata(self.source), self.source)
+                data = data.replace(b". Hash:", b". Time: " + time + b". Hash:", 1)
+            target.write_bytes(mutate(name, data) if mutate else data)
+        capture.prepare(raw, stage, metadata or verifier.pinned_metadata(self.source), self.source)
         return stage
+
+    def compare(self, first, second):
+        return verifier.compare_captures(first, second, self.source, self.baseline, self.receipt_file)
+
+    def test_two_independent_captures_agree_while_raw_timestamps_stay_as_evidence(self):
+        first = self.full_capture("first")
+        second = self.full_capture("second", time=b"2026-12-19T21:00:00.0000000Z")
+        before = capture.inventory(self.root)
+        result = self.compare(first, second)
+        self.assertEqual({"normalizedFiles": 7, "rawBytesIdentical": False}, result)
+        self.assertEqual(before, capture.inventory(self.root))
+
+    def test_compare_rejects_normalized_drift_from_the_reviewed_receipt(self):
+        first = self.full_capture("first")
+
+        def drift(name, data):
+            if not name.endswith("/Address.ts"):
+                return data
+            header, body = data.split(b"\n", 1)
+            body = body.replace(b"export class Address", b"export class Adress")
+            return re.sub(rb"Hash: [A-F0-9]{64}", b"Hash: " + capture.sha256(body).encode(), header) + b"\n" + body
+        second = self.full_capture("second", mutate=drift)
+        with self.assertRaisesRegex(ValueError, "Reviewed normalized bytes"):
+            self.compare(first, second)
+
+    def test_compare_rejects_differing_provenance_metadata(self):
+        first = self.full_capture("first", metadata=dict(verifier.pinned_metadata(self.source),
+                                                         platform={"system": "Linux", "architecture": "x86_64"}))
+        second = self.full_capture("second", metadata=dict(verifier.pinned_metadata(self.source),
+                                                           platform={"system": "Linux", "architecture": "aarch64"}))
+        with self.assertRaisesRegex(ValueError, "provenance metadata"):
+            self.compare(first, second)
+
+    def test_compare_requires_two_separate_captures_and_a_consistent_baseline(self):
+        first = self.full_capture("first")
+        with self.assertRaisesRegex(ValueError, "separate"):
+            self.compare(first, first)
+        second = self.full_capture("second")
+        (self.baseline / "Arc/Kotlin/Differential/Fixture/Address.ts").write_bytes(b"changed")
+        with self.assertRaises(ValueError):
+            self.compare(first, second)
 
     def test_original_baseline_checks_without_network_subprocesses_or_writes(self):
         before = capture.inventory(self.root)
