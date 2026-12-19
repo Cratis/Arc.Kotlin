@@ -5,16 +5,17 @@ name: Proxy Contract CI
 
 # Explicit/opt-in only. Not attached to ordinary check, build, or pull-request gates.
 # Trigger manually to:
-#   - prove the pinned .NET proxy capture tooling works on Linux (linux-capture job), or
+#   - run the pinned .NET proxy capture twice, in two independent workspaces, on Linux and
+#     macOS and compare the results with the reviewed receipt (capture job), or
 #   - run the paired three-host HTTP conformance gate (http-conformance job).
 #
-# Neither job has ever been run in CI. The workflows exist so they can be run.
-# See ContractTests/HttpConformance/README.md and the capture.sh/capture.py docstrings
-# for exact prerequisite descriptions and what each gate proves.
+# See ContractTests/HttpConformance/README.md and
+# GradlePlugin/src/test/resources/differential/capture/README.md for exact prerequisites,
+# platform limits and what each gate proves.
 #
-# Platform evidence as of this commit:
-#   http-conformance: proven locally on macOS; NOT yet run in CI or on Linux.
-#   linux-capture:    NOT yet run anywhere; the workflow makes it possible to prove Linux.
+# Platform evidence: both jobs (capture then as a single Linux run) succeeded on main in
+# https://github.com/Cratis/Arc.Kotlin/actions/runs/35985380637. That run proves the jobs
+# execute on CI; it is not an attestation, and its artifacts expire.
 
 on:
   workflow_call: {}
@@ -103,26 +104,36 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
-  # Runs the pinned proxy capture on Linux using RENAME_NOREPLACE (renameat2 syscall).
-  # This proves the capture tooling on a platform other than macOS, where it has only
-  # ever been run locally. RENAME_NOREPLACE requires glibc 2.28+; ubuntu-latest ships
-  # glibc 2.35+ (22.04) or 2.39+ (24.04), which both expose renameat2 as a ctypes symbol.
-  # capture.py will fail loudly if the symbol is absent rather than falling back.
+  # Runs the pinned proxy capture twice per platform, each time in a freshly created workspace
+  # with its own AI_WORK_OUTPUT, output directory and HOME (so its own NuGet package cache),
+  # then compares the two captures with each other and with the reviewed baseline-receipt.json:
+  # normalized bytes and every pin/input/provenance field must be equal. Raw generator bytes
+  # carry wall-clock timestamps; they are kept as evidence and never claimed deterministic.
+  #
+  # Publication is atomic without replacement: renameat2(RENAME_NOREPLACE) on Linux (glibc
+  # 2.28+; ubuntu-latest ships 2.35+) and renamex_np(RENAME_EXCL) on macOS. Other hosts are
+  # refused. The harness unit tests, including the refusal of existing, empty, manually placed
+  # and symlinked destinations, run first; on Linux ARC_CAPTURE_REQUIRE_LINUX turns the
+  # renameat2 check from a skip into a requirement.
   #
   # Prerequisites verified by the harness at runtime (missing = FAIL, not skip):
   #   .NET SDK:     10.0.400  (global.json; verified by capture.py run())
   #   .NET runtime: 10.0.11   (both NETCore and AspNetCore; verified before NuGet restore)
-  #   Python:       3.9+      (pre-installed on ubuntu-latest)
+  #   Python:       3.9+      (pre-installed on the hosted runners)
   #
-  # This job does NOT run Gradle and does NOT build the JVM samples. It is purely
-  # Python + .NET: restore, publish, run the generator, normalize, and publish the
-  # capture atomically. JDK setup is intentionally absent.
-  #
-  # UNPROVEN: As of this commit, this workflow has never been run. It makes Linux
-  # capture possible to prove; it does not claim Linux capture works.
-  linux-capture:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+  # No Gradle and no JVM. CI never regenerates or promotes reviewed fixtures: a mismatch fails
+  # the job, and both capture trees are uploaded regardless of outcome.
+  capture:
+    name: capture (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    env:
+      CAPTURE_HARNESS: GradlePlugin/src/test/resources/differential/capture
+      CAPTURE_ROOT: ${{ github.workspace }}/.ai-work/ci-capture
 
     steps:
       - name: Checkout code
@@ -134,28 +145,43 @@ jobs:
         with:
           dotnet-version: "10.0.400"
 
-      # AI_WORK_OUTPUT must be an existing directory inside the repository .ai-work root.
-      # capture.py creates a temp directory there for intermediate work. The final output
-      # directory (ci-capture/capture-linux) must not exist yet; it is created atomically
-      # by RENAME_NOREPLACE on success.
-      - name: Create AI_WORK_OUTPUT directory
-        run: mkdir -p "$GITHUB_WORKSPACE/.ai-work/ci-capture"
-
-      - name: Run pinned proxy capture on Linux
+      - name: Run capture harness unit tests
         env:
-          AI_WORK_OUTPUT: ${{ github.workspace }}/.ai-work/ci-capture
+          AI_WORK_OUTPUT: ${{ github.workspace }}/.ai-work/ci-capture/unit
+          ARC_CAPTURE_REQUIRE_LINUX: ${{ runner.os == 'Linux' && '1' || '' }}
         run: |
-          GradlePlugin/src/test/resources/differential/capture/capture.sh \
-            --output "$GITHUB_WORKSPACE/.ai-work/ci-capture/capture-linux"
+          mkdir -p "$AI_WORK_OUTPUT"
+          python3 -B -m unittest discover -s "$CAPTURE_HARNESS" -v
 
-      # Retain the full capture tree (raw/, normalized/, inputs/, capture-manifest.json)
-      # regardless of outcome, so failures are diagnosable even without a published result.
-      # 7-day retention: this is CI evidence, not a reviewed differential baseline.
+      - name: Check reviewed baseline offline
+        run: python3 -B "$CAPTURE_HARNESS/verify_baseline.py" --check
+
+      # Each run gets a new AI_WORK_OUTPUT, a new output path (which must not exist yet) and a
+      # new HOME, so the second run neither reuses the first run's scratch nor its package cache.
+      - name: Capture in first workspace
+        run: |
+          mkdir -p "$CAPTURE_ROOT/run-1/work" "$RUNNER_TEMP/capture-home-1"
+          HOME="$RUNNER_TEMP/capture-home-1" AI_WORK_OUTPUT="$CAPTURE_ROOT/run-1/work" \
+            "$CAPTURE_HARNESS/capture.sh" --output "$CAPTURE_ROOT/run-1/capture"
+
+      - name: Capture in second workspace
+        run: |
+          mkdir -p "$CAPTURE_ROOT/run-2/work" "$RUNNER_TEMP/capture-home-2"
+          HOME="$RUNNER_TEMP/capture-home-2" AI_WORK_OUTPUT="$CAPTURE_ROOT/run-2/work" \
+            "$CAPTURE_HARNESS/capture.sh" --output "$CAPTURE_ROOT/run-2/capture"
+
+      - name: Compare both captures with each other and the reviewed receipt
+        run: |
+          python3 -B "$CAPTURE_HARNESS/verify_baseline.py" \
+            --compare "$CAPTURE_ROOT/run-1/capture" "$CAPTURE_ROOT/run-2/capture"
+
+      # Both full capture trees (raw/, normalized/, inputs/, capture-manifest.json) plus scratch,
+      # so a mismatch or failure is diagnosable. 7-day retention: CI evidence, not a baseline.
       - name: Upload capture evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: linux-capture-evidence-${{ github.run_id }}
+          name: capture-evidence-${{ matrix.os }}-${{ github.run_id }}
           path: .ai-work/ci-capture/
           retention-days: 7
           if-no-files-found: warn

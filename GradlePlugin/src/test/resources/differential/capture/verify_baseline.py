@@ -156,10 +156,40 @@ def verify_baseline(source, baseline, receipt_file):
     return receipt
 
 
+# Raw generator bytes carry a wall-clock timestamp, so raw hashes legitimately differ between runs.
+RUN_SPECIFIC_MANIFEST_FIELDS = ("rawFiles", "files")
+
+
+def compare_captures(first, second, source, baseline, receipt_file):
+    """Compare two fresh, independent captures with each other and with the reviewed receipt.
+
+    Normalized bytes and every pin/input/provenance field must be equal. Raw bytes are kept as
+    evidence and reported, never required to be equal. Nothing is written or promoted.
+    """
+    first, second = capture.no_symlinks(first), capture.no_symlinks(second)
+    if first == second or first.is_relative_to(second) or second.is_relative_to(first):
+        raise ValueError("Captures must be two separate directories")
+    receipt = verify_baseline(source, baseline, receipt_file)
+    manifests = []
+    for root in (first, second):
+        candidate = candidate_receipt(root, source)
+        require_equal(receipt["normalizedFiles"], candidate["normalizedFiles"],
+                      f"Reviewed normalized bytes for {root}")
+        manifest = load_json(root / "capture-manifest.json")
+        manifests.append({key: value for key, value in manifest.items()
+                          if key not in RUN_SPECIFIC_MANIFEST_FIELDS})
+    require_equal(manifests[0], manifests[1], "Capture pin/input/provenance metadata")
+    raw = [load_json(root / "capture-manifest.json")["rawFiles"] for root in (first, second)]
+    require_equal(sorted(raw[0]), sorted(raw[1]), "Raw file inventory")
+    return {"normalizedFiles": len(receipt["normalizedFiles"]), "rawBytesIdentical": raw[0] == raw[1]}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--check", action="store_true", help="check the reviewed baseline offline")
+    mode.add_argument("--compare", type=Path, nargs=2, metavar=("FIRST", "SECOND"),
+                      help="compare two fresh captures with each other and the reviewed receipt")
     mode.add_argument("--candidate", type=Path, help="emit a candidate receipt from a verified current full capture")
     parser.add_argument("--inputs", type=Path, default=capture.HERE)
     parser.add_argument("--baseline", type=Path, default=capture.HERE.parent / "captured")
@@ -169,6 +199,12 @@ def main():
         if args.check:
             verify_baseline(args.inputs, args.baseline, args.receipt)
             print("Verified seven captured proxies against reviewed receipt, current inputs and SDK/runtime/package pins (offline)")
+        elif args.compare:
+            result = compare_captures(*args.compare, args.inputs, args.baseline, args.receipt)
+            raw = ("identical" if result["rawBytesIdentical"]
+                   else "different (expected: wall-clock timestamps; kept as evidence)")
+            print(f"Two captures agree on {result['normalizedFiles']} normalized files, pins and inputs, "
+                  f"and match the reviewed receipt. Raw bytes: {raw}")
         else:
             print(json.dumps(candidate_receipt(args.candidate, args.inputs), indent=2, sort_keys=True))
     except (ValueError, KeyError, TypeError, OSError, ET.ParseError) as error:
