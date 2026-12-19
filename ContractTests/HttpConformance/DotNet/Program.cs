@@ -21,6 +21,10 @@ builder.Configuration.Sources.Clear();
 builder.Logging.ClearProviders();
 builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0));
 builder.Services.AddSingleton<HttpConformance.TaskStore>();
+builder.Services.AddSingleton<HttpConformance.Conformance.ConformanceLedger>();
+// Reads the same x-ms-client-principal headers as the JVM samples. No UseAuthorization: Arc's
+// AuthorizationFilter decides, as the JVM CommandAuthorizationFilter does.
+builder.Services.AddMicrosoftIdentityPlatformIdentityAuthentication();
 builder.AddCratisArc(configureOptions: options =>
 {
     options.IdentityDetailsProvider = typeof(DefaultIdentityDetailsProvider);
@@ -33,6 +37,7 @@ builder.AddCratisArc(configureOptions: options =>
 });
 await using var app = builder.Build();
 app.UseRouting();
+app.UseAuthentication();
 app.UseWebSockets();
 app.UseCratisArc();
 await app.StartAsync();
@@ -99,5 +104,74 @@ namespace HttpConformance
             if (!_tasks.TryUpdate(id, updated, current)) throw new InvalidOperationException("Concurrent task mutation");
             return updated;
         }
+    }
+}
+
+namespace HttpConformance.Conformance
+{
+    using FluentValidation;
+
+    [Command]
+    [AllowAnonymous]
+    public record RegisterConformanceItem(string Name)
+    {
+        public void Handle(ConformanceLedger ledger) => ledger.Register();
+    }
+
+    public class RegisterConformanceItemValidator : Cratis.Arc.Commands.CommandValidator<RegisterConformanceItem>
+    {
+        public RegisterConformanceItemValidator()
+        {
+            RuleFor(command => command.Name).NotEmpty().WithMessage("A name is required.");
+        }
+    }
+
+    [Command]
+    [Authorize]
+    public record AuthenticatedConformanceCommand(string Note)
+    {
+        public void Handle(ConformanceLedger ledger) => ledger.Authenticated();
+    }
+
+    [Command]
+    [Authorize(Roles = "conformance-admin")]
+    public record AdminConformanceCommand(string Note)
+    {
+        public void Handle(ConformanceLedger ledger) => ledger.Admin();
+    }
+
+    [ReadModel]
+    [AllowAnonymous]
+    public record ConformanceLedgerView(int Register, int Authenticated, int Admin, int Echo)
+    {
+        [Cratis.Arc.Queries.ModelBound.Path("/api/conformance/ledger")]
+        public static ConformanceLedgerView Current([FromServices] ConformanceLedger ledger) => ledger.Snapshot();
+    }
+
+    [ReadModel]
+    [AllowAnonymous]
+    public record ConformanceEcho(int Value)
+    {
+        [Cratis.Arc.Queries.ModelBound.Path("/api/conformance/echo")]
+        public static IEnumerable<ConformanceEcho> Values(int value, [FromServices] ConformanceLedger ledger)
+        {
+            ledger.Echo();
+            return [new ConformanceEcho(value)];
+        }
+    }
+
+    public sealed class ConformanceLedger
+    {
+        int _register;
+        int _authenticated;
+        int _admin;
+        int _echo;
+
+        public void Register() => Interlocked.Increment(ref _register);
+        public void Authenticated() => Interlocked.Increment(ref _authenticated);
+        public void Admin() => Interlocked.Increment(ref _admin);
+        public void Echo() => Interlocked.Increment(ref _echo);
+        public ConformanceLedgerView Snapshot() => new(
+            Volatile.Read(ref _register), Volatile.Read(ref _authenticated), Volatile.Read(ref _admin), Volatile.Read(ref _echo));
     }
 }
