@@ -3,6 +3,8 @@
 
 package io.cratis.arc.switching
 
+import kotlin.jvm.internal.DefaultConstructorMarker
+
 /**
  * What the application lets a caller switch outside Development. Everything is off by default.
  *
@@ -32,8 +34,25 @@ public data class SwitchingOptions @JvmOverloads constructor(
         // A restriction that cannot be read is not dropped: a null role, which only Java can pass, fails here.
         @Suppress("DEPRECATION")
         val roles: List<String?> = rehearsalRoles
-        require(null !in roles) { "rehearsalRoles cannot hold a null role." }
+        // Element-wise, since contains(null) throws on immutable lists such as List.of.
+        require(roles.none { it == null }) { "rehearsalRoles cannot hold a null role." }
     }
+
+    /**
+     * Keeps Kotlin callers compiled against 7.17 to 7.24 linking: they call the default-argument constructor of the two
+     * switches, where bit 0 of [defaults] means [allowTenantSwitching] was omitted and bit 1 [allowRehearsalSwitching].
+     */
+    @Deprecated("Binary compatibility only", level = DeprecationLevel.HIDDEN)
+    @Suppress("UNUSED_PARAMETER")
+    public constructor(
+        allowTenantSwitching: Boolean,
+        allowRehearsalSwitching: Boolean,
+        defaults: Int,
+        marker: DefaultConstructorMarker?
+    ) : this(
+        allowTenantSwitching && defaults and TENANT_OMITTED == 0,
+        allowRehearsalSwitching && defaults and REHEARSAL_OMITTED == 0
+    )
 
     /** Whether the rehearsal confirmation endpoint is offered: rehearsal switching is allowed. */
     @get:JvmName("isSelectionOffered")
@@ -53,6 +72,9 @@ public data class SwitchingOptions @JvmOverloads constructor(
         /** Nothing can be switched. */
         @JvmField
         public val NONE: SwitchingOptions = SwitchingOptions()
+
+        private const val TENANT_OMITTED = 1
+        private const val REHEARSAL_OMITTED = 2
     }
 }
 

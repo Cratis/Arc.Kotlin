@@ -4,9 +4,6 @@
 package io.cratis.arc.springboot
 
 import io.cratis.arc.artifacts.ArcArtifactModule
-import io.cratis.arc.authentication.AuthenticationHandler
-import io.cratis.arc.authentication.AuthenticationResult
-import io.cratis.arc.authorization.ArcPrincipal
 import io.cratis.arc.authorization.AuthorizationPolicy
 import io.cratis.arc.authorization.AuthorizationResult
 import io.cratis.arc.availability.AvailabilityDefinition
@@ -27,6 +24,7 @@ import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.security.Principal
 import java.time.Duration
 import java.util.EnumSet
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -47,7 +45,8 @@ import tools.jackson.databind.ObjectMapper
 /**
  * The deprecated `rehearsal-roles` setting narrows who may select a rehearsal, and the role is resolved by asking the servlet
  * container (`isUserInRole`) wherever the rehearsal principal is created: the rehearsal filter, the identity endpoint and the
- * rehearsal endpoints. The caller passes the rehearsal's own authorization in every case; only the servlet role differs.
+ * rehearsal endpoints. The caller is authenticated by the container and passes the rehearsal's own authorization in every
+ * case; only the role the container reports differs.
  */
 @SpringBootTest(
     classes = [ArcRehearsalRolesHostingTests.Application::class],
@@ -77,6 +76,8 @@ internal class ArcRehearsalRolesHostingTests {
 
     private fun json(response: HttpResponse<String>): JsonNode = objectMapper.readTree(response.body())
 
+    private fun elements(node: JsonNode): List<JsonNode> = node.iterator().asSequence().toList()
+
     @ParameterizedTest
     @CsvSource("$REHEARSAL_ROLE,200,selectable", "Unrelated,403,forbidden", ",403,forbidden")
     fun `selecting a rehearsal needs the rehearsal role the servlet container reports`(
@@ -90,10 +91,10 @@ internal class ArcRehearsalRolesHostingTests {
 
         val rehearsals = send("/.cratis/rehearsals", servletRole)
         assertEquals(200, rehearsals.statusCode(), rehearsals.body())
-        assertEquals(listOf(access), json(rehearsals).map { it.path("access").asString() })
+        assertEquals(listOf(access), elements(json(rehearsals)).map { it.path("access").asString() }, rehearsals.body())
 
         val selectable = json(send("/.cratis/rehearsals/selectable?purpose=select&rehearsal=Staging", servletRole))
-        assertEquals(if (status == 200) listOf("Staging") else emptyList(), selectable.path("rehearsals").map(JsonNode::asString))
+        assertEquals(if (status == 200) listOf("Staging") else emptyList(), elements(selectable.path("rehearsals")).map(JsonNode::asString))
 
         val identity = json(send("/.cratis/me", servletRole))
         assertEquals(if (status == 200) "selectable" else "not-allowed", identity.path("switching").path("rehearsal").asString())
@@ -124,27 +125,24 @@ internal class ArcRehearsalRolesHostingTests {
 
         @Bean("RehearsalUsers")
         fun rehearsalUsers(): AuthorizationPolicy = AuthorizationPolicy { principal ->
-            if (principal.isInRole("Tester")) AuthorizationResult.success() else AuthorizationResult.failure("Testers only.")
+            if (principal.isAuthenticated) AuthorizationResult.success() else AuthorizationResult.failure("Signed-in callers only.")
         }
 
+        /**
+         * Stands in for a servlet container that authenticates the caller and knows its roles only through `isUserInRole`.
+         * There is no Arc authentication handler, so nothing but the container reports the role.
+         */
         @Bean
-        fun authenticationHandler(): AuthenticationHandler = AuthenticationHandler { context ->
-            if (context.header("Authorization") == "Bearer $TESTER") {
-                AuthenticationResult.succeeded(ArcPrincipal("ada", true, setOf("Tester"), "ada"))
-            } else {
-                AuthenticationResult.ANONYMOUS
-            }
-        }
-
-        /** Stands in for a servlet container that knows the caller's roles only through `isUserInRole`. */
-        @Bean
-        fun servletRoles(): FilterRegistrationBean<Filter> = FilterRegistrationBean<Filter>(
+        fun servletContainerIdentity(): FilterRegistrationBean<Filter> = FilterRegistrationBean<Filter>(
             Filter { request, response, chain ->
                 val http = request as HttpServletRequest
+                val signedIn = http.getHeader("Authorization") == "Bearer $TESTER"
                 val role = http.getHeader(SERVLET_ROLE_HEADER)
                 chain.doFilter(
                     object : HttpServletRequestWrapper(http) {
-                        override fun isUserInRole(name: String?): Boolean = role != null && name == role
+                        override fun getUserPrincipal(): Principal? = if (signedIn) Principal { "ada" } else null
+                        override fun getRemoteUser(): String? = if (signedIn) "ada" else null
+                        override fun isUserInRole(name: String?): Boolean = signedIn && role != null && name == role
                     },
                     response
                 )
