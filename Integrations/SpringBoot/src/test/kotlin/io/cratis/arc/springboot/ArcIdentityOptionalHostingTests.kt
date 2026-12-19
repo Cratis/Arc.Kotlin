@@ -16,6 +16,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Bean
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
+import org.springframework.security.core.authority.SimpleGrantedAuthority
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
@@ -23,6 +24,7 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.content
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.request
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
+import tools.jackson.databind.ObjectMapper
 
 @SpringBootTest(classes = [ArcIdentitySchemaAbsentHostingTests.Application::class])
 @AutoConfigureMockMvc
@@ -52,20 +54,26 @@ internal class ArcAsyncIdentityHostingTests {
     @Autowired
     lateinit var mockMvc: MockMvc
 
+    @Autowired
+    lateinit var objectMapper: ObjectMapper
+
     @Test
-    fun `Java asynchronous provider is adapted without blocking`() {
+    fun `Java asynchronous provider adds display roles to the identity and cookie`() {
         val authentication = UsernamePasswordAuthenticationToken.authenticated(
             Principal { "Java Ada" },
             "unused",
-            emptyList()
+            listOf("ROLE_Z", "ROLE_a", "ROLE_", "ROLE_Z").map(::SimpleGrantedAuthority),
         )
         val initial = mockMvc.perform(get(IDENTITY_ROUTE).principal(authentication))
             .andExpect(request().asyncStarted())
             .andReturn()
-        mockMvc.perform(asyncDispatch(initial))
+        val result = mockMvc.perform(asyncDispatch(initial))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.name").value("Java Ada"))
             .andExpect(jsonPath("$.details.displayName").value("Java Ada"))
+            .andReturn()
+
+        assertIdentityProjectionRoles(objectMapper, result, listOf("A", "B", "Z", "a"))
     }
 
     @SpringBootConfiguration

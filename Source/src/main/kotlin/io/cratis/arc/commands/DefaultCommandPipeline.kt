@@ -26,15 +26,30 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
 /** Default host-agnostic command pipeline. */
-public class DefaultCommandPipeline @JvmOverloads constructor(
+public class DefaultCommandPipeline(
     private val handlers: CommandHandlerRegistry,
     commandFilters: Iterable<CommandFilter> = emptyList(),
     executionScopes: Iterable<CommandExecutionScope> = emptyList(),
     responseValueHandlers: Iterable<CommandResponseValueHandler> = emptyList(),
     contextValuesProviders: Iterable<CommandContextValuesProvider> = emptyList(),
     /** Cooperative timeout applied independently to each best-effort execution-scope completion. */
-    public val executionScopeCompletionTimeout: Duration = Duration.ofSeconds(5)
+    public val executionScopeCompletionTimeout: Duration = Duration.ofSeconds(5),
+    responsePreflights: Iterable<CommandResponsePreflight>
 ) : CommandPipeline {
+    /** Creates a command pipeline without response preflights. */
+    @JvmOverloads
+    public constructor(
+        handlers: CommandHandlerRegistry,
+        commandFilters: Iterable<CommandFilter> = emptyList(),
+        executionScopes: Iterable<CommandExecutionScope> = emptyList(),
+        responseValueHandlers: Iterable<CommandResponseValueHandler> = emptyList(),
+        contextValuesProviders: Iterable<CommandContextValuesProvider> = emptyList(),
+        executionScopeCompletionTimeout: Duration = Duration.ofSeconds(5)
+    ) : this(
+        handlers, commandFilters, executionScopes, responseValueHandlers,
+        contextValuesProviders, executionScopeCompletionTimeout, emptyList()
+    )
+
     init {
         require(!executionScopeCompletionTimeout.isNegative && !executionScopeCompletionTimeout.isZero) {
             "executionScopeCompletionTimeout must be positive."
@@ -47,6 +62,7 @@ public class DefaultCommandPipeline @JvmOverloads constructor(
         builtInCommandResponseValueHandlers() + responseValueHandlers.toList()
     )
     private val contextValuesProviders = java.util.List.copyOf(contextValuesProviders.toList())
+    private val preflights = java.util.List.copyOf(responsePreflights.toList())
 
     override suspend fun execute(command: Any, options: CommandExecutionOptions): CommandResult<*> {
         val handler = handlers.find(command.javaClass)
@@ -258,6 +274,9 @@ public class DefaultCommandPipeline @JvmOverloads constructor(
         context: CommandContext,
         result: CommandResult<*>
     ): ProcessedResponse {
+        responseRefusal(response, context)?.let { message ->
+            return ProcessedResponse(context, result.merge(CommandResult.error(context.correlationId, message)))
+        }
         if (responseDescriptors.isEmpty()) return processLegacyResponse(response, context, result)
 
         val descriptors = responseDescriptors.iterator()
@@ -275,6 +294,12 @@ public class DefaultCommandPipeline @JvmOverloads constructor(
         } else {
             processMetadataSimple(values.singleOrNull(), context, initialResult)
         }
+    }
+
+    private fun responseRefusal(response: Any, context: CommandContext): String? {
+        if (preflights.isEmpty()) return null
+        val values = java.util.List.copyOf(flattenLegacyResponse(response))
+        return preflights.firstNotNullOfOrNull { it.refusal(context, values) }
     }
 
     private suspend fun processLegacyResponse(

@@ -40,16 +40,26 @@ public final class JavaFixtureArcArtifactModule extends ArcArtifactModule {
 
     /** Creates the Java fixture artifact module. */
     public JavaFixtureArcArtifactModule() {
+        this(List.of("admin"));
+    }
+
+    /** Creates a fixture whose protected command and query both require the given roles. */
+    public JavaFixtureArcArtifactModule(List<String> requiredRoles) {
         super(
             List.of(
                 handler(JavaFixtureCommand.class, true, List.of(), true),
-                handler(SecuredCommand.class, false, List.of("admin"), false),
+                handler(SecuredCommand.class, false, requiredRoles, false),
                 handler(ExplodingCommand.class, true, List.of(), false)),
             List.of(
                 query("coexisting", "/api/fixtures/java-fixture-command", List.of(), anonymous(), QueryBehavior.COEXISTING),
                 query("exploding", "/api/fixtures/exploding-query", List.of(), anonymous(), QueryBehavior.EXPLODING),
                 query("notReady", "/api/fixtures/not-ready-query", List.of(), anonymous(), QueryBehavior.NOT_READY),
-                query("secured", "/api/fixtures/secured-query", List.of(), secured(), QueryBehavior.SECURED),
+                query(
+                    "secured",
+                    "/api/fixtures/secured-query",
+                    List.of(),
+                    new AuthorizationMetadata(false, null, requiredRoles, List.of()),
+                    QueryBehavior.SECURED),
                 query(
                     "typed",
                     "/api/fixtures/typed-query",
@@ -99,10 +109,6 @@ public final class JavaFixtureArcArtifactModule extends ArcArtifactModule {
 
     private static AuthorizationMetadata anonymous() {
         return new AuthorizationMetadata(true, null, List.of(), List.of());
-    }
-
-    private static AuthorizationMetadata secured() {
-        return new AuthorizationMetadata(false, null, List.of("admin"), List.of());
     }
 
     private static QueryPerformer query(

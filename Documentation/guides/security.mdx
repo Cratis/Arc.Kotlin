@@ -116,7 +116,9 @@ Register one `IdentityDetailsProvider<T>` to enable `GET /.cratis/me`. It receiv
 
 Java registers an `AsyncIdentityDetailsProvider<T>` bean directly, as in the Java tab; Arc adapts it. Arc permits exactly one identity-details provider and fails application startup when several are present.
 
-The identity cache cookie is client-readable by design and is excluded from authentication input, so a client can never authenticate by replaying Arc's cached identity projection.
+To show additional roles to the client, pass a role list as the third argument to `IdentityDetails` from either provider. Arc combines these display roles with the principal's roles in the successful identity response and its cache cookie. It drops blank roles, removes duplicates, and sorts in case-sensitive ordinal order without trimming nonblank roles.
+
+Display roles never change the principal or Spring Security authorities and cannot authorize commands or queries. The identity cache cookie is client-readable by design and is excluded from authentication input, so a client can never authenticate by replaying Arc's cached identity projection.
 
 ## Know which built-in routes are anonymous
 

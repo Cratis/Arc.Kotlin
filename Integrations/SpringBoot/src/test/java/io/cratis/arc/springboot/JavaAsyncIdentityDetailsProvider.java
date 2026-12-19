@@ -6,6 +6,7 @@ package io.cratis.arc.springboot;
 import io.cratis.arc.identity.AsyncIdentityDetailsProvider;
 import io.cratis.arc.identity.IdentityDetails;
 import io.cratis.arc.identity.IdentityProviderContext;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 
@@ -20,7 +21,9 @@ public final class JavaAsyncIdentityDetailsProvider
 
     @Override
     public CompletionStage<IdentityDetails<Details>> provide(IdentityProviderContext context) {
-        return CompletableFuture.completedFuture(new IdentityDetails<>(true, new Details(context.getName())));
+        return CompletableFuture.completedFuture(
+            new IdentityDetails<>(true, new Details(context.getName()), List.of("a", "A", "B", " \t")));
+
     }
 
     /** Typed Java details model. */

@@ -12,6 +12,7 @@ import kotlin.coroutines.EmptyCoroutineContext
 import com.fasterxml.jackson.annotation.JsonInclude
 import tools.jackson.databind.ObjectMapper
 import tools.jackson.databind.json.JsonMapper
+import tools.jackson.databind.node.ObjectNode
 import io.cratis.arc.ExceptionDetailRedactor
 import io.cratis.arc.authorization.ArcPrincipal
 import io.cratis.arc.commands.ServiceResolver
@@ -238,7 +239,7 @@ public class ArcObservableQueryTransport internal constructor(
     ): HubSubscribeResult {
         if (!ObservableQuerySubscriptionRevision.isValid(revision)) return HubSubscribeResult.MALFORMED
         if (queryId.isBlank() || request.queryName.isBlank()) return HubSubscribeResult.MALFORMED
-        val performer = performers.find(FullyQualifiedQueryName(request.queryName)) ?: run {
+        val performer = subscriptionPerformer(request) ?: run {
             connection.send(error(queryId, revision, "No performer found for query ${request.queryName}"))
             return HubSubscribeResult.ACCEPTED
         }
@@ -495,6 +496,13 @@ public class ArcObservableQueryTransport internal constructor(
             response.setHeader("Allow", "GET")
             return
         }
+        val singleRequestSubscribe = settings.isSingleRequestSubscribe
+        val connectionId = UUID.randomUUID().toString()
+        val subscriptions = request.getParameterValues("subscribe")
+        val initial = if (subscriptions == null) null else {
+            readInitialHubSseSubscription(request, response, singleRequestSubscribe, connectionId, subscriptions) ?: return
+        }
+
         val lease = tryReserveConnection() ?: run {
             overloaded(response, HttpServletResponse.SC_SERVICE_UNAVAILABLE)
             return
@@ -505,7 +513,7 @@ public class ArcObservableQueryTransport internal constructor(
             return
         }
         val handshake = try {
-            captureHandshake(request, correlationId)
+            captureHandshake(request, correlationId, initial?.request?.let(::subscriptionPerformer))
         } catch (_: TenantAccessDeniedException) {
             lease.close()
             response.status = HttpServletResponse.SC_FORBIDDEN
@@ -518,7 +526,6 @@ public class ArcObservableQueryTransport internal constructor(
         prepareSse(response)
         val async = request.startAsync(request, response)
         async.timeout = settings.connectionTimeout.toMillis()
-        val connectionId = UUID.randomUUID().toString()
         val stream = ServletSseStream(async, response, lease, settings.outboundBufferCapacity, applicationScope)
         val state = HubSseConnection(
             createHubConnection(connectionId, handshake, { message -> stream.send(json(message)) }, stream::close),
@@ -535,7 +542,64 @@ public class ArcObservableQueryTransport internal constructor(
         }
         async.addListener(stream)
         stream.start()
-        if (stream.send(json(connected(connectionId)))) state.startHeartbeat()
+        sendSseConnected(state, stream, singleRequestSubscribe, initial)
+    }
+
+    private fun sendSseConnected(
+        state: HubSseConnection,
+        stream: ServletSseStream,
+        singleRequestSubscribe: Boolean,
+        initial: ObservableQuerySSESubscribeRequest?
+    ) {
+        val connected = connected(state.connection.id)
+        val frame = if (singleRequestSubscribe) {
+            json(objectMapper.valueToTree<ObjectNode>(connected).put("supportsSingleRequestSubscribe", true))
+        } else {
+            json(connected)
+        }
+        if (initial == null) {
+            if (stream.send(frame)) state.startHeartbeat()
+        } else {
+            stream.send(frame) {
+                // Wait for the Connected write to succeed before starting the subscription.
+                startInitialHubSseSubscription(state.connection, initial)
+                state.startHeartbeat()
+            }
+        }
+    }
+
+    private fun readInitialHubSseSubscription(
+        request: HttpServletRequest,
+        response: HttpServletResponse,
+        enabled: Boolean,
+        connectionId: String,
+        values: Array<String>
+    ): ObservableQuerySSESubscribeRequest? {
+        if (!enabled) {
+            response.status = HttpServletResponse.SC_BAD_REQUEST
+            return null
+        }
+        if (!request.trustsInitialSubscription(settings.allowedOrigins)) {
+            response.status = HttpServletResponse.SC_FORBIDDEN
+            return null
+        }
+        if (values.sumOf { it.length.toLong() } + values.size - 1 > MAXIMUM_INITIAL_SUBSCRIPTION_LENGTH) {
+            response.status = HttpServletResponse.SC_REQUEST_URI_TOO_LONG
+            return null
+        }
+        return objectMapper.readInitialSseSubscription(values.joinToString(","), connectionId) ?: run {
+            response.status = HttpServletResponse.SC_BAD_REQUEST
+            null
+        }
+    }
+
+    private fun startInitialHubSseSubscription(connection: ArcHubConnection, body: ObservableQuerySSESubscribeRequest) {
+        when (subscribe(connection, body.queryId, body.revision, body.request)) {
+            HubSubscribeResult.ACCEPTED -> Unit
+            HubSubscribeResult.MALFORMED -> connection.send(error(body.queryId, body.revision, "Malformed subscription request."))
+            HubSubscribeResult.OVERLOADED -> connection.send(error(body.queryId, body.revision, "Subscription limit reached."))
+            HubSubscribeResult.UNAVAILABLE -> connection.close()
+        }
     }
 
     private fun subscribeHubSse(request: HttpServletRequest, response: HttpServletResponse) {
@@ -552,9 +616,8 @@ public class ArcObservableQueryTransport internal constructor(
             response.status = HttpServletResponse.SC_NOT_FOUND
             return
         }
-        val performer = performers.find(FullyQualifiedQueryName(body.request.queryName))
         val subscriptionHandshake = try {
-            captureHandshake(request, correlationId, performer)
+            captureHandshake(request, correlationId, subscriptionPerformer(body.request))
         } catch (_: TenantAccessDeniedException) {
             response.status = HttpServletResponse.SC_FORBIDDEN
             return
@@ -738,6 +801,9 @@ public class ArcObservableQueryTransport internal constructor(
         if (header != null && parsed == null) throw MalformedQueryRequestException()
         return parsed
     }
+
+    private fun subscriptionPerformer(request: ObservableQuerySubscriptionRequest): QueryPerformer? =
+        performers.find(FullyQualifiedQueryName(request.queryName))
 
     private fun requiredRoles(performer: QueryPerformer?): List<String> = performer?.descriptor?.authorization?.roles.orEmpty()
         .flatMap { declaration -> declaration.split(',') }
@@ -958,7 +1024,7 @@ internal class ServletSseStream(
     fun attachOwner(onClosed: () -> Unit) = lifecycle.attachOwner(onClosed)
     fun attach(job: Job) = lifecycle.attach(job)
     fun attachHeartbeat(job: Job) = lifecycle.attachHeartbeat(job)
-    fun send(json: String): Boolean = lifecycle.send(json) { close() }
+    fun send(json: String, afterWrite: (() -> Unit)? = null): Boolean = lifecycle.send(json, afterWrite) { close() }
     fun finish() = lifecycle.finish()
     fun producerEnded() = lifecycle.producerEnded()
     override fun close() = lifecycle.abort()
@@ -980,7 +1046,8 @@ internal class ArcOutboundWriter(
     private enum class State { OPEN, DRAINING, CLOSED }
     private val lock = Any()
     private var state = State.OPEN
-    private val channel = Channel<String>(capacity)
+    private data class Frame(val payload: String, val afterWrite: (() -> Unit)?)
+    private val channel = Channel<Frame>(capacity)
     private val closed = CompletableDeferred<Unit>()
     private var owner: (() -> Unit)? = null
     private var collectionJob: Job? = null
@@ -992,7 +1059,17 @@ internal class ArcOutboundWriter(
     }
     private val writer = ioScope.launch(start = CoroutineStart.LAZY) {
         try {
-            for (payload in channel) write(payload)
+            for (frame in channel) {
+                write(frame.payload)
+                try {
+                    frame.afterWrite?.invoke()
+                } catch (exception: Exception) {
+                    if (exception is CancellationException || exception is IOException) throw exception
+                    // Exception messages and causes may include subscription arguments.
+                    logger.error("Arc outbound after-write action failed. exceptionType={}", exception.javaClass.name)
+                    break
+                }
+            }
         } catch (_: IOException) {
             // Client disconnected.
         } finally {
@@ -1041,10 +1118,10 @@ internal class ArcOutboundWriter(
         if (reject) job.cancel()
     }
 
-    fun send(payload: String, onOverflow: () -> Unit): Boolean {
+    fun send(payload: String, afterWrite: (() -> Unit)? = null, onOverflow: () -> Unit): Boolean {
         val accepted = synchronized(lock) {
             if (state != State.OPEN) return false
-            channel.trySend(payload).isSuccess
+            channel.trySend(Frame(payload, afterWrite)).isSuccess
         }
         if (!accepted) onOverflow()
         return accepted
@@ -1090,6 +1167,10 @@ internal class ArcOutboundWriter(
         } finally {
             closed.complete(Unit)
         }
+    }
+
+    private companion object {
+        val logger = LoggerFactory.getLogger(ArcOutboundWriter::class.java)
     }
 }
 

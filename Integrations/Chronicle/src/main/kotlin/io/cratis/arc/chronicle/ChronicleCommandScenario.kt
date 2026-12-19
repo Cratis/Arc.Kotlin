@@ -34,6 +34,7 @@ public class ChronicleCommandScenarioExtender : CommandScenarioExtender {
         val resolver = TenantEventStoreResolver { namespace -> eventStore(namespace ?: "default") }
 
         context.addScope(ChronicleCommandExecutionScope(transactions))
+        context.addResponsePreflight(ChronicleCommandResponsePreflight())
         context.addResponseHandler(
             ChronicleCommandResponseValueHandler(resolver, context.commandHandlers, transactions)
         )

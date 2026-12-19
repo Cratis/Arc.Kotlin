@@ -66,14 +66,12 @@ class WriteToReadModel(config: Config) :
 
     private fun check(expression: KtCallExpression) {
         analyze(expression) {
-            System.err.println("DBG expr=${expression.text} raw=${expression.resolveToCall()}")
             val call = expression.resolveToCall()?.successfulCallOrNull<KaCallableMemberCall<*, *>>() ?: return
             val symbol = call.partiallyAppliedSymbol.symbol
             val name = symbol.callableId?.callableName?.asString() ?: return
             val receiver = call.partiallyAppliedSymbol.dispatchReceiver?.type
                 ?: call.partiallyAppliedSymbol.extensionReceiver?.type
                 ?: return
-            System.err.println("DBG name=$name receiver=$receiver supers=${receiver.allSupertypes.toList()}")
             val storage = storageOf(receiver) ?: return
             if (name !in storage.writes) return
 
