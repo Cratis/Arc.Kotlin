@@ -51,10 +51,12 @@ CASES = ("initial-empty-query", "typed-command-response", "get-query-arguments",
          "enumerable-query-envelope", "validate-without-side-effects", "command-response-and-persisted-state",
          "malformed-input-no-side-effects", "unknown-route-status",
          "custom-command-validation", "validation-rejection", "anonymous-denial", "authorized-denial",
-         "malformed-query-conversion")
-COUNTERS = ("register", "authenticated", "admin", "echo")
+         "malformed-query-conversion", "nullable-presence", "omitted-non-nullable", "kotlin-default",
+         "null-query-fields", "temporal-offset-wire", "temporal-input-rejection")
+COUNTERS = ("register", "authenticated", "admin", "echo", "note", "defaulted", "slot")
 MISSING = "<absent>"
 MALFORMED_MESSAGE = "The request is malformed."
+MALFORMED_BODY_MESSAGE = "The request body could not be read or is not valid for this command."
 REDACTED_MESSAGE = "An internal error occurred while processing the request. See server logs for details."
 
 
@@ -66,9 +68,15 @@ def counted(name):
     return dict(unchanged(), **{name: 1})
 
 
-def accepted(counter):
+def accepted(counter=None):
     return {"status": 200, "isSuccess": True, "isAuthorized": True, "isValid": True, "hasExceptions": False,
-            "exceptionMessages": [], "validationResults[].message": [], "ledgerDelta": counted(counter)}
+            "exceptionMessages": [], "validationResults[].message": [],
+            "ledgerDelta": unchanged() if counter is None else counted(counter)}
+
+
+def echoed(counter, **response_fields):
+    return {**accepted(counter), "validationResults[].reason": [],
+            **{f"response.{field}": value for field, value in response_fields.items()}}
 
 
 def denied():
@@ -89,9 +97,23 @@ def malformed_query():
             "validationResults[].reason": ["malformedRequest"], "ledgerDelta": unchanged()}
 
 
+def malformed_body():
+    return {**malformed_query(), "validationResults[].message": [MALFORMED_BODY_MESSAGE]}
+
+
+def slot_echo(label, at, day="2026-03-04", length=MISSING):
+    return echoed("slot", label=label, at=at, day=day, length=length)
+
+
+def rejected_slot():
+    return {**malformed_body(), "response.label": MISSING, "response.at": MISSING,
+            "response.day": MISSING, "response.length": MISSING}
+
+
 # The common contract per (case, exchange): the fields compared exactly, read from the raw response body.
-# "status" is the HTTP status, "ledgerDelta" the change in the conformance ledger across the request, and
-# "a[].b" the list of field b over the items of array a. Everything else stays raw-only evidence.
+# "status" is the HTTP status, "ledgerDelta" the change in the conformance ledger across the request,
+# "a.b" an object member, and "a[].b" the list of field b over the items of array a.
+# Everything else stays raw-only evidence.
 COMMON = {
     ("custom-command-validation", "validate-blank-name"): name_required(),
     ("validation-rejection", "execute-blank-name"): name_required(),
@@ -102,6 +124,25 @@ COMMON = {
     ("authorized-denial", "caller-with-role"): accepted("admin"),
     ("malformed-query-conversion", "get-non-numeric-argument"): malformed_query(),
     ("malformed-query-conversion", "query-non-numeric-paging"): malformed_query(),
+    ("nullable-presence", "omitted-note"): echoed("note", label="absent", note=MISSING),
+    ("nullable-presence", "null-note"): echoed("note", label="explicit-null", note=MISSING),
+    ("nullable-presence", "present-note"): echoed("note", label="present", note="first note"),
+    ("omitted-non-nullable", "omitted-label"): echoed("note", label=MISSING, note="no label"),
+    ("kotlin-default", "omitted-channel"): echoed("defaulted", label="omitted", channel=MISSING),
+    ("kotlin-default", "explicit-channel"): echoed("defaulted", label="explicit", channel="priority"),
+    ("kotlin-default", "null-channel"): echoed("defaulted", label="null", channel=MISSING),
+    ("null-query-fields", "nullable-rows"): {
+        **accepted(), "data[].id": ["full", "sparse"], "data[].note": ["present", MISSING],
+        "data[].count": [2, MISSING], "data[].day": ["2026-03-04", MISSING],
+    },
+    ("temporal-offset-wire", "offset-fraction"): slot_echo("offset-fraction", "2026-03-04T03:06:07.1234567Z"),
+    ("temporal-offset-wire", "utc-whole-second"): slot_echo("utc-whole-second", "2026-12-31T23:59:59Z", "2026-12-31"),
+    ("temporal-offset-wire", "nanoseconds"): slot_echo("nanoseconds", "2026-03-04T05:06:07.123456789Z"),
+    ("temporal-input-rejection", "impossible-date"): rejected_slot(),
+    ("temporal-input-rejection", "unparseable-instant"): rejected_slot(),
+    ("temporal-input-rejection", "offsetless-instant"): rejected_slot(),
+    ("temporal-input-rejection", "iso-duration"): slot_echo("iso-duration", "2026-03-04T05:06:07Z", length="PT1H30M0.5S"),
+    ("temporal-input-rejection", "constant-timespan"): rejected_slot(),
 }
 
 ARC_22_14_0 = "Cratis.Arc 22.14.0 (Arc tag v22.14.0)"
@@ -111,6 +152,33 @@ _NET_GET_CONVERSION = (ARC_22_14_0 + ": ConverterExtensions.cs:95-125 ConvertToU
 _NET_PAGING_ERROR = (ARC_22_14_0 + ": BodyQueryRequestReader.cs deserializes QueryRequestEnvelope.cs PagingRequest(int Page, "
                      "int PageSize); QueryEndpointMapper.cs catches the JsonException as QueryResult.Error and "
                      "ExceptionDetailRedactor.cs:25,41-42 replaces the messages because ExposeExceptionDetails=false.")
+
+_KOTLIN_INSTANTIATOR = "jackson-module-kotlin 3.3.1 KotlinValueInstantiator"
+_KOTLIN_MISSING = (_KOTLIN_INSTANTIATOR + ".kt:73-80,86-101 rejects the absent non-null parameter; "
+                   "ArcWebAutoConfiguration.kt:874-889 maps it to a malformed body.")
+_KOTLIN_DEFAULT = (_KOTLIN_INSTANTIATOR + ".kt:73-74 skips the missing optional parameter, "
+                   "leaving the Kotlin constructor to supply its default.")
+_KOTLIN_NULL = (_KOTLIN_INSTANTIATOR + ".kt:60-70,86-101 rejects explicit null for a non-null parameter "
+                "with NullIsSameAsDefault off (KotlinFeature.kt:25); ArcWebAutoConfiguration.kt:874-889 rejects the body.")
+_STJ = "System.Text.Json (net10.0 10.0.11)"
+_NET_OFFSET = (_STJ + " DateTimeOffsetConverter.cs:11-18 uses the round-trip writer; "
+               "JsonWriterHelper.Date.cs:24-30,88-97 keeps the numeric offset, including +00:00.")
+_NET_FRACTION = _NET_OFFSET + " JsonHelpers.Date.cs:308-323 reads at most seven fractional digits into ticks."
+_NET_OFFSETLESS = (_STJ + " JsonHelpers.Date.cs:89-95 interprets an offsetless DateTimeOffset as local time "
+                   "and run.py pins TZ=UTC; DateTimeOffsetConverter.cs:16-18 writes the numeric UTC offset.")
+_NET_ISO_DURATION = (_STJ + " TimeSpanConverter.cs:62-70 rejects ISO durations with its 'c' parser; "
+                     + ARC_22_14_0 + " CommandEndpointMapper.cs:94-103 returns InvalidBody.")
+_NET_CONSTANT_TIMESPAN = (_STJ + " TimeSpanConverter.cs:62-70,81-85 reads and writes the constant 'c' format, "
+                          "which writes a nonzero fraction with seven digits.")
+
+# Fields changed by accepting a body versus rejecting it as malformed.
+_BODY_OUTCOME = ("status", "isSuccess", "isValid", "validationResults[].message", "validationResults[].reason", "ledgerDelta")
+_SLOT_OUTCOME = (*_BODY_OUTCOME, "response.label", "response.at", "response.day")
+
+
+def divergent_fields(case, host, exchange, fields, result, reason):
+    return {(case, host, exchange, field): (result[field], reason) for field in fields}
+
 
 # (case, host, exchange, field) -> (observed value, reason). Every entry must fire on every run.
 EXPECTED_DIVERGENCES = {
@@ -125,6 +193,21 @@ EXPECTED_DIVERGENCES = {
     ("malformed-query-conversion", "dotnet", "query-non-numeric-paging", "exceptionMessages"): ([REDACTED_MESSAGE], _NET_PAGING_ERROR),
     ("malformed-query-conversion", "dotnet", "query-non-numeric-paging", "validationResults[].message"): ([], _NET_PAGING_ERROR),
     ("malformed-query-conversion", "dotnet", "query-non-numeric-paging", "validationResults[].reason"): ([], _NET_PAGING_ERROR),
+    **divergent_fields("omitted-non-nullable", "kotlin", "omitted-label", (*_BODY_OUTCOME, "response.note"),
+                       {**malformed_body(), "response.note": MISSING}, _KOTLIN_MISSING),
+    ("kotlin-default", "kotlin", "omitted-channel", "response.channel"): ("standard", _KOTLIN_DEFAULT),
+    **divergent_fields("kotlin-default", "kotlin", "null-channel", (*_BODY_OUTCOME, "response.label"),
+                       {**malformed_body(), "response.label": MISSING}, _KOTLIN_NULL),
+    ("temporal-offset-wire", "dotnet", "offset-fraction", "response.at"): ("2026-03-04T05:06:07.1234567+02:00", _NET_OFFSET),
+    ("temporal-offset-wire", "dotnet", "utc-whole-second", "response.at"): ("2026-12-31T23:59:59+00:00", _NET_OFFSET),
+    ("temporal-offset-wire", "dotnet", "nanoseconds", "response.at"): ("2026-03-04T05:06:07.1234567+00:00", _NET_FRACTION),
+    **divergent_fields("temporal-input-rejection", "dotnet", "offsetless-instant", _SLOT_OUTCOME,
+                       slot_echo("offsetless-instant", "2026-03-04T05:06:07+00:00"), _NET_OFFSETLESS),
+    **divergent_fields("temporal-input-rejection", "dotnet", "iso-duration", (*_SLOT_OUTCOME, "response.length"),
+                       rejected_slot(), _NET_ISO_DURATION),
+    **divergent_fields("temporal-input-rejection", "dotnet", "constant-timespan", (*_SLOT_OUTCOME, "response.length"),
+                       slot_echo("constant-timespan", "2026-03-04T05:06:07+00:00", length="01:30:00.5000000"),
+                       _NET_CONSTANT_TIMESPAN),
 }
 
 SOURCE_CITATION = re.compile(r"[A-Za-z]+\.(cs|kt|java):\d+")
@@ -172,6 +255,10 @@ def project(status, body, field):
         if not isinstance(items, list):
             return MISSING
         return [item.get(member, MISSING) if isinstance(item, dict) else MISSING for item in items]
+    if field.count(".") == 1:
+        parent, member = field.split(".")
+        value = body.get(parent, MISSING)
+        return value.get(member, MISSING) if isinstance(value, dict) else MISSING
     return body.get(field, MISSING)
 
 
@@ -343,6 +430,50 @@ def exercise(origin, exchanges, host, fired):
     conformant("malformed-query-conversion", "query-non-numeric-paging", "QUERY", "/api/conformance/echo",
                {"arguments": {"value": 1}, "paging": {"page": "x", "pageSize": 1}})
     cases.append("malformed-query-conversion")
+
+    cases.extend(exercise_presence_and_temporal(conformant))
     if tuple(cases) != CASES:
         raise AssertionError(f"Case order drifted: {cases!r}")
+    return cases
+
+
+def exercise_presence_and_temporal(conformant):
+    cases = []
+    note = "/api/conformance/record-conformance-note"
+    conformant("nullable-presence", "omitted-note", "POST", note, {"label": "absent"})
+    conformant("nullable-presence", "null-note", "POST", note, {"label": "explicit-null", "note": None})
+    conformant("nullable-presence", "present-note", "POST", note, {"label": "present", "note": "first note"})
+    cases.append("nullable-presence")
+
+    conformant("omitted-non-nullable", "omitted-label", "POST", note, {"note": "no label"})
+    cases.append("omitted-non-nullable")
+
+    defaulted = "/api/conformance/apply-conformance-default"
+    conformant("kotlin-default", "omitted-channel", "POST", defaulted, {"label": "omitted"})
+    conformant("kotlin-default", "explicit-channel", "POST", defaulted, {"label": "explicit", "channel": "priority"})
+    conformant("kotlin-default", "null-channel", "POST", defaulted, {"label": "null", "channel": None})
+    cases.append("kotlin-default")
+
+    conformant("null-query-fields", "nullable-rows", "GET", "/api/conformance/nullable")
+    cases.append("null-query-fields")
+
+    slot = "/api/conformance/schedule-conformance-slot"
+    for name, at, day in (
+        ("offset-fraction", "2026-03-04T05:06:07.1234567+02:00", "2026-03-04"),
+        ("utc-whole-second", "2026-12-31T23:59:59Z", "2026-12-31"),
+        ("nanoseconds", "2026-03-04T05:06:07.123456789Z", "2026-03-04"),
+    ):
+        conformant("temporal-offset-wire", name, "POST", slot, {"label": name, "at": at, "day": day})
+    cases.append("temporal-offset-wire")
+
+    for name, overrides in (
+        ("impossible-date", {"day": "2026-02-30"}),
+        ("unparseable-instant", {"at": "not-a-time"}),
+        ("offsetless-instant", {"at": "2026-03-04T05:06:07"}),
+        ("iso-duration", {"length": "PT1H30M0.5S"}),
+        ("constant-timespan", {"length": "01:30:00.5"}),
+    ):
+        payload = {"label": name, "at": "2026-03-04T05:06:07Z", "day": "2026-03-04", **overrides}
+        conformant("temporal-input-rejection", name, "POST", slot, payload)
+    cases.append("temporal-input-rejection")
     return cases
