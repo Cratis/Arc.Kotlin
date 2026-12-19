@@ -37,3 +37,7 @@ Thumbs.db
 .pi/
 .playwright-cli/
 .playwright-mcp/
+
+# Python bytecode
+__pycache__/
+*.pyc

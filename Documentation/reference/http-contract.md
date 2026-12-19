@@ -29,12 +29,33 @@ harness checks complete two-task snapshots, success flags and correlation UUIDs,
 and malformed-command validation classification without parser details. It preserves raw responses;
 it does not normalize them into claimed byte equality.
 
+Five paired cases follow, using small conformance types declared identically on each host:
+
+- **Custom command validation:** a blank name on the validate route is rejected by an application validator with the same message.
+- **Validation rejection:** a rejected command does not execute; an accepted one executes once.
+- **Anonymous denial:** a command that requires an authenticated caller is refused without a principal and executes with one.
+- **Authorized denial:** a command that requires a role is refused for a caller without it and executes for a caller with it.
+- **Malformed query conversion:** a non-numeric GET argument and non-numeric QUERY paging.
+
+A conformance ledger counts executions, so each case also proves whether the handler ran.
+
+A host may differ from the common contract only through a recorded divergence that names the field, the
+observed value and a pinned source line. Every recorded divergence must occur on every run, and any other
+difference fails it. The only recorded divergences are on .NET (Arc 22.14.0), in malformed query conversion:
+
+- a non-numeric GET argument converts to `0` and runs the query (200, handler executed);
+- non-numeric QUERY paging returns a redacted error result instead of a malformed-request validation
+  result (both stacks answer 400).
+
+The Kotlin and Java hosts answer both with the malformed-request validation result and do not run the query.
+
 This is selected task-board HTTP evidence, not a guarantee that all declarations or features match.
 The Java array and .NET plain enumerable queries do not count rows like the Kotlin iterable query,
 so their paging totals remain outside the common assertions. Framework-generated 404 bodies differ;
-only their status is compared. Authentication/authorization rejection, custom validation-rule parity,
-null/default handling, temporal precision, paging requests, streaming and database behavior remain
-outside this fixture. See the [parity reference](parity.md).
+only their status is compared. Null/default handling, temporal precision, valid paging requests, streaming and database
+behavior remain outside this fixture, as do validation rules and authorization policies beyond the
+paired cases. Evidence: [CI run 50541669598](https://github.com/Cratis/Arc.Kotlin/actions/runs/50541669598).
+See the [parity reference](parity.md).
 
 ## Correlation filter registration and ordering
 
