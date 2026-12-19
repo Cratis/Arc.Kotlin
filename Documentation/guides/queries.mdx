@@ -19,7 +19,7 @@ When Spring has a Jakarta `Validator` bean, Arc automatically validates caller-s
 
 ## Read the caller's identity in a query
 
-Mark a non-null `String` query parameter with `@CallerIdentity(CallerIdentityPart.ID)` (the `sub` claim) or `@CallerIdentity(CallerIdentityPart.USER_NAME)` (`preferred_username`, falling back to the principal name). Arc fills it from the authenticated principal only, never from `ArcPrincipal.id`, and trims the value; a blank claim counts as missing.
+Mark a non-null `String` query parameter with `@CallerIdentity(CallerIdentityPart.ID)` (the `sub` claim) or `@CallerIdentity(CallerIdentityPart.USER_NAME)` (`preferred_username`, falling back to the principal name). Arc fills it from the authenticated principal only, never from `ArcPrincipal.id`, and injects the value exactly as the principal carries it, untrimmed, so distinct subjects are never merged; a blank (empty or whitespace-only) claim counts as missing.
 
 - The parameter is not a client argument: it is absent from OpenAPI, introspection and generated TypeScript proxies, and a request value under its name (any casing, query string, QUERY body or subscription arguments) is discarded before filters, policies and validation see it.
 - A caller without an authenticated principal and a usable claim is refused with 403 and an unauthorized result before tenant resolution, paging, sorting and argument parsing, and before the query runs. A malformed value from such a caller therefore gets 403, not 400. The check runs before availability filters, as in .NET Arc.
