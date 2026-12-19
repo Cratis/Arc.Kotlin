@@ -29,32 +29,37 @@ harness checks complete two-task snapshots, success flags and correlation UUIDs,
 and malformed-command validation classification without parser details. It preserves raw responses;
 it does not normalize them into claimed byte equality.
 
-Five paired cases follow, using small conformance types declared identically on each host:
+Eleven paired cases follow, using corresponding conformance types on each host:
 
 - **Custom command validation:** a blank name on the validate route is rejected by an application validator with the same message.
 - **Validation rejection:** a rejected command does not execute; an accepted one executes once.
 - **Anonymous denial:** a command that requires an authenticated caller is refused without a principal and executes with one.
 - **Authorized denial:** a command that requires a role is refused for a caller without it and executes for a caller with it.
 - **Malformed query conversion:** a non-numeric GET argument and non-numeric QUERY paging.
+- **Nullable command property:** omitting `note` or sending `null` leaves it out of the echo; a supplied note is echoed.
+- **Omitted non-nullable property:** Kotlin rejects the missing label, while Java and .NET execute and omit it from the echo.
+- **Kotlin constructor default:** only Kotlin supplies `"standard"` when `channel` is omitted and rejects explicit `null`.
+- **Null query fields:** the fixture returns a populated row followed by a sparse row that omits its null members.
+- **Temporal offset and precision:** the tested Kotlin and Java echoes use UTC `Z` and retain nine fractional digits;
+  the .NET echoes retain the numeric offset and at most seven fractional digits.
+- **Temporal input rejection:** all three hosts reject the tested impossible date and unparseable instant. Only .NET
+  accepts the tested offsetless instant in the UTC fixture. Kotlin and Java accept the tested ISO `Duration`, while
+  .NET accepts the constant-format `TimeSpan` instead.
 
 A conformance ledger counts executions, so each case also proves whether the handler ran.
 
 A host may differ from the common contract only through a recorded divergence that names the field, the
 observed value and a pinned source line. Every recorded divergence must occur on every run, and any other
-difference fails it. The only recorded divergences are on .NET (Arc 22.14.0), in malformed query conversion:
-
-- a non-numeric GET argument converts to `0` and runs the query (200, handler executed);
-- non-numeric QUERY paging returns a redacted error result instead of a malformed-request validation
-  result (both stacks answer 400).
-
-The Kotlin and Java hosts answer both with the malformed-request validation result and do not run the query.
+difference fails it. In the malformed query conversion case, Kotlin and Java return malformed-request validation
+without executing either query. .NET (Arc 22.14.0) converts the non-numeric GET argument to `0` and runs
+that query (200). It answers the non-numeric QUERY paging request with a redacted error result, also at 400.
 
 This is selected task-board HTTP evidence, not a guarantee that all declarations or features match.
 The Java array and .NET plain enumerable queries do not count rows like the Kotlin iterable query,
 so their paging totals remain outside the common assertions. Framework-generated 404 bodies differ;
-only their status is compared. Null/default handling, temporal precision, valid paging requests, streaming and database
-behavior remain outside this fixture, as do validation rules and authorization policies beyond the
-paired cases. Evidence: [CI run 50541669598](https://github.com/Cratis/Arc.Kotlin/actions/runs/50541669598).
+only their status is compared. Valid paging requests, sorting, observable query lifecycle and database behavior
+remain outside this fixture, as do validation rules and authorization policies beyond the paired cases.
+Evidence: [CI run 50548854828](https://github.com/Cratis/Arc.Kotlin/actions/runs/50548854828).
 See the [parity reference](parity.md).
 
 ## Correlation filter registration and ordering

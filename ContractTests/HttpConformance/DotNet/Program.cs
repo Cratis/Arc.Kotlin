@@ -140,9 +140,57 @@ namespace HttpConformance.Conformance
         public void Handle(ConformanceLedger ledger) => ledger.Admin();
     }
 
+    [Command]
+    [AllowAnonymous]
+    public record RecordConformanceNote(string Label, string? Note)
+    {
+        public ConformanceNoteEcho Handle(ConformanceLedger ledger)
+        {
+            ledger.Note();
+            return new(Label, Note);
+        }
+    }
+
+    public record ConformanceNoteEcho(string Label, string? Note);
+
+    [Command]
+    [AllowAnonymous]
+    public record ApplyConformanceDefault(string Label, string? Channel)
+    {
+        public ConformanceDefaultEcho Handle(ConformanceLedger ledger)
+        {
+            ledger.Defaulted();
+            return new(Label, Channel);
+        }
+    }
+
+    public record ConformanceDefaultEcho(string Label, string? Channel);
+
+    [Command]
+    [AllowAnonymous]
+    public record ScheduleConformanceSlot(string Label, DateTimeOffset At, DateOnly Day, TimeSpan? Length)
+    {
+        public ConformanceSlotEcho Handle(ConformanceLedger ledger)
+        {
+            ledger.Slot();
+            return new(Label, At, Day, Length);
+        }
+    }
+
+    public record ConformanceSlotEcho(string Label, DateTimeOffset At, DateOnly Day, TimeSpan? Length);
+
     [ReadModel]
     [AllowAnonymous]
-    public record ConformanceLedgerView(int Register, int Authenticated, int Admin, int Echo)
+    public record ConformanceNullableView(string Id, string? Note, int? Count, DateOnly? Day)
+    {
+        [Cratis.Arc.Queries.ModelBound.Path("/api/conformance/nullable")]
+        public static IEnumerable<ConformanceNullableView> Rows() =>
+            [new("full", "present", 2, new DateOnly(2026, 3, 4)), new("sparse", null, null, null)];
+    }
+
+    [ReadModel]
+    [AllowAnonymous]
+    public record ConformanceLedgerView(int Register, int Authenticated, int Admin, int Echo, int Note, int Defaulted, int Slot)
     {
         [Cratis.Arc.Queries.ModelBound.Path("/api/conformance/ledger")]
         public static ConformanceLedgerView Current([FromServices] ConformanceLedger ledger) => ledger.Snapshot();
@@ -166,12 +214,19 @@ namespace HttpConformance.Conformance
         int _authenticated;
         int _admin;
         int _echo;
+        int _note;
+        int _defaulted;
+        int _slot;
 
         public void Register() => Interlocked.Increment(ref _register);
         public void Authenticated() => Interlocked.Increment(ref _authenticated);
         public void Admin() => Interlocked.Increment(ref _admin);
         public void Echo() => Interlocked.Increment(ref _echo);
+        public void Note() => Interlocked.Increment(ref _note);
+        public void Defaulted() => Interlocked.Increment(ref _defaulted);
+        public void Slot() => Interlocked.Increment(ref _slot);
         public ConformanceLedgerView Snapshot() => new(
-            Volatile.Read(ref _register), Volatile.Read(ref _authenticated), Volatile.Read(ref _admin), Volatile.Read(ref _echo));
+            Volatile.Read(ref _register), Volatile.Read(ref _authenticated), Volatile.Read(ref _admin), Volatile.Read(ref _echo),
+            Volatile.Read(ref _note), Volatile.Read(ref _defaulted), Volatile.Read(ref _slot));
     }
 }
