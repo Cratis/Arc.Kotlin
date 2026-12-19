@@ -3,7 +3,11 @@
 
 package io.cratis.arc.springboot
 
+import io.cratis.arc.rehearsals.RehearsalRoleEvidence
 import io.cratis.arc.switching.AvailabilityOverridePermission
+import jakarta.servlet.http.HttpServletRequest
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 
 /** The startup warning for the deprecated `override-permission` and `override-roles` settings, which grant nothing. */
 internal const val DEPRECATED_OVERRIDE_SETTINGS_WARNING: String =
@@ -33,3 +37,15 @@ internal fun deprecatedSwitchingSettingsReports(switching: ArcSwitchingPropertie
 /** The configured rehearsal roles, trimmed, blank entries dropped: the roles a principal is asked about. */
 @Suppress("DEPRECATION")
 internal fun ArcSwitchingProperties.rehearsalRolesToResolve(): List<String> = rehearsalRoles.map(String::trim).filter(String::isNotEmpty)
+
+/**
+ * The deprecated rehearsal [roles] the caller of [request] holds, asked of the host on a principal of their own: the
+ * rehearsal principal is created without them, so no rehearsal gate, tenant or override decision sees them. Only the
+ * narrowing check reads the evidence. No roles set adds nothing.
+ */
+@Suppress("DEPRECATION")
+internal fun ArcPrincipalFactory.rehearsalRoleEvidence(request: HttpServletRequest, roles: List<String>): CoroutineContext {
+    if (roles.isEmpty()) return EmptyCoroutineContext
+    val asked = create(request, roles)
+    return RehearsalRoleEvidence(roles.filter(asked::isInRole))
+}

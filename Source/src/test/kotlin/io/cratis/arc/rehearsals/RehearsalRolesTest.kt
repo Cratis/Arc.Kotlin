@@ -13,11 +13,14 @@ import io.cratis.arc.switching.DefaultSwitchingPolicy
 import io.cratis.arc.switching.SwitchingDiscovery
 import io.cratis.arc.switching.SwitchingOptions
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 
 /** The deprecated `rehearsalRoles`: after the lock and the rehearsal's gates, outside Development, a caller must hold one. */
 class RehearsalRolesTest {
@@ -69,6 +72,21 @@ class RehearsalRolesTest {
         assertEquals(RehearsalRefusal.NotPermitted, refusalOf(options("Developer")))
         assertEquals(SelectableRehearsals(emptyList(), "none", "forbidden"), selection(options("Developer")).selectableFor(tester, null, "Staging"))
     }
+
+    @ParameterizedTest
+    @CsvSource("Tester,true", "Developer,false", "'',false")
+    @Suppress("DEPRECATION")
+    fun `the roles a host resolved apart from the principal decide in place of the principal's roles`(held: String, accepted: Boolean) =
+        runBlocking {
+            val evidence = RehearsalRoleEvidence(listOf(held).filter(String::isNotEmpty))
+            withContext(evidence) {
+                val roles = options("Tester")
+                val resolved = RehearsalResolver(rehearsals, policy(false), roles, false)
+                    .resolve(RehearsalRequest(ArcPrincipal("ada", true), mapOf(RehearsalHeaders.REHEARSAL to listOf("Staging"))))
+                assertEquals(if (accepted) null else RehearsalRefusal.NotPermitted, resolved.refusal)
+                assertEquals(if (accepted) null else RehearsalRefusal.NotPermitted, selection(roles).refusalFor(tester, null, rehearsals.find("Staging")!!))
+            }
+        }
 
     @Test
     fun `a list entry holding a comma is one role`() {

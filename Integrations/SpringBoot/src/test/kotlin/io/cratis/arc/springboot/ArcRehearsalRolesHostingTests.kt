@@ -16,6 +16,7 @@ import io.cratis.arc.identity.IdentityProviderContext
 import io.cratis.arc.rehearsals.RehearsalDefinition
 import io.cratis.arc.rehearsals.RehearsalHeaders
 import io.cratis.arc.rehearsals.rehearsal
+import io.cratis.arc.switching.AvailabilityOverridePermission
 import jakarta.servlet.DispatcherType
 import jakarta.servlet.Filter
 import jakarta.servlet.http.HttpServletRequest
@@ -95,9 +96,12 @@ internal class ArcRehearsalRolesHostingTests {
 
         val selectable = json(send("/.cratis/rehearsals/selectable?purpose=select&rehearsal=Staging", servletRole))
         assertEquals(if (status == 200) listOf("Staging") else emptyList(), elements(selectable.path("rehearsals")).map(JsonNode::asString))
+        // The role is evidence for the narrowing check only: the override gate, which asks for exactly that role, never sees it.
+        assertEquals("none", selectable.path("overridePermission").asString(), selectable.toString())
 
         val identity = json(send("/.cratis/me", servletRole))
         assertEquals(if (status == 200) "selectable" else "not-allowed", identity.path("switching").path("rehearsal").asString())
+        assertEquals("none", identity.path("switching").path("overrides").asString(), identity.toString())
     }
 
     @SpringBootConfiguration
@@ -121,6 +125,13 @@ internal class ArcRehearsalRolesHostingTests {
             grants("Plus")
             availableFor("Rehearsers")
             authorize("RehearsalUsers")
+            allowsOverrides(AvailabilityOverridePermission.Widen) { it.authorize("Approvers") }
+        }
+
+        /** Widens for exactly the legacy rehearsal role: a gate the setting must never satisfy. */
+        @Bean("Approvers")
+        fun approvers(): AuthorizationPolicy = AuthorizationPolicy { principal ->
+            if (principal.isInRole(REHEARSAL_ROLE)) AuthorizationResult.success() else AuthorizationResult.failure("Approvers only.")
         }
 
         @Bean("RehearsalUsers")

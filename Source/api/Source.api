@@ -3643,6 +3643,15 @@ public final class io/cratis/arc/rehearsals/RehearsalResolver {
 	public final fun resolveWithoutPolicy (Lio/cratis/arc/rehearsals/RehearsalRequest;)Lio/cratis/arc/rehearsals/RehearsalResolution;
 }
 
+public final class io/cratis/arc/rehearsals/RehearsalRoleEvidence : kotlin/coroutines/AbstractCoroutineContextElement {
+	public static final field Key Lio/cratis/arc/rehearsals/RehearsalRoleEvidence$Key;
+	public fun <init> (Ljava/util/Collection;)V
+	public final fun getHeldRoles ()Ljava/util/Set;
+}
+
+public final class io/cratis/arc/rehearsals/RehearsalRoleEvidence$Key : kotlin/coroutines/CoroutineContext$Key {
+}
+
 public final class io/cratis/arc/rehearsals/RehearsalSelection {
 	public fun <init> (Lio/cratis/arc/rehearsals/Rehearsals;Lio/cratis/arc/switching/SwitchingPolicy;Lio/cratis/arc/switching/SwitchingOptions;)V
 	public fun <init> (Lio/cratis/arc/rehearsals/Rehearsals;Lio/cratis/arc/switching/SwitchingPolicy;Lio/cratis/arc/switching/SwitchingOptions;Z)V

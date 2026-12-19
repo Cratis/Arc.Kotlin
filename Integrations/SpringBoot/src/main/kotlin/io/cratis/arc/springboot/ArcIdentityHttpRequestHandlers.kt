@@ -35,6 +35,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.ObjectProvider
 import org.springframework.core.env.Environment
@@ -68,8 +69,9 @@ internal class ArcIdentityHttpRequestHandler(
             return
         }
 
-        // `switching` reports what the deprecated rehearsal roles allow, so they are asked about.
-        val principal = principalFactory.create(request, properties.switching.rehearsalRolesToResolve())
+        val principal = principalFactory.create(request, emptyList())
+        // `switching` reports what the deprecated rehearsal roles allow, so they are asked about, apart from the principal.
+        val roleEvidence = principalFactory.rehearsalRoleEvidence(request, properties.switching.rehearsalRolesToResolve())
         val tenantId = try {
             tenantResolution.resolve(request, principal).value
         } catch (_: TenantResolutionRequiredException) {
@@ -95,7 +97,7 @@ internal class ArcIdentityHttpRequestHandler(
         )
         val job = coroutineScope.tryLaunch(start = CoroutineStart.LAZY) {
             try {
-                deferredResult.setResult(process(captured))
+                deferredResult.setResult(withContext(roleEvidence) { process(captured) })
             } catch (exception: CancellationException) {
                 throw exception
             } catch (exception: Throwable) {
