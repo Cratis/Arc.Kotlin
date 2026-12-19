@@ -46,6 +46,8 @@ import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.SpringBootConfiguration
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration
@@ -154,19 +156,35 @@ internal class ArcCallerIdentityHostingTests {
         assertEquals(0, CallerFixture.invocations.get())
     }
 
-    @Test
-    fun `GET keeps rejected credentials terminal with 401 on a protected caller identity query`() {
-        val response = get(PROTECTED_ROUTE, REJECTED)
+    @ParameterizedTest
+    @ValueSource(strings = [PROTECTED_ROUTE, "$PROTECTED_ROUTE;v=1"])
+    fun `GET refuses an anonymous caller before checking for a rehearsal mismatch`(path: String) {
+        val response = http.send(
+            HttpRequest.newBuilder(httpUri(path)).header("X-Cratis-Expected-Rehearsal", "preview").GET().build(),
+            HttpResponse.BodyHandlers.ofString()
+        )
+
+        assertEquals(403, response.statusCode(), response.body())
+        assertFalse(objectMapper.readTree(response.body()).path("isAuthorized").booleanValue())
+        assertEquals(0, CallerFixture.invocations.get())
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = [PROTECTED_ROUTE, "$PROTECTED_ROUTE;v=1"])
+    fun `GET keeps rejected credentials terminal with 401 on a protected caller identity query`(path: String) {
+        val response = get(path, REJECTED)
 
         assertEquals(401, response.statusCode(), response.body())
         assertEquals(0, CallerFixture.invocations.get())
     }
 
-    @Test
-    fun `GET serves an authenticated caller of a protected caller identity query`() {
-        val response = get(PROTECTED_ROUTE, FULL)
+    @ParameterizedTest
+    @ValueSource(strings = [PROTECTED_ROUTE, "$PROTECTED_ROUTE;v=1"])
+    fun `GET serves an authenticated caller of a protected caller identity query`(path: String) {
+        val response = get(path, FULL)
 
         assertEquals(200, response.statusCode(), response.body())
+        assertEquals("authenticated-id|pref", objectMapper.readTree(response.body()).path("data").stringValue())
     }
 
     // HTTP QUERY

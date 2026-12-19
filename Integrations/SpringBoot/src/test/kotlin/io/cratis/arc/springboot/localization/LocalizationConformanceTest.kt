@@ -36,6 +36,21 @@ internal class LocalizationConformanceTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = [OBSERVABLE_QUERY_SSE_ROUTE, "$OBSERVABLE_QUERY_SSE_ROUTE;v=1", "/.cratis;v=1/queries/%73se"])
+    fun `SSE hub paths use stream language hints without an Accept header`(path: String) {
+        val policy = ArcLocalization.Builder(listOf("en", "nb-NO"), "en").build()
+        val request = MockHttpServletRequest("GET", path).apply {
+            queryString = "_cratisUiCulture=nb"
+            addHeader("Accept-Language", "en")
+        }
+        val response = MockHttpServletResponse()
+
+        ArcLocalizationFilter(policy).doFilter(request, response) { _, _ -> }
+
+        assertEquals("nb-NO", response.getHeader("Content-Language"))
+    }
+
     @TestFactory
     fun `shared localization policy vectors`(): List<DynamicTest> {
         val mapper = JsonMapper.builder().build()
