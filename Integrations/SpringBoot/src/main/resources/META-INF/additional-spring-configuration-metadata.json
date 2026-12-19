@@ -72,6 +72,34 @@
       "description": "The application lock for rehearsal selection outside Development."
     },
     {
+      "name": "cratis.arc.switching.rehearsal-roles",
+      "type": "java.util.List<java.lang.String>",
+      "description": "Roles of which, outside Development, a caller must also hold one to select a rehearsal its gates allow. Only narrows; none adds no requirement.",
+      "deprecation": {
+        "level": "warning",
+        "reason": "Declare who may select a rehearsal on the rehearsal (availability/authorize)."
+      }
+    },
+    {
+      "name": "cratis.arc.switching.override-permission",
+      "type": "java.lang.String",
+      "defaultValue": "none",
+      "description": "Grants nothing; overrides are declared on the rehearsal. A value other than none is reported at startup.",
+      "deprecation": {
+        "level": "warning",
+        "reason": "Declare overrides on the rehearsal (allowsOverrides)."
+      }
+    },
+    {
+      "name": "cratis.arc.switching.override-roles",
+      "type": "java.util.List<java.lang.String>",
+      "description": "Grants nothing; overrides are declared on the rehearsal. A role set here is reported at startup.",
+      "deprecation": {
+        "level": "warning",
+        "reason": "Declare overrides on the rehearsal (allowsOverrides)."
+      }
+    },
+    {
       "name": "cratis.arc.forwarded-identity.enabled",
       "type": "java.lang.Boolean",
       "defaultValue": false,

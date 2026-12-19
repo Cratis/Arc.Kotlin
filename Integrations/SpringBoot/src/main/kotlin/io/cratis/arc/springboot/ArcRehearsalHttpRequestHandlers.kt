@@ -31,10 +31,12 @@ internal class ArcRehearsalsHttpRequestHandler(
     private val isDevelopment: Boolean,
     private val principalFactory: ArcPrincipalFactory,
     private val tenantResolution: ArcTenantResolutionService,
-    private val responses: ArcAsyncJsonResponses
+    private val responses: ArcAsyncJsonResponses,
+    /** The deprecated rehearsal roles, asked about when the principal is created. */
+    private val rehearsalRoles: List<String>
 ) : HttpRequestHandler {
     override fun handleRequest(request: HttpServletRequest, response: HttpServletResponse) {
-        val principal = principalFactory.create(request, emptyList())
+        val principal = principalFactory.create(request, rehearsalRoles)
         val tenant = tenantOf(tenantResolution, request, principal)
         responses.respond(request, response) {
             if (!isDevelopment && !principal.isAuthenticated) {
@@ -62,12 +64,14 @@ internal class ArcSelectableRehearsalsHttpRequestHandler(
     private val auditing: RehearsalAuditing,
     private val principalFactory: ArcPrincipalFactory,
     private val tenantResolution: ArcTenantResolutionService,
-    private val responses: ArcAsyncJsonResponses
+    private val responses: ArcAsyncJsonResponses,
+    /** The deprecated rehearsal roles, asked about when the principal is created. */
+    private val rehearsalRoles: List<String>
 ) : HttpRequestHandler {
     override fun handleRequest(request: HttpServletRequest, response: HttpServletResponse) {
         val purpose = SelectionPurpose.fromWire(request.getParameter("purpose"))
         val requested = request.getParameter("rehearsal")
-        val principal = principalFactory.create(request, emptyList())
+        val principal = principalFactory.create(request, rehearsalRoles)
         val tenant = tenantOf(tenantResolution, request, principal)
         responses.respond(request, response) {
             when {

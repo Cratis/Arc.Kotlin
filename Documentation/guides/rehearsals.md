@@ -100,6 +100,13 @@ A refused request is answered with `403` and a JSON body naming the refusal:
 
 The `x-cratis-branch` header is never read.
 
+### Deprecated switching settings
+
+The settings `cratis.arc.switching.rehearsal-roles`, `override-permission` and `override-roles` are deprecated: declare who may select a rehearsal, and who may override availability inside it, on the rehearsal. They are still accepted:
+
+- `rehearsal-roles` (a comma-separated string or a list; entries trimmed, blanks dropped) only narrows. Outside Development, a caller who passes the application lock and the rehearsal's gates must also hold one of the roles, or is refused as `forbidden`, and `GET /.cratis/rehearsals/selectable` and `/.cratis/me` leave the rehearsal out. The roles never open a rehearsal the gates refuse. No roles adds no requirement. A request under an AuthProxy proof is not checked again: AuthProxy confirmed the selection through `GET /.cratis/rehearsals/selectable`.
+- `override-permission` and `override-roles` grant nothing. When `override-permission` is not `none` or `override-roles` holds a role, Arc logs one warning at startup; a permission it cannot read is reported, never fatal.
+
 Availability overrides outside Development apply only inside a rehearsal that declares `allowsOverrides`, for callers who pass its override gates; production always runs as declared, and overrides sent there are dropped.
 
 A host counts as behind AuthProxy when `cratis.arc.forwarded-identity.enabled` or `cratis.arc.platform-identity.enabled` is on, or an `ArcRehearsalProofVerifier` bean is registered. With [signed forwarded identity](security.mdx#verify-the-authproxy-signed-forwarded-identity) on, Arc verifies the AuthProxy proof itself and trusts a rehearsal only under a v3 proof. Without a verifier, such a host refuses every rehearsal header and drops every override. [Signed forwarded identity v2](security.mdx#verify-the-signed-forwarded-identity-v2) does not cover the rehearsal, so a host with only v2 on is not behind AuthProxy here, and a rehearsal header is decided by the switching policy, as on Arc for .NET.

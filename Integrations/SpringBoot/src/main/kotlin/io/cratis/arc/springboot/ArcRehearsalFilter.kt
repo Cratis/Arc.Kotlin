@@ -69,7 +69,8 @@ internal class ArcRehearsalFilter(
             return
         }
 
-        val principal = principalFactory.create(httpRequest, emptyList())
+        // The deprecated rehearsal roles are asked about, so a factory that resolves only the roles asked about reports them.
+        val principal = principalFactory.create(httpRequest, properties.switching.rehearsalRolesToResolve())
         val tenant = tenantOf(httpRequest, principal)
         val rehearsalRequest = RehearsalRequest(principal, headersOf(httpRequest), proofOf(httpRequest), tenant)
         val immediate = resolver.resolveWithoutPolicy(rehearsalRequest)
