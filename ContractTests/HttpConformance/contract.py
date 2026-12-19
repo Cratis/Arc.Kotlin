@@ -111,8 +111,6 @@ _NET_GET_CONVERSION = (ARC_22_14_0 + ": ConverterExtensions.cs:95-125 ConvertToU
 _NET_PAGING_ERROR = (ARC_22_14_0 + ": BodyQueryRequestReader.cs deserializes QueryRequestEnvelope.cs PagingRequest(int Page, "
                      "int PageSize); QueryEndpointMapper.cs catches the JsonException as QueryResult.Error and "
                      "ExceptionDetailRedactor.cs:25,41-42 replaces the messages because ExposeExceptionDetails=false.")
-_NET_ERROR_STATUS = (ARC_22_14_0 + ": EndpointRouteHelper.cs:91-101 maps an authorized, valid, unsuccessful "
-                     "result to 500 InternalServerError.")
 
 # (case, host, exchange, field) -> (observed value, reason). Every entry must fire on every run.
 EXPECTED_DIVERGENCES = {
@@ -122,7 +120,6 @@ EXPECTED_DIVERGENCES = {
     ("malformed-query-conversion", "dotnet", "get-non-numeric-argument", "validationResults[].message"): ([], _NET_GET_CONVERSION),
     ("malformed-query-conversion", "dotnet", "get-non-numeric-argument", "validationResults[].reason"): ([], _NET_GET_CONVERSION),
     ("malformed-query-conversion", "dotnet", "get-non-numeric-argument", "ledgerDelta"): (counted("echo"), _NET_GET_CONVERSION),
-    ("malformed-query-conversion", "dotnet", "query-non-numeric-paging", "status"): (500, _NET_ERROR_STATUS),
     ("malformed-query-conversion", "dotnet", "query-non-numeric-paging", "isValid"): (True, _NET_PAGING_ERROR),
     ("malformed-query-conversion", "dotnet", "query-non-numeric-paging", "hasExceptions"): (True, _NET_PAGING_ERROR),
     ("malformed-query-conversion", "dotnet", "query-non-numeric-paging", "exceptionMessages"): ([REDACTED_MESSAGE], _NET_PAGING_ERROR),

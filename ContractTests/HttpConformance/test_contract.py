@@ -92,7 +92,7 @@ class FakeHost:
             if method == "GET":
                 self.ledger["echo"] += 1
                 return 200, ok(data=[{"value": 0}])
-            return 500, failed(hasExceptions=True, exceptionMessages=[contract.REDACTED_MESSAGE], exceptionStackTrace="")
+            return 400, failed(hasExceptions=True, exceptionMessages=[contract.REDACTED_MESSAGE], exceptionStackTrace="")
         return 404, {}
 
     def __call__(self, request, timeout):

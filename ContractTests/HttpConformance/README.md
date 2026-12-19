@@ -88,7 +88,8 @@ common contract (stale), or a declared entry that never fired. Neither side is n
 entries are .NET-only, in malformed-query-conversion:
 
 - GET: Arc 22.14.0 converts the unparseable `int` to `0` and runs the query (200, echo counted).
-- QUERY: the paging `JsonException` becomes an error result, redacted and mapped to 500.
+- QUERY: the paging `JsonException` becomes a redacted error result instead of a malformed-request validation
+  result. The status is 400 on both sides.
 
 ## Deliberate limits
 
