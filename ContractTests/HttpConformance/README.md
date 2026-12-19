@@ -57,6 +57,39 @@ are compared as complete task objects keyed by identifier: incidental array orde
 Raw response bodies, methods, paths, request fixtures, statuses and selected response headers are retained
 unchanged in `results.json`, including fields outside the shared assertions.
 
+## Conformance cases and recorded divergences
+
+Cases 10-14 use one type set declared identically on every host: `.NET` in the `HttpConformance.Conformance`
+namespace of `DotNet/Program.cs`, and Kotlin and Java in each sample's `conformance` package. All three
+route to `/api/conformance/...`. A `ConformanceLedger` counts handler executions. The harness reads the
+anonymous `/api/conformance/ledger` probe before and after every conformance request, so it can tell a
+rejection from a handler that ran.
+
+| Case | Requests | Common contract |
+| --- | --- | --- |
+| custom-command-validation | validate route, empty name | 400, one error: severity 3, `A name is required.`, members `["name"]`, reason `rule`; no handler |
+| validation-rejection | execute empty name; execute named | rejected as above; then 200 and one registration |
+| anonymous-denial | `[Authorize]` command without, then with, a client principal | 403 `isAuthorized: false`, no handler; then 200 |
+| authorized-denial | `Roles = conformance-admin` command, wrong role then right role | 403, no handler; then 200 |
+| malformed-query-conversion | GET `value=not-a-number`; QUERY with non-numeric paging | 400 `malformedRequest`, no handler |
+
+The principal uses the `x-ms-client-principal`, `-id` and `-name` headers, which the .NET
+Microsoft Identity Platform handler and the JVM sample principal factories all read. The JVM
+samples run with `--cratis.arc.samples.default-identity=false`, because otherwise a missing
+principal becomes a privileged sample user. .NET uses Arc's own `Cratis.Arc.Authorization.AuthorizeAttribute`
+and calls `UseAuthentication` without `UseAuthorization`. Arc's filter decides, as it does on the JVM.
+
+Each request is compared through a declared projection of the **raw response text**. The projection
+covers the status, envelope flags, messages and validation fields, plus the ledger delta. A host
+may differ from the common contract only through an `EXPECTED_DIVERGENCES` entry
+`(case, host, request, field) -> (observed value, reason)`, where the reason cites a pinned source line.
+An unlisted difference fails the run. So does a listed one whose value changed, one that now matches the
+common contract (stale), or a declared entry that never fired. Neither side is normalised. All current
+entries are .NET-only, in malformed-query-conversion:
+
+- GET: Arc 22.14.0 converts the unparseable `int` to `0` and runs the query (200, echo counted).
+- QUERY: the paging `JsonException` becomes an error result, redacted and mapped to 500.
+
 ## Deliberate limits
 
 This is a selected task-board wire contract, **not full Arc API parity**. The Kotlin sample's creation
@@ -73,8 +106,8 @@ Do not conflate these observed differences with equality:
 - Correlation IDs, task IDs, framework headers, JSON property order and local ports are not expected to
   be byte-identical. Relationships and relevant field contracts are asserted without rewriting bodies.
 
-Authorization rejection, authentication schemes, custom validation rules, temporal values beyond UUID
-identifiers, null/default semantics, paging/sorting requests, observable transports, database behavior
+Authentication schemes beyond the client-principal headers, validation-rule discovery, temporal values
+beyond UUID identifiers, null/default semantics, sorting requests, observable transports, database behavior
 and cross-store atomicity are outside this slice. The .NET source review was at `03200c1c`
 (`v22.14.0-1-g03200c1c`); the package pin, not that local revision, identifies the executed binaries.
 
