@@ -30,6 +30,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import org.springframework.http.server.PathContainer
+import org.springframework.web.servlet.HandlerExecutionChain
+import org.springframework.web.servlet.handler.SimpleUrlHandlerMapping
+import org.springframework.web.util.ServletRequestPathUtils
+import org.springframework.web.util.UrlPathHelper
+
+/** The direct lookup key used by Spring MVC's parsed-path handler mappings. */
+internal fun PathContainer.springLookupPath(): String = UrlPathHelper.defaultInstance.removeSemicolonContent(value())
 
 /** The [io.cratis.arc.metadata.QueryDescriptor] of a request to a caller-identity query, recorded for the filters after authentication. */
 internal const val CALLER_IDENTITY_QUERY_ATTRIBUTE = "io.cratis.arc.springboot.authentication.callerIdentityQuery"
@@ -58,7 +66,13 @@ internal class ArcAuthenticationFilter(
     override fun doFilter(request: ServletRequest, response: ServletResponse, chain: FilterChain) {
         val httpRequest = request as? HttpServletRequest ?: return chain.doFilter(request, response)
         val httpResponse = response as? HttpServletResponse ?: return chain.doFilter(request, response)
-        val endpoint = endpointMatcher.endpoint(httpRequest) ?: return chain.doFilter(request, response)
+        val endpoint = try {
+            endpointMatcher.endpoint(httpRequest)
+        } catch (_: IllegalArgumentException) {
+            // Never dispatch a path that could not be resolved for authentication.
+            httpResponse.sendError(HttpServletResponse.SC_BAD_REQUEST)
+            return
+        } ?: return chain.doFilter(request, response)
         val correlationId = CorrelationIdResolver.resolveOrCreate(
             httpRequest.getHeader(properties.correlationHeader)
         )
@@ -192,13 +206,9 @@ private class ArcAuthenticationEndpointMatcher(
     @Volatile
     private var cache: RouteCache? = null
 
-    fun endpoint(request: HttpServletRequest): AuthenticationEndpoint? {
-        val contextPath = request.contextPath.orEmpty()
-        val path = request.requestURI.removePrefix(contextPath)
-        return routes()[RouteKey(request.method.uppercase(Locale.ROOT), path)]
-    }
+    fun endpoint(request: HttpServletRequest): AuthenticationEndpoint? = routes().endpoint(request)
 
-    private fun routes(): Map<RouteKey, AuthenticationEndpoint> {
+    private fun routes(): AuthenticationRouteMapping {
         val commandVersion = commandHandlers.version
         val queryVersion = queryPerformers.version
         cache?.takeIf { it.commandVersion == commandVersion && it.queryVersion == queryVersion }?.let { return it.routes }
@@ -258,13 +268,13 @@ private class ArcAuthenticationEndpointMatcher(
                 routes[RouteKey("QUERY", route)] = endpoint
             }
         }
-        return RouteCache(commandVersion, queryVersion, java.util.Collections.unmodifiableMap(routes))
+        return RouteCache(commandVersion, queryVersion, AuthenticationRouteMapping(routes))
     }
 
     private data class RouteCache(
         val commandVersion: Long,
         val queryVersion: Long,
-        val routes: Map<RouteKey, AuthenticationEndpoint>
+        val routes: AuthenticationRouteMapping
     )
 
     private fun introspectionRoutes(
@@ -282,6 +292,33 @@ private class ArcAuthenticationEndpointMatcher(
     }
 
     private data class RouteKey(val method: String, val path: String)
+
+    /** Uses the same path selection as Arc MVC, then looks up security for the selected path's verb. */
+    private class AuthenticationRouteMapping(routes: Map<RouteKey, AuthenticationEndpoint>) : SimpleUrlHandlerMapping() {
+        init {
+            val handlers = routes.entries.groupBy { it.key.path }.mapValues { (_, entries) ->
+                EndpointsByMethod(entries.associate { (key, endpoint) -> key.method to endpoint })
+            }
+            registerHandlers(handlers)
+        }
+
+        override fun initLookupPath(request: HttpServletRequest): String =
+            ServletRequestPathUtils.parseAndCache(request).pathWithinApplication().springLookupPath()
+
+        fun endpoint(request: HttpServletRequest): AuthenticationEndpoint? {
+            val previousPath = if (ServletRequestPathUtils.hasParsedRequestPath(request)) {
+                ServletRequestPathUtils.getParsedRequestPath(request)
+            } else null
+            val match = try {
+                getHandlerInternal(request) as HandlerExecutionChain?
+            } finally {
+                ServletRequestPathUtils.setParsedRequestPath(previousPath, request)
+            }
+            return (match?.handler as EndpointsByMethod?)?.endpoints?.get(request.method.uppercase(Locale.ROOT))
+        }
+
+        private class EndpointsByMethod(val endpoints: Map<String, AuthenticationEndpoint>)
+    }
 }
 
 private data class AuthenticationEndpoint(

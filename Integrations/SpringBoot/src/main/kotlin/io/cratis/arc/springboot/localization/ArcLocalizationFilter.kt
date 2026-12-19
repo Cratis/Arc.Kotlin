@@ -9,6 +9,7 @@ import io.cratis.arc.springboot.OBSERVABLE_QUERY_SSE_ROUTE
 import io.cratis.arc.springboot.OBSERVABLE_QUERY_SSE_SUBSCRIBE_ROUTE
 import io.cratis.arc.springboot.OBSERVABLE_QUERY_SSE_UNSUBSCRIBE_ROUTE
 import io.cratis.arc.springboot.acceptsSse
+import io.cratis.arc.springboot.springLookupPath
 import jakarta.servlet.Filter
 import jakarta.servlet.FilterChain
 import jakarta.servlet.ServletRequest
@@ -18,11 +19,16 @@ import jakarta.servlet.http.HttpServletResponse
 import java.util.Collections
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
+import org.springframework.web.util.ServletRequestPathUtils
+import org.springframework.web.util.pattern.PathPatternParser
 
 internal const val UI_LANGUAGE = "io.cratis.arc.uiLanguage"
 private const val HANDSHAKE_HINT = "_cratisUiCulture"
 private const val LOCALIZED_STREAM = "io.cratis.arc.localizedStream"
 private const val QUERY_PROVIDER = "io.cratis.arc.queryLocalization"
+private val sseConnectPath = PathPatternParser.defaultInstance.parse(OBSERVABLE_QUERY_SSE_ROUTE)
+private val sseSubscribePath = PathPatternParser.defaultInstance.parse(OBSERVABLE_QUERY_SSE_SUBSCRIBE_ROUTE)
+private val sseUnsubscribePath = PathPatternParser.defaultInstance.parse(OBSERVABLE_QUERY_SSE_UNSUBSCRIBE_ROUTE)
 
 internal fun HttpServletRequest.isLocalized(): Boolean = getAttribute(UI_LANGUAGE) is String
 
@@ -76,9 +82,17 @@ internal class ArcLocalizationFilter(private val localization: ArcLocalization) 
 
     private fun isHandshake(request: HttpServletRequest): Boolean {
         if (!request.method.equals("GET", ignoreCase = true)) return false
-        return when (request.requestURI.removePrefix(request.contextPath).lowercase()) {
-            OBSERVABLE_QUERY_SSE_SUBSCRIBE_ROUTE, OBSERVABLE_QUERY_SSE_UNSUBSCRIBE_ROUTE -> false
-            OBSERVABLE_QUERY_SSE_ROUTE -> true
+        val path = try {
+            ServletRequestPathUtils.parse(request).pathWithinApplication()
+        } catch (_: IllegalArgumentException) {
+            // Leave rejection of invalid paths to authentication or MVC.
+            return false
+        }
+        val lookupPath = path.springLookupPath().lowercase()
+        return when {
+            lookupPath == OBSERVABLE_QUERY_SSE_SUBSCRIBE_ROUTE || sseSubscribePath.matches(path) -> false
+            lookupPath == OBSERVABLE_QUERY_SSE_UNSUBSCRIBE_ROUTE || sseUnsubscribePath.matches(path) -> false
+            lookupPath == OBSERVABLE_QUERY_SSE_ROUTE || sseConnectPath.matches(path) -> true
             else -> isWebSocket(request) || request.acceptsSse()
         }
     }
