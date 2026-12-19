@@ -107,7 +107,7 @@ class RehearsalRolesTest {
 
     @Test
     fun `what a caller can switch leaves out a rehearsal the roles refuse`() = runBlocking {
-        fun describe(options: SwitchingOptions) = SwitchingDiscovery(selection(options), rehearsals, options, false).describe(tester)
+        suspend fun describe(options: SwitchingOptions) = SwitchingDiscovery(selection(options), rehearsals, options, false).describe(tester)
         assertEquals("selectable", describe(options("Tester")).rehearsal)
         assertEquals("not-allowed", describe(options("Developer")).rehearsal)
     }
