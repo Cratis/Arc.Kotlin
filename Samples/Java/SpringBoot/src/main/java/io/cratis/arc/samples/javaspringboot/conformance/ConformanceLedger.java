@@ -13,6 +13,9 @@ public final class ConformanceLedger {
     private final AtomicInteger authenticated = new AtomicInteger();
     private final AtomicInteger admin = new AtomicInteger();
     private final AtomicInteger echo = new AtomicInteger();
+    private final AtomicInteger note = new AtomicInteger();
+    private final AtomicInteger defaulted = new AtomicInteger();
+    private final AtomicInteger slot = new AtomicInteger();
 
     /** Records one executed {@link RegisterConformanceItem}. */
     public void register() {
@@ -34,12 +37,28 @@ public final class ConformanceLedger {
         echo.incrementAndGet();
     }
 
+    /** Records one executed {@link RecordConformanceNote}. */
+    public void note() {
+        note.incrementAndGet();
+    }
+
+    /** Records one executed {@link ApplyConformanceDefault}. */
+    public void defaulted() {
+        defaulted.incrementAndGet();
+    }
+
+    /** Records one executed {@link ScheduleConformanceSlot}. */
+    public void slot() {
+        slot.incrementAndGet();
+    }
+
     /**
      * Reads the current counters.
      *
      * @return The counters.
      */
     public ConformanceLedgerView snapshot() {
-        return new ConformanceLedgerView(register.get(), authenticated.get(), admin.get(), echo.get());
+        return new ConformanceLedgerView(
+            register.get(), authenticated.get(), admin.get(), echo.get(), note.get(), defaulted.get(), slot.get());
     }
 }
