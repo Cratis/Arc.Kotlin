@@ -20,7 +20,7 @@ public record ConformanceRankedView(String id, String title, int rank) {
      * @return The ranked rows.
      */
     @Path("/api/conformance/ranked")
-    public static List<ConformanceRankedView> rows(@FromServices ConformanceLedger ledger) {
+    public static List<ConformanceRankedView> rankedRows(@FromServices ConformanceLedger ledger) {
         ledger.ranked();
         return List.of(
             new ConformanceRankedView("d", "Dogwood", 20),

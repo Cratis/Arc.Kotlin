@@ -202,7 +202,7 @@ namespace HttpConformance.Conformance
         ];
 
         [Cratis.Arc.Queries.ModelBound.Path("/api/conformance/ranked")]
-        public static IQueryable<ConformanceRankedView> Rows([FromServices] ConformanceLedger ledger)
+        public static IQueryable<ConformanceRankedView> Ranked([FromServices] ConformanceLedger ledger)
         {
             ledger.Ranked();
             return RankedRows.AsQueryable();

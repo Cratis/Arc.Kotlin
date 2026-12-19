@@ -16,7 +16,7 @@ public data class ConformanceRankedView(public val id: String, public val title:
         /** Returns rows in declaration order so the query pipeline can sort and page them. */
         @JvmStatic
         @Path("/api/conformance/ranked")
-        public fun rows(@FromServices ledger: ConformanceLedger): List<ConformanceRankedView> {
+        public fun rankedRows(@FromServices ledger: ConformanceLedger): List<ConformanceRankedView> {
             ledger.ranked()
             return listOf(
                 ConformanceRankedView("d", "Dogwood", 20),
