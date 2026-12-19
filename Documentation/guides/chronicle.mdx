@@ -21,7 +21,7 @@ dependencies {
 }
 ```
 
-Either starter transitively includes `io.cratis:chronicle-spring-boot-starter` and follows its Spring Boot bean backoff conventions. The current integration depends on Chronicle.Kotlin 7.17.0; the compatibility gate below runs it against kernel 19.239.0. The Chronicle client checks the kernel contracts during connection and refuses incompatible servers. Configure `cratis.chronicle.event-store`; Chronicle then supplies the conventional client and `IEventStore` beans while Arc adds tenant-aware event-store resolution, a staged command scope, response handlers, read-model adapters, and a reactor command-side-effect helper.
+Either starter transitively includes `io.cratis:chronicle-spring-boot-starter` and follows its Spring Boot bean backoff conventions. The current integration depends on Chronicle.Kotlin 7.19.0; the compatibility gate below runs it against kernel 19.243.0. The Chronicle client checks the kernel contracts during connection and refuses incompatible servers. Configure `cratis.chronicle.event-store`; Chronicle then supplies the conventional client and `IEventStore` beans while Arc adds tenant-aware event-store resolution, a staged command scope, response handlers, read-model adapters, and a reactor command-side-effect helper.
 
 ## Return an event
 
@@ -160,10 +160,10 @@ The optional `Samples:Kotlin:ChronicleSpringBoot` and `Samples:Java:ChronicleSpr
 - generated GET and RFC QUERY endpoints at `/api/tasks/by-id` and `/api/tasks`;
 - strict generated TypeScript contracts for Kotlin and Java.
 
-Run either sample against a compatible Chronicle 19.239.0 kernel and include `x-cratis-tenant-id` on every request. `Samples/run.sh --chronicle` starts the digest-pinned `cratis/chronicle:19.239.0-development` image for you. The explicit compatibility gate starts its own pinned development image and exercises both applications:
+Run either sample against a compatible Chronicle 19.243.0 kernel and include `x-cratis-tenant-id` on every request. `Samples/run.sh --chronicle` starts the digest-pinned `cratis/chronicle:19.243.0-development` image for you. The explicit compatibility gate starts its own pinned development image and exercises both applications:
 
 ```shell
 ./gradlew :ContractTests:chronicleRealKernelTest --no-configuration-cache
 ```
 
-Override `-PchronicleKernelImage=<pinned-image>` only for a deliberate compatibility run. The default image is `cratis/chronicle:19.239.0-development` pinned to digest `sha256:28a3889c5f4e0887e0607f24f900e9357cdc9b67c28a691d555139899d57901d`. Docker absence fails this explicit task; normal unit tests do not start a kernel.
+Override `-PchronicleKernelImage=<pinned-image>` only for a deliberate compatibility run. The default image is `cratis/chronicle:19.243.0-development` pinned to digest `sha256:8064dd57c061e59155884fad146f40bcc951c7e06ccca5ae9557abc9e187e973`. Docker absence fails this explicit task; normal unit tests do not start a kernel.
