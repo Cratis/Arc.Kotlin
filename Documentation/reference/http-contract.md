@@ -29,7 +29,7 @@ harness checks complete two-task snapshots, success flags and correlation UUIDs,
 and malformed-command validation classification without parser details. It preserves raw responses;
 it does not normalize them into claimed byte equality.
 
-Eleven paired cases follow, using corresponding conformance types on each host:
+Fifteen paired cases follow, using corresponding conformance types on each host, for 24 cases per host:
 
 - **Custom command validation:** a blank name on the validate route is rejected by an application validator with the same message.
 - **Validation rejection:** a rejected command does not execute; an accepted one executes once.
@@ -45,6 +45,14 @@ Eleven paired cases follow, using corresponding conformance types on each host:
 - **Temporal input rejection:** all three hosts reject the tested impossible date and unparseable instant. Only .NET
   accepts the tested offsetless instant in the UTC fixture. Kotlin and Java accept the tested ISO `Duration`, while
   .NET accepts the constant-format `TimeSpan` instead.
+- **Paged GET sorting:** the fixture checks complete, ordered rows and paging metadata, including a partial last page.
+  .NET ignores `sortBy` in the tested GET request; Kotlin and Java accept it as well as `sortby`.
+- **Paged and unpaged QUERY sorting:** the fixture checks a sorted second page and a sorted unpaged result.
+  For the latter, .NET reports zero total items while both JVM hosts report five.
+- **Out-of-range page:** page 9 returns an empty array with the original totals and counts as one execution.
+- **Rejected paging and sorting:** a negative page is rejected before execution on all three hosts, with
+  a `rule` error on .NET and `malformedRequest` on the JVM. Only .NET accepts the tested unknown GET sort
+  direction, treating it as ascending. An unknown QUERY sort field fails with a redacted 500 after execution.
 
 A conformance ledger counts executions, so each case also proves whether the handler ran.
 
@@ -55,11 +63,12 @@ without executing either query. .NET (Arc 22.14.0) converts the non-numeric GET 
 that query (200). It answers the non-numeric QUERY paging request with a redacted error result, also at 400.
 
 This is selected task-board HTTP evidence, not a guarantee that all declarations or features match.
-The Java array and .NET plain enumerable queries do not count rows like the Kotlin iterable query,
-so their paging totals remain outside the common assertions. Framework-generated 404 bodies differ;
-only their status is compared. Valid paging requests, sorting, observable query lifecycle and database behavior
-remain outside this fixture, as do validation rules and authorization policies beyond the paired cases.
-Evidence: [CI run 50548854828](https://github.com/Cratis/Arc.Kotlin/actions/runs/50548854828).
+Paging totals are compared for the ranked query, not for the original task-board snapshots, where
+Java arrays and .NET plain enumerables do not count rows like Kotlin's iterable query.
+Framework-generated 404 bodies differ; only their status is compared. Observable query lifecycle
+and database behavior remain outside this fixture, as do validation rules and authorization policies
+beyond the paired cases.
+Evidence: [CI run 50553555593](https://github.com/Cratis/Arc.Kotlin/actions/runs/50553555593).
 See the [parity reference](parity.md).
 
 ## Correlation filter registration and ordering
