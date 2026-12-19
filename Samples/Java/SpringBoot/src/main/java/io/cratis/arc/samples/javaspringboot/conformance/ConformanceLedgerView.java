@@ -11,7 +11,7 @@ import io.cratis.arc.queries.Path;
 /** The conformance ledger probe; reading it does not count. */
 @ReadModel
 @AllowAnonymous
-public record ConformanceLedgerView(int register, int authenticated, int admin, int echo, int note, int defaulted, int slot) {
+public record ConformanceLedgerView(int register, int authenticated, int admin, int echo, int note, int defaulted, int slot, int ranked) {
     /**
      * Gets the current counters.
      *

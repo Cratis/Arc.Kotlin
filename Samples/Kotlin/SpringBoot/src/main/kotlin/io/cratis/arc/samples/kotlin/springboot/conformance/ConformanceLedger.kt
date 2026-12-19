@@ -16,6 +16,7 @@ public class ConformanceLedger {
     private val note = AtomicInteger()
     private val defaulted = AtomicInteger()
     private val slot = AtomicInteger()
+    private val ranked = AtomicInteger()
 
     /** Records one executed [RegisterConformanceItem]. */
     public fun register() {
@@ -52,8 +53,13 @@ public class ConformanceLedger {
         slot.incrementAndGet()
     }
 
+    /** Records one executed [ConformanceRankedView] query. */
+    public fun ranked() {
+        ranked.incrementAndGet()
+    }
+
     /** Reads the current counters. */
     public fun snapshot(): ConformanceLedgerView = ConformanceLedgerView(
-        register.get(), authenticated.get(), admin.get(), echo.get(), note.get(), defaulted.get(), slot.get()
+        register.get(), authenticated.get(), admin.get(), echo.get(), note.get(), defaulted.get(), slot.get(), ranked.get()
     )
 }

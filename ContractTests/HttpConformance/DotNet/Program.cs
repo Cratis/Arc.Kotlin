@@ -190,7 +190,28 @@ namespace HttpConformance.Conformance
 
     [ReadModel]
     [AllowAnonymous]
-    public record ConformanceLedgerView(int Register, int Authenticated, int Admin, int Echo, int Note, int Defaulted, int Slot)
+    public record ConformanceRankedView(string Id, string Title, int Rank)
+    {
+        static readonly ConformanceRankedView[] RankedRows =
+        [
+            new("d", "Dogwood", 20),
+            new("a", "Aspen", 30),
+            new("e", "Elm", 40),
+            new("b", "Birch", 10),
+            new("c", "Cedar", 50)
+        ];
+
+        [Cratis.Arc.Queries.ModelBound.Path("/api/conformance/ranked")]
+        public static IQueryable<ConformanceRankedView> Rows([FromServices] ConformanceLedger ledger)
+        {
+            ledger.Ranked();
+            return RankedRows.AsQueryable();
+        }
+    }
+
+    [ReadModel]
+    [AllowAnonymous]
+    public record ConformanceLedgerView(int Register, int Authenticated, int Admin, int Echo, int Note, int Defaulted, int Slot, int Ranked)
     {
         [Cratis.Arc.Queries.ModelBound.Path("/api/conformance/ledger")]
         public static ConformanceLedgerView Current([FromServices] ConformanceLedger ledger) => ledger.Snapshot();
@@ -217,6 +238,7 @@ namespace HttpConformance.Conformance
         int _note;
         int _defaulted;
         int _slot;
+        int _ranked;
 
         public void Register() => Interlocked.Increment(ref _register);
         public void Authenticated() => Interlocked.Increment(ref _authenticated);
@@ -225,8 +247,9 @@ namespace HttpConformance.Conformance
         public void Note() => Interlocked.Increment(ref _note);
         public void Defaulted() => Interlocked.Increment(ref _defaulted);
         public void Slot() => Interlocked.Increment(ref _slot);
+        public void Ranked() => Interlocked.Increment(ref _ranked);
         public ConformanceLedgerView Snapshot() => new(
             Volatile.Read(ref _register), Volatile.Read(ref _authenticated), Volatile.Read(ref _admin), Volatile.Read(ref _echo),
-            Volatile.Read(ref _note), Volatile.Read(ref _defaulted), Volatile.Read(ref _slot));
+            Volatile.Read(ref _note), Volatile.Read(ref _defaulted), Volatile.Read(ref _slot), Volatile.Read(ref _ranked));
     }
 }

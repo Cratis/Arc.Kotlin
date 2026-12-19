@@ -52,8 +52,10 @@ CASES = ("initial-empty-query", "typed-command-response", "get-query-arguments",
          "malformed-input-no-side-effects", "unknown-route-status",
          "custom-command-validation", "validation-rejection", "anonymous-denial", "authorized-denial",
          "malformed-query-conversion", "nullable-presence", "omitted-non-nullable", "kotlin-default",
-         "null-query-fields", "temporal-offset-wire", "temporal-input-rejection")
-COUNTERS = ("register", "authenticated", "admin", "echo", "note", "defaulted", "slot")
+         "null-query-fields", "temporal-offset-wire", "temporal-input-rejection",
+         "paged-sorting-get", "paged-sorting-query", "out-of-range-page", "rejected-paging-sorting")
+COUNTERS = ("register", "authenticated", "admin", "echo", "note", "defaulted", "slot", "ranked")
+RANKED = {"a": ("Aspen", 30), "b": ("Birch", 10), "c": ("Cedar", 50), "d": ("Dogwood", 20), "e": ("Elm", 40)}
 MISSING = "<absent>"
 MALFORMED_MESSAGE = "The request is malformed."
 MALFORMED_BODY_MESSAGE = "The request body could not be read or is not valid for this command."
@@ -110,6 +112,24 @@ def rejected_slot():
             "response.day": MISSING, "response.length": MISSING}
 
 
+_RANKED_ROW_FIELDS = ("data[].id", "data[].title", "data[].rank")
+
+
+def ranked_paging(page, size, total):
+    return {"paging.page": page, "paging.size": size, "paging.totalItems": total,
+            "paging.totalPages": (total + size - 1) // size if size else 0}
+
+
+def ranked_page(ids, page, size, total=5):
+    return {**accepted("ranked"), **ranked_paging(page, size, total),
+            "data[].id": list(ids), "data[].title": [RANKED[row][0] for row in ids],
+            "data[].rank": [RANKED[row][1] for row in ids]}
+
+
+def rejected_ranked():
+    return {**malformed_query(), **ranked_paging(0, 0, 0), **dict.fromkeys(_RANKED_ROW_FIELDS, MISSING)}
+
+
 # The common contract per (case, exchange): the fields compared exactly, read from the raw response body.
 # "status" is the HTTP status, "ledgerDelta" the change in the conformance ledger across the request,
 # "a.b" an object member, and "a[].b" the list of field b over the items of array a.
@@ -143,6 +163,19 @@ COMMON = {
     ("temporal-input-rejection", "offsetless-instant"): rejected_slot(),
     ("temporal-input-rejection", "iso-duration"): slot_echo("iso-duration", "2026-03-04T05:06:07Z", length="PT1H30M0.5S"),
     ("temporal-input-rejection", "constant-timespan"): rejected_slot(),
+    ("paged-sorting-get", "get-title-asc-first-page"): ranked_page("ab", 0, 2),
+    ("paged-sorting-get", "get-rank-desc-last-page"): ranked_page("b", 2, 2),
+    ("paged-sorting-get", "get-client-sort-key"): ranked_page("cea", 0, 3),
+    ("paged-sorting-query", "query-title-desc-second-page"): ranked_page("cb", 1, 2),
+    ("paged-sorting-query", "query-rank-asc-unpaged"): ranked_page("bdaec", 0, 0),
+    ("out-of-range-page", "get-page-beyond-end"): ranked_page("", 9, 2),
+    ("rejected-paging-sorting", "get-negative-page"): rejected_ranked(),
+    ("rejected-paging-sorting", "get-unknown-sort-direction"): rejected_ranked(),
+    ("rejected-paging-sorting", "query-unknown-sort-field"): {
+        **rejected_ranked(), "status": 500, "isValid": True, "hasExceptions": True,
+        "exceptionMessages": [REDACTED_MESSAGE], "validationResults[].message": [],
+        "validationResults[].reason": [], "ledgerDelta": counted("ranked"),
+    },
 }
 
 ARC_22_14_0 = "Cratis.Arc 22.14.0 (Arc tag v22.14.0)"
@@ -170,6 +203,16 @@ _NET_ISO_DURATION = (_STJ + " TimeSpanConverter.cs:62-70 rejects ISO durations w
                      + ARC_22_14_0 + " CommandEndpointMapper.cs:94-103 returns InvalidBody.")
 _NET_CONSTANT_TIMESPAN = (_STJ + " TimeSpanConverter.cs:62-70,81-85 reads and writes the constant 'c' format, "
                           "which writes a nonzero fraction with seven digits.")
+
+_NET_SORT_KEY = (ARC_22_14_0 + ": QueryStringQueryRequestReader.cs:16,61-78 looks for sortby; "
+                 "AspNetCoreHttpRequestContext.cs:20-22 builds a case-sensitive dictionary, so sortBy is ignored.")
+_NET_UNPAGED_TOTAL = (ARC_22_14_0 + ": QueryPipeline.cs:80-83 uses PagingInfo.NotPaged for unpaged queries; "
+                      "PagingInfo.cs:17 sets totalItems to zero.")
+_NET_PAGE_VALIDATION = (ARC_22_14_0 + ": QueryPipeline.cs:45-52,198-207 validates before performing; "
+                         "PageNumberValidator.cs:19 rejects negative pages. QueryResult.cs:125-129 uses "
+                         "ValidationResult.Error, which defaults to rule (ValidationResult.cs:72-73).")
+_NET_LENIENT_DIRECTION = (ARC_22_14_0 + ": QueryStringQueryRequestReader.cs:61-78 treats any nonempty "
+                           "direction other than desc as ascending.")
 
 # Fields changed by accepting a body versus rejecting it as malformed.
 _BODY_OUTCOME = ("status", "isSuccess", "isValid", "validationResults[].message", "validationResults[].reason", "ledgerDelta")
@@ -208,6 +251,17 @@ EXPECTED_DIVERGENCES = {
     **divergent_fields("temporal-input-rejection", "dotnet", "constant-timespan", (*_SLOT_OUTCOME, "response.length"),
                        slot_echo("constant-timespan", "2026-03-04T05:06:07+00:00", length="01:30:00.5000000"),
                        _NET_CONSTANT_TIMESPAN),
+    **divergent_fields("paged-sorting-get", "dotnet", "get-client-sort-key", _RANKED_ROW_FIELDS,
+                       ranked_page("dae", 0, 3), _NET_SORT_KEY),
+    **divergent_fields("paged-sorting-query", "dotnet", "query-rank-asc-unpaged", ("paging.totalItems",),
+                       ranked_page("bdaec", 0, 0, total=0), _NET_UNPAGED_TOTAL),
+    **divergent_fields("rejected-paging-sorting", "dotnet", "get-negative-page",
+                       ("validationResults[].message", "validationResults[].reason"),
+                       {"validationResults[].message": ["Page number must be greater than or equal to 0"],
+                        "validationResults[].reason": ["rule"]}, _NET_PAGE_VALIDATION),
+    **divergent_fields("rejected-paging-sorting", "dotnet", "get-unknown-sort-direction",
+                       (*_BODY_OUTCOME, *_RANKED_ROW_FIELDS),
+                       {**ranked_page("abcde", 0, 0, total=0), "validationResults[].reason": []}, _NET_LENIENT_DIRECTION),
 }
 
 SOURCE_CITATION = re.compile(r"[A-Za-z]+\.(cs|kt|java):\d+")
@@ -432,6 +486,7 @@ def exercise(origin, exchanges, host, fired):
     cases.append("malformed-query-conversion")
 
     cases.extend(exercise_presence_and_temporal(conformant))
+    cases.extend(exercise_paging_and_sorting(conformant))
     if tuple(cases) != CASES:
         raise AssertionError(f"Case order drifted: {cases!r}")
     return cases
@@ -477,3 +532,28 @@ def exercise_presence_and_temporal(conformant):
         conformant("temporal-input-rejection", name, "POST", slot, payload)
     cases.append("temporal-input-rejection")
     return cases
+
+
+def exercise_paging_and_sorting(conformant):
+    ranked = "/api/conformance/ranked"
+    conformant("paged-sorting-get", "get-title-asc-first-page", "GET",
+               ranked + "?page=0&pageSize=2&sortby=title&sortDirection=asc")
+    conformant("paged-sorting-get", "get-rank-desc-last-page", "GET",
+               ranked + "?page=2&pageSize=2&sortby=rank&sortDirection=desc")
+    conformant("paged-sorting-get", "get-client-sort-key", "GET",
+               ranked + "?page=0&pageSize=3&sortBy=rank&sortDirection=desc")
+
+    conformant("paged-sorting-query", "query-title-desc-second-page", "QUERY", ranked,
+               {"paging": {"page": 1, "pageSize": 2}, "sorting": {"field": "title", "direction": "desc"}})
+    conformant("paged-sorting-query", "query-rank-asc-unpaged", "QUERY", ranked,
+               {"sorting": {"field": "rank", "direction": "asc"}})
+
+    conformant("out-of-range-page", "get-page-beyond-end", "GET",
+               ranked + "?page=9&pageSize=2&sortby=title&sortDirection=asc")
+
+    conformant("rejected-paging-sorting", "get-negative-page", "GET", ranked + "?page=-1&pageSize=2")
+    conformant("rejected-paging-sorting", "get-unknown-sort-direction", "GET",
+               ranked + "?sortby=title&sortDirection=sideways")
+    conformant("rejected-paging-sorting", "query-unknown-sort-field", "QUERY", ranked,
+               {"sorting": {"field": "missing", "direction": "asc"}})
+    return ("paged-sorting-get", "paged-sorting-query", "out-of-range-page", "rejected-paging-sorting")
