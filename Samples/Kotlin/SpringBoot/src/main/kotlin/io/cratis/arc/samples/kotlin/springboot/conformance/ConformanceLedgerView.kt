@@ -15,7 +15,11 @@ public data class ConformanceLedgerView(
     public val register: Int,
     public val authenticated: Int,
     public val admin: Int,
-    public val echo: Int
+    public val echo: Int,
+    public val note: Int,
+    public val defaulted: Int,
+    public val slot: Int,
+    public val ranked: Int
 ) {
     public companion object {
         /** Gets the current counters. */

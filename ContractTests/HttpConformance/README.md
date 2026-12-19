@@ -59,11 +59,17 @@ unchanged in `results.json`, including fields outside the shared assertions.
 
 ## Conformance cases and recorded divergences
 
-Cases 10-14 use one type set declared identically on every host: `.NET` in the `HttpConformance.Conformance`
+Cases 10–24 use corresponding types on each host: .NET in the `HttpConformance.Conformance`
 namespace of `DotNet/Program.cs`, and Kotlin and Java in each sample's `conformance` package. All three
 route to `/api/conformance/...`. A `ConformanceLedger` counts handler executions. The harness reads the
 anonymous `/api/conformance/ledger` probe before and after every conformance request, so it can tell a
-rejection from a handler that ran.
+rejection from a handler that ran. [Proxy Contract CI run 50553555593](https://github.com/Cratis/Arc.Kotlin/actions/runs/50553555593)
+passed all 24 cases on each host.
+
+The ranked query serves GET and QUERY at `/api/conformance/ranked`. It returns a `List` on the JVM
+and an `IQueryable` on .NET. In each JVM sample, query method names must be distinct within the
+`conformance` package: the TypeScript proxy filename comes from the method name. `rankedRows` avoids
+colliding with the nullable query's `Rows.ts` even though the HTTP routes already differ.
 
 | Case | Requests | Common contract |
 | --- | --- | --- |
@@ -72,6 +78,19 @@ rejection from a handler that ran.
 | anonymous-denial | `[Authorize]` command without, then with, a client principal | 403 `isAuthorized: false`, no handler; then 200 |
 | authorized-denial | `Roles = conformance-admin` command, wrong role then right role | 403, no handler; then 200 |
 | malformed-query-conversion | GET `value=not-a-number`; QUERY with non-numeric paging | 400 `malformedRequest`, no handler |
+| nullable-presence | Record a note with `note` omitted, `null`, or populated | 200 and one execution each; the label is echoed. The first two omit `response.note`; the third echoes it. |
+| omitted-non-nullable | Record a note without `label` | 200 and one execution; the note is echoed and `response.label` is absent. |
+| kotlin-default | Apply a default with `channel` omitted, `"priority"`, or `null` | 200 and one execution each, with the label echoed. Only the supplied `"priority"` appears as `response.channel`. |
+| null-query-fields | GET `/api/conformance/nullable` | 200, unchanged ledger. `full` has `note: "present"`, `count: 2`, and `day: "2026-03-04"`; `sparse` follows and omits those three fields. |
+| temporal-offset-wire | Schedule slots with a nonzero offset, a whole-second UTC value, and a nine-digit UTC fraction; omit `length` | 200 and one execution each. The echoed `at` values are `2026-03-04T03:06:07.1234567Z`, `2026-12-31T23:59:59Z`, and `2026-03-04T05:06:07.123456789Z`. The label and date are echoed; `length` is absent. |
+| temporal-input-rejection | Schedule slots with `2026-02-30`, an unparseable or offsetless instant, ISO duration `PT1H30M0.5S`, or constant-format `01:30:00.5` | Only the ISO duration succeeds: 200, one execution, and the same duration in `response.length`. The other requests return 400 `malformedRequest` without execution. |
+| paged-sorting-get | GET with `sortby`: title ascending, page 0 of size 2; rank descending, page 2 of size 2. Then GET with `sortBy`: rank descending, page 0 of size 3 | 200 and one execution each. Row IDs in order: `a,b`; `b`; `c,e,a`. All report 5 total items and respectively 3, 3, and 2 total pages. |
+| paged-sorting-query | QUERY ranked rows: title descending, page 1 of size 2; then rank ascending without paging | 200 and one execution each. The paged request returns `c,b` with 5 total items and 3 total pages. The unpaged request returns `b,d,a,e,c` with 5 total items and 0 total pages. |
+| out-of-range-page | GET ranked rows by ascending title, page 9 of size 2 | 200, an empty array, 5 total items, 3 total pages, and one execution. |
+| rejected-paging-sorting | GET page −1 with size 2; GET with `sortDirection=sideways`; QUERY sorting by `missing` | Both GETs return 400 `malformedRequest` without execution. The unknown field returns 500 with a redacted exception and no rows after one execution. |
+
+For ranked pages, the projection checks every returned row's `id`, `title`, and `rank` in order,
+plus `paging.page`, `paging.size`, `paging.totalItems`, and `paging.totalPages`.
 
 The principal uses the `x-ms-client-principal`, `-id` and `-name` headers, which the .NET
 Microsoft Identity Platform handler and the JVM sample principal factories all read. The JVM
@@ -80,16 +99,40 @@ principal becomes a privileged sample user. .NET uses Arc's own `Cratis.Arc.Auth
 and calls `UseAuthentication` without `UseAuthorization`. Arc's filter decides, as it does on the JVM.
 
 Each request is compared through a declared projection of the **raw response text**. The projection
-covers the status, envelope flags, messages and validation fields, plus the ledger delta. A host
-may differ from the common contract only through an `EXPECTED_DIVERGENCES` entry
-`(case, host, request, field) -> (observed value, reason)`, where the reason cites a pinned source line.
-An unlisted difference fails the run. So does a listed one whose value changed, one that now matches the
-common contract (stale), or a declared entry that never fired. Neither side is normalised. All current
-entries are .NET-only, in malformed-query-conversion:
+covers selected status, envelope, validation, echo and query fields, plus the ledger delta. An absent
+member is distinct from JSON `null`. A host may differ from the common contract only through an
+`EXPECTED_DIVERGENCES` entry `(case, host, request, field) -> (observed value, reason)`, where the reason
+cites a pinned source line. An unlisted difference fails the run. So does a listed one whose value
+changed, one that now matches the common contract (stale), or a declared entry that never fired.
+Neither side is normalised.
 
-- GET: Arc 22.14.0 converts the unparseable `int` to `0` and runs the query (200, echo counted).
-- QUERY: the paging `JsonException` becomes a redacted error result instead of a malformed-request validation
-  result. The status is 400 on both sides.
+- **Malformed query conversion (.NET):** Arc 22.14.0 converts the unparseable GET `int` to `0` and runs
+  the query (200, echo counted). For QUERY, the paging `JsonException` becomes a redacted error result
+  instead of malformed-request validation. The status is 400 on all three hosts for that request.
+- **Omitted non-nullable label (Kotlin):** The command returns 400 `malformedRequest` with no echo or
+  handler execution. Java and .NET execute and omit `response.label`.
+- **Kotlin default (Kotlin):** Omitting `channel` echoes `"standard"`. Sending `channel: null` returns
+  400 `malformedRequest` with no echo or handler execution. Java and .NET execute both requests and
+  omit `response.channel`.
+- **Temporal offset and precision (.NET):** `response.at` keeps `2026-03-04T05:06:07.1234567+02:00` for
+  the nonzero offset, emits `2026-12-31T23:59:59+00:00` for whole-second UTC, and returns
+  `2026-03-04T05:06:07.1234567+00:00` for the nine-digit input. Kotlin and Java return the `Z` values
+  shown above and preserve all nine fractional digits in that input.
+- **Temporal input rejection (.NET):** With the fixture's `TZ=UTC`, the offsetless instant succeeds
+  and echoes `2026-03-04T05:06:07+00:00`. The ISO duration returns 400 `malformedRequest` without
+  execution. The constant-format `TimeSpan` succeeds and echoes `01:30:00.5000000`. Both successful
+  requests execute the slot handler once.
+- **GET sort-key casing (.NET):** With `sortBy=rank`, .NET ignores the sort and returns `d,a,e` on
+  the tested first page. Kotlin and Java accept `sortBy` as well as `sortby` and return `c,e,a` for
+  that request.
+- **Unpaged sorted QUERY total (.NET):** All three hosts return `b,d,a,e,c`, but .NET reports
+  `paging.totalItems: 0` rather than 5.
+- **Negative GET page (.NET):** All three hosts return 400 without executing the query. .NET reports
+  reason `rule` with `Page number must be greater than or equal to 0`; Kotlin and Java report
+  `malformedRequest`.
+- **Unknown GET sort direction (.NET):** `sortDirection=sideways` is accepted as ascending. The query
+  executes once and returns `a,b,c,d,e` with all paging values zero. Kotlin and Java reject it before
+  execution.
 
 ## Deliberate limits
 
@@ -101,16 +144,17 @@ not equivalent validation-rule discovery or rejection-policy coverage.
 
 Do not conflate these observed differences with equality:
 
-- The Kotlin list query has iterable total counting; the Java array and the .NET plain enumerable have
-  no automatic count. Paging fields are retained but excluded from this common contract.
+- The original task-board snapshots do not compare paging totals: the Kotlin list counts rows, but
+  the Java array and .NET plain enumerable do not. The ranked fixture checks ordered rows and paging
+  metadata for the GET and QUERY requests above.
 - Framework-generated 404 bodies differ. Only their HTTP status is asserted.
 - Correlation IDs, task IDs, framework headers, JSON property order and local ports are not expected to
   be byte-identical. Relationships and relevant field contracts are asserted without rewriting bodies.
 
-Authentication schemes beyond the client-principal headers, validation-rule discovery, temporal values
-beyond UUID identifiers, null/default semantics, sorting requests, observable transports, database behavior
-and cross-store atomicity are outside this slice. The .NET source review was at `03200c1c`
-(`v22.14.0-1-g03200c1c`); the package pin, not that local revision, identifies the executed binaries.
+Authentication schemes beyond the client-principal headers, validation-rule discovery, observable
+query lifecycle, database behavior and cross-store atomicity are outside this slice. The .NET source
+review was at `03200c1c` (`v22.14.0-1-g03200c1c`); the package pin, not that local revision, identifies
+the executed binaries.
 
 ## Process and output safety
 

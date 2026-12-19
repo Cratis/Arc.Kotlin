@@ -4,8 +4,10 @@
 import base64
 import copy
 import json
+import re
 import unittest
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 
 import contract
 
@@ -52,6 +54,11 @@ def failed(**fields):
     return dict(ok(), isSuccess=False, **fields)
 
 
+def malformed_body():
+    return 400, failed(isValid=False, validationResults=[
+        {"severity": 3, "message": contract.MALFORMED_BODY_MESSAGE, "members": [], "reason": "malformedRequest"}])
+
+
 class FakeHost:
     """Serves the scripted task-board replies, then behaves like a conformance host with a real ledger."""
 
@@ -93,7 +100,92 @@ class FakeHost:
                 self.ledger["echo"] += 1
                 return 200, ok(data=[{"value": 0}])
             return 400, failed(hasExceptions=True, exceptionMessages=[contract.REDACTED_MESSAGE], exceptionStackTrace="")
+        if method == "GET" and path == "/api/conformance/nullable":
+            return 200, ok(data=[{"id": "full", "note": "present", "count": 2, "day": "2026-03-04"}, {"id": "sparse"}])
+        if path.partition("?")[0] == "/api/conformance/ranked":
+            return self.ranked(method, path, payload)
+        if method == "POST":
+            return self.echo_command(path, payload)
         return 404, {}
+
+    def ranked(self, method, path, payload):
+        dotnet = self.host == "dotnet"
+        if method == "GET":
+            parameters = {key if dotnet else key.lower(): value[0]
+                          for key, value in parse_qs(urlsplit(path).query).items()}
+            page = int(parameters.get("page", 0))
+            size = int(parameters.get("pageSize" if dotnet else "pagesize", 0))
+            direction = parameters.get("sortDirection" if dotnet else "sortdirection")
+            field = parameters.get("sortby") if not dotnet or direction else None
+        else:
+            paging, sorting = payload.get("paging", {}), payload.get("sorting", {})
+            page, size = paging.get("page", 0), paging.get("pageSize", 0)
+            field, direction = sorting.get("field"), sorting.get("direction")
+        direction = direction.lower() if direction else None
+        not_paged = {"page": 0, "size": 0, "totalItems": 0, "totalPages": 0}
+        if page < 0 and dotnet:
+            return 400, failed(isValid=False, paging=not_paged, validationResults=[{
+                "message": "Page number must be greater than or equal to 0", "reason": "rule",
+            }])
+        if not dotnet and (page < 0 or size < 0 or direction not in (None, "asc", "ascending", "desc", "descending")):
+            return 400, failed(isValid=False, paging=not_paged, validationResults=[{
+                "message": contract.MALFORMED_MESSAGE, "reason": "malformedRequest",
+            }])
+
+        self.ledger["ranked"] += 1
+        rows = [dict(id=id_, title=title, rank=rank) for id_, title, rank in (
+            ("d", "Dogwood", 20), ("a", "Aspen", 30), ("e", "Elm", 40), ("b", "Birch", 10), ("c", "Cedar", 50),
+        )]
+        if field and field not in rows[0]:
+            return 500, failed(hasExceptions=True, paging=not_paged, exceptionMessages=[contract.REDACTED_MESSAGE])
+        if field:
+            descending = direction == "desc" or (not dotnet and direction == "descending")
+            rows.sort(key=lambda row: row[field], reverse=descending)
+        paging = dict(not_paged, totalItems=len(rows)) if not dotnet or size else not_paged
+        if size:
+            paging.update(page=page, size=size, totalPages=-(-len(rows) // size))
+            rows = rows[page * size:(page + 1) * size]
+        return 200, ok(data=rows, paging=paging)
+
+    def echo_command(self, path, payload):
+        if path == "/api/conformance/record-conformance-note":
+            if self.host == "kotlin" and "label" not in payload:
+                return malformed_body()
+            return self.echoed("note", payload)
+        if path == "/api/conformance/apply-conformance-default":
+            if self.host == "kotlin":
+                payload = {"channel": "standard", **payload}
+                if payload["channel"] is None:
+                    return malformed_body()
+            return self.echoed("defaulted", payload)
+        if path == "/api/conformance/schedule-conformance-slot":
+            return self.slot(payload)
+        return 404, {}
+
+    def echoed(self, counter, fields):
+        self.ledger[counter] += 1
+        return 200, ok(response={key: value for key, value in fields.items() if value is not None})
+
+    def slot(self, payload):
+        dotnet = self.host == "dotnet"
+        at, day, length = payload["at"], payload["day"], payload.get("length")
+        if day == "2026-02-30" or at == "not-a-time":
+            return malformed_body()
+        if dotnet:
+            if length == "PT1H30M0.5S":
+                return malformed_body()
+            if at == "2026-03-04T05:06:07.123456789Z":
+                at = "2026-03-04T05:06:07.1234567Z"
+            if at.endswith("Z") or at == "2026-03-04T05:06:07":
+                at = at.removesuffix("Z") + "+00:00"
+            if length == "01:30:00.5":
+                length = "01:30:00.5000000"
+        else:
+            if length == "01:30:00.5" or at == "2026-03-04T05:06:07":
+                return malformed_body()
+            if at == "2026-03-04T05:06:07.1234567+02:00":
+                at = "2026-03-04T03:06:07.1234567Z"
+        return self.echoed("slot", dict(payload, at=at, length=length))
 
     def __call__(self, request, timeout):
         index = len(self.requests)
@@ -191,23 +283,141 @@ class ContractTest(unittest.TestCase):
         roles = {(method, path): role for method, path, _, role in self.fake.requests if "conformance-command" in path}
         self.assertEqual({("POST", "/api/conformance/authenticated-conformance-command"),
                           ("POST", "/api/conformance/admin-conformance-command")}, set(roles))
-        sent = [(path.rsplit("/", 1)[1], role) for method, path, _, role in self.fake.requests
-                if path.startswith("/api/conformance/") and not path.endswith("/ledger")]
-        self.assertEqual([("validate", None), ("register-conformance-item", None), ("register-conformance-item", None),
-                          ("authenticated-conformance-command", None),
-                          ("authenticated-conformance-command", "conformance-user"),
+        sent = [(path.rsplit("/", 1)[1], role) for method, path, _, role in self.fake.requests if role is not None]
+        self.assertEqual([("authenticated-conformance-command", "conformance-user"),
                           ("admin-conformance-command", "conformance-user"),
-                          ("admin-conformance-command", "conformance-admin"),
-                          ("echo?value=not-a-number", None), ("echo", None)], sent)
+                          ("admin-conformance-command", "conformance-admin")], sent)
 
     def test_shared_success_contract_is_exact_and_keeps_raw_bodies(self):
         cases, evidence, requests = self.run_contract(exchanges())
-        self.assertEqual(14, len(cases))
-        self.assertEqual(15 + 9 * 3, len(evidence))
-        self.assertEqual(4, sum(method == "QUERY" for method, _, _ in requests))
+        self.assertEqual(24, len(cases))
+        self.assertEqual(15 + 34 * 3, len(evidence))
+        self.assertEqual(7, sum(method == "QUERY" for method, _, _ in requests))
         for entry in evidence:
             self.assertEqual(entry["json"], json.loads(entry["body"]))
         self.assertEqual({"taskId": ID}, json.loads(requests[10][2]))
+
+    def test_paged_row_mutations_fail(self):
+        for field, value in (("id", None), ("title", "wrong"), ("rank", 0)):
+            with self.subTest(field=field):
+                def tamper(fake, method, path, role, status, body):
+                    if path == "/api/conformance/ranked?page=0&pageSize=2&sortby=title&sortDirection=asc":
+                        if field == "id":
+                            body["data"].reverse()
+                        else:
+                            body["data"][0][field] = value
+                    return status, body
+
+                with self.assertRaisesRegex(AssertionError, rf"unlisted divergence .*'data\[\]\.{field}'"):
+                    self.run_contract(tamper=tamper)
+
+    def test_paging_metadata_mutations_fail(self):
+        for field, value in (("totalItems", 0), ("totalPages", 4)):
+            with self.subTest(field=field):
+                def tamper(fake, method, path, role, status, body):
+                    if path.startswith("/api/conformance/ranked?page=9&"):
+                        body["paging"][field] = value
+                    return status, body
+
+                with self.assertRaisesRegex(AssertionError, rf"unlisted divergence .*'paging\.{field}'"):
+                    self.run_contract(host="java", tamper=tamper)
+
+    def test_rejected_query_execution_mutations_fail(self):
+        for exchange, expected_status, delta in (("get-negative-page", 400, 1), ("query-unknown-sort-field", 500, -1)):
+            with self.subTest(exchange=exchange):
+                def tamper(fake, method, path, role, status, body):
+                    if path.partition("?")[0] == "/api/conformance/ranked" and status == expected_status:
+                        fake.ledger["ranked"] += delta
+                    return status, body
+
+                with self.assertRaisesRegex(AssertionError, rf"unlisted divergence .*'{exchange}', 'ledgerDelta'"):
+                    self.run_contract(tamper=tamper)
+
+    def test_dotnet_sorting_by_client_key_makes_divergence_stale(self):
+        def tamper(fake, method, path, role, status, body):
+            if path.startswith("/api/conformance/ranked?") and "sortBy=" in path:
+                return FakeHost("kotlin").ranked(method, path, None)
+            return status, body
+
+        with self.assertRaisesRegex(AssertionError, "stale divergence .*'get-client-sort-key'"):
+            self.run_contract(host="dotnet", tamper=tamper)
+
+    def test_jvm_accepting_unknown_direction_is_an_unlisted_divergence(self):
+        def tamper(fake, method, path, role, status, body):
+            if path.startswith("/api/conformance/ranked?") and path.endswith("sortDirection=sideways"):
+                return fake.ranked(method, path.removesuffix("sideways") + "asc", None)
+            return status, body
+
+        with self.assertRaisesRegex(AssertionError, "unlisted divergence .*'get-unknown-sort-direction', 'status'"):
+            self.run_contract(tamper=tamper)
+
+    def test_omitted_and_explicit_null_command_properties_are_sent_differently(self):
+        self.run_contract()
+        for route, member, omitted, explicit_null in (
+            ("record-conformance-note", "note", "absent", "explicit-null"),
+            ("apply-conformance-default", "channel", "omitted", "null"),
+        ):
+            with self.subTest(route=route):
+                requests = [json.loads(data) for method, path, data, _ in self.fake.requests
+                            if method == "POST" and path == f"/api/conformance/{route}"]
+                self.assertIn({"label": omitted}, requests)
+                self.assertIn({"label": explicit_null, member: None}, requests)
+
+    def test_explicit_null_instead_of_absence_fails(self):
+        for route, field in (("record-conformance-note", "response.note"), ("nullable", "data[].note")):
+            def tamper(fake, method, path, role, status, body):
+                if path == f"/api/conformance/{route}":
+                    value = body["response"] if route == "record-conformance-note" else body["data"][1]
+                    value["note"] = None
+                return status, body
+
+            with self.subTest(field=field), self.assertRaisesRegex(AssertionError, re.escape(field)):
+                self.run_contract(tamper=tamper)
+
+    def test_reordered_nullable_rows_fail(self):
+        def tamper(fake, method, path, role, status, body):
+            if path == "/api/conformance/nullable":
+                body["data"].reverse()
+            return status, body
+
+        with self.assertRaisesRegex(AssertionError, r"data\[\]\.id"):
+            self.run_contract(tamper=tamper)
+
+    def test_exact_temporal_spelling_is_required(self):
+        for label, replacement in (("utc-whole-second", "2026-12-31T23:59:59+00:00"),
+                                   ("nanoseconds", "2026-03-04T05:06:07.1234567Z")):
+            def tamper(fake, method, path, role, status, body):
+                response = body.get("response", {})
+                if path.endswith("/schedule-conformance-slot") and response.get("label") == label:
+                    response["at"] = replacement
+                return status, body
+
+            with self.subTest(label=label), self.assertRaisesRegex(AssertionError, r"response\.at"):
+                self.run_contract(tamper=tamper)
+
+    def test_kotlin_default_divergence_must_be_declared_and_fire(self):
+        key = ("kotlin-default", "kotlin", "omitted-channel", "response.channel")
+        without_default = {entry: result for entry, result in contract.EXPECTED_DIVERGENCES.items() if entry != key}
+        with patch.object(contract, "EXPECTED_DIVERGENCES", without_default), \
+                self.assertRaisesRegex(AssertionError, r"unlisted divergence.*omitted-channel.*response\.channel"):
+            self.run_contract()
+
+        def tamper(fake, method, path, role, status, body):
+            if path.endswith("/apply-conformance-default") and body.get("response", {}).get("label") == "omitted":
+                del body["response"]["channel"]
+            return status, body
+
+        with self.assertRaisesRegex(AssertionError, r"stale divergence.*omitted-channel.*response\.channel"):
+            self.run_contract(tamper=tamper)
+
+    def test_rejected_temporal_command_must_not_run(self):
+        def tamper(fake, method, path, role, status, body):
+            if path.endswith("/schedule-conformance-slot") and status == 400:
+                fake.ledger["slot"] += 1
+            return status, body
+
+        with self.assertRaisesRegex(AssertionError, "ledgerDelta"):
+            self.run_contract(tamper=tamper)
 
     def test_boolean_flags_are_not_interchangeable_with_integers(self):
         replies = exchanges()
