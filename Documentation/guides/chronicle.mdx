@@ -37,6 +37,9 @@ Mixed responses preserve the explicit identifiers of routed events. A manually c
 must capture a `CommandKeyProvider` value through its constructor or explicitly supply a handler-resolved
 `commandKey`; a null key fails closed rather than falling back to the handler registry.
 
+Command-returned events do not support `idempotencyKey`. If any returned event has a key, the command fails before any of its returned events or schedules are staged or appended.
+When assembling a command pipeline manually, register `ChronicleCommandResponsePreflight` alongside the Chronicle response handlers.
+
 ## Declare command event defaults
 
 Declare optional event metadata on the command when its returned events share stable Chronicle routing or compliance defaults:

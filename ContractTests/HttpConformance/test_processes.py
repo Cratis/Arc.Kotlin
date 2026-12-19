@@ -135,6 +135,56 @@ class ProcessTest(unittest.TestCase):
             self.assertTrue(child.terminated)
             self.assertTrue(child.waited)
 
+    def passing_result(self):
+        hosts = {}
+        for label in run.HOSTS:
+            fired = [list(key) for key in sorted(key for key in run.EXPECTED_DIVERGENCES if key[1] == label)]
+            hosts[label] = {"passed": list(run.CASES), "divergences": fired}
+        return {"hosts": hosts}
+
+    def test_verify_hosts_requires_every_host_every_case_and_every_declared_divergence(self):
+        run.verify_hosts(self.passing_result())
+        def missing_host(result):
+            del result["hosts"]["java"]
+        def short_host(result):
+            result["hosts"]["kotlin"]["passed"].pop()
+        def reordered(result):
+            passed = result["hosts"]["java"]["passed"]
+            passed[0], passed[1] = passed[1], passed[0]
+        def unfired(result):
+            result["hosts"]["dotnet"]["divergences"].pop()
+        def unexpected(result):
+            result["hosts"]["kotlin"]["divergences"].append(["malformed-query-conversion", "kotlin", "x", "status"])
+        for mutate in (missing_host, short_host, reordered, unfired, unexpected):
+            result = self.passing_result()
+            mutate(result)
+            with self.subTest(mutation=mutate.__name__), self.assertRaises(AssertionError):
+                run.verify_hosts(result)
+
+    def test_both_jvm_hosts_run_without_the_privileged_default_identity(self):
+        commands = run.host_commands(["dotnet"], {}, "java", Path("kotlin.jar"), Path("java.jar"), self.root, {})
+        self.assertEqual(["dotnet", "kotlin", "java"], [label for label, _, _ in commands])
+        self.assertNotIn("--cratis.arc.samples.default-identity=false", commands[0][1])
+        for label, command, _ in commands[1:]:
+            with self.subTest(host=label):
+                self.assertIn("--cratis.arc.samples.default-identity=false", command)
+
+    def test_failing_host_is_reaped_and_its_exchanges_are_still_written(self):
+        child = Child()
+        def failing(origin, exchanges, host, fired):
+            exchanges.append({"name": "partial"})
+            raise AssertionError("unlisted divergence")
+        stage = self.root / "stage"
+        stage.mkdir()
+        result = {"hosts": {}}
+        with self.spawn(child, "Tomcat started on port 12345 (http)\n"), patch.object(run, "exercise", side_effect=failing):
+            with self.assertRaises(AssertionError):
+                run.exercise_host("java", ["test-java"], {}, self.root, stage, "10.0.11", result)
+        self.assertTrue(child.terminated)
+        self.assertTrue(child.waited)
+        self.assertEqual([{"name": "partial"}], json.loads((self.root / "java-exchanges.json").read_text()))
+        self.assertEqual({}, result["hosts"])
+
 
 if __name__ == "__main__":
     unittest.main()

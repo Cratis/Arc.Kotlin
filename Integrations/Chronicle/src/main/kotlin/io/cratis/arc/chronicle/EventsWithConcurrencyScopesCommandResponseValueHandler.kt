@@ -32,6 +32,7 @@ public class EventsWithConcurrencyScopesCommandResponseValueHandler @JvmOverload
     override fun canHandle(context: CommandContext, value: Any): Boolean = value is EventsWithConcurrencyScopes
 
     override suspend fun handle(context: CommandContext, value: Any): CommandResult<*> {
+        refuseKeyedEvent(context, value)?.let { return it }
         val response = value as EventsWithConcurrencyScopes
         if (response.events.any { event ->
                 !event.eventSourceId.isValidEventSourceId() ||

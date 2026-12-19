@@ -15,6 +15,7 @@ import io.cratis.arc.commands.CommandExecutionScope
 import io.cratis.arc.commands.CommandContextValuesProvider
 import io.cratis.arc.commands.CommandFilter
 import io.cratis.arc.commands.CommandHandler
+import io.cratis.arc.commands.CommandResponsePreflight
 import io.cratis.arc.commands.CommandResponseValueHandler
 import io.cratis.arc.commands.CommandValidator
 import io.cratis.arc.commands.DefaultCommandPipeline
@@ -42,6 +43,7 @@ public class CommandScenario<TCommand : Any> private constructor(
     private val filters = mutableListOf<CommandFilter>()
     private val scopes = mutableListOf<CommandExecutionScope>()
     private val responseHandlers = mutableListOf<CommandResponseValueHandler>()
+    private val responsePreflights = mutableListOf<CommandResponsePreflight>()
     private val contextValuesProviders = mutableListOf<CommandContextValuesProvider>()
     private val validators = mutableListOf<CommandValidator<*>>()
     private val conceptValidators = mutableListOf<ConceptValidator<*>>()
@@ -88,6 +90,7 @@ public class CommandScenario<TCommand : Any> private constructor(
                 artifacts.commandHandlers,
                 scopes::add,
                 responseHandlers::add,
+                responsePreflights::add,
                 readModelResolvers::add,
                 { type, service -> services = services.putUntyped(type, service) },
                 ::addPolicyFromExtension
@@ -281,7 +284,8 @@ public class CommandScenario<TCommand : Any> private constructor(
             builtInFilters + filters,
             scopes,
             responseHandlers,
-            contextValuesProviders
+            contextValuesProviders,
+            responsePreflights = responsePreflights
         )
     }
 

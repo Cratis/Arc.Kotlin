@@ -100,8 +100,9 @@ All properties use the `cratis.arc` prefix.
 | `observable-queries.outbound-buffer-capacity` | `64` | Pending outbound frames per connection before fail-closed cleanup. |
 | `observable-queries.maximum-inbound-message-size` | `65536` | Maximum WebSocket text message size in bytes. |
 | `observable-queries.overload-retry-after-seconds` | `5` | `Retry-After` value on 503/429 overload responses. |
+| `observable-queries.single-request-subscribe` | `false` | Allows a trusted GET to open the SSE hub and start a query in one request. |
 | `observable-queries.web-socket-enabled` | `true` | Registers WebSocket routes when Spring WebSocket is on the classpath. |
-| `observable-queries.allowed-origins` | _(empty)_ | Browser origins allowed to open an observable-query WebSocket. Empty means same-origin only. |
+| `observable-queries.allowed-origins` | _(empty)_ | Additional browser origins allowed for observable-query WebSockets and opt-in SSE GET subscriptions. Empty adds no cross-origin access. |
 
 :::caution[A dev server needs its origin named]
 Spring answers a cross-origin WebSocket handshake with `403`, and a browser reports that as a socket

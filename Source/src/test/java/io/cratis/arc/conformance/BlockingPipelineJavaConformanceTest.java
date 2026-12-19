@@ -9,6 +9,8 @@ import io.cratis.arc.authorization.ConcurrentAuthorizationPolicyRegistry;
 import io.cratis.arc.commands.CommandAuthorizationFilter;
 import io.cratis.arc.commands.CommandContext;
 import io.cratis.arc.commands.CommandExecutionOptions;
+import io.cratis.arc.commands.CommandResponsePreflight;
+import io.cratis.arc.commands.CommandResponseValues;
 import io.cratis.arc.commands.ConcurrentCommandHandlerRegistry;
 import io.cratis.arc.commands.DefaultCommandPipeline;
 import io.cratis.arc.commands.ServiceResolver;
@@ -19,6 +21,8 @@ import io.cratis.arc.java.AsyncQueryPerformerAdapter;
 import io.cratis.arc.java.BlockingCommandExecutionScope;
 import io.cratis.arc.java.BlockingCommandExecutionScopeAdapter;
 import io.cratis.arc.java.BlockingCommandPipeline;
+import io.cratis.arc.java.BlockingCommandResponseValueHandler;
+import io.cratis.arc.java.BlockingCommandResponseValueHandlerAdapter;
 import io.cratis.arc.java.BlockingQueryPipeline;
 import io.cratis.arc.metadata.CommandDescriptor;
 import io.cratis.arc.metadata.QueryDescriptor;
@@ -113,6 +117,31 @@ final class BlockingPipelineJavaConformanceTest {
         assertTrue(commands.validate(new Work(), options).isSuccess());
         assertTrue(commands.execute(new Work(), options).isSuccess());
         assertEquals("data", queries.perform(new QueryRequest(NAME), queryOptions).getData());
+    }
+
+    @Test
+    void aResponsePreflightRefusesTheWholeReturnBeforeAnyValueIsHandled() {
+        var handlers = handlers(context -> CompletableFuture.completedFuture(CommandResponseValues.of("first", "refused")));
+        var writes = new AtomicInteger();
+        var responseHandler = new BlockingCommandResponseValueHandlerAdapter(new BlockingCommandResponseValueHandler() {
+            @Override public boolean canHandle(CommandContext context, Object value) {
+                return value instanceof String;
+            }
+
+            @Override public CommandResult<?> handle(CommandContext context, Object value) {
+                writes.incrementAndGet();
+                return CommandResult.success(context.getCorrelationId());
+            }
+        });
+        CommandResponsePreflight preflight = (context, values) -> values.contains("refused") ? "Refused" : null;
+        var pipeline = new DefaultCommandPipeline(handlers, List.of(), List.of(), List.of(responseHandler),
+            List.of(), java.time.Duration.ofSeconds(5), List.of(preflight));
+
+        var result = new BlockingCommandPipeline(pipeline, options).execute(new Work());
+
+        assertFalse(result.isSuccess());
+        assertTrue(result.getHasExceptions());
+        assertEquals(0, writes.get());
     }
 
     @Test
