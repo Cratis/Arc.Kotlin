@@ -18,7 +18,7 @@ import time
 import signal
 import threading
 
-from contract import exercise
+from contract import CASES, EXPECTED_DIVERGENCES, HOSTS, exercise
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
@@ -238,7 +238,7 @@ def run(kotlin_jar, java_jar, java, output):
     java_version = capture.run([java, "-version"], work, jvm_env)
     if not re.search(r'version "17[.\"]', java_version):
         raise ValueError("This fixture requires the supported Java 17 host")
-    result = {"formatVersion": 1, "dotnetSdk": sdk, "dotnetRuntime": runtime, "cratisArcVersion": "22.14.0",
+    result = {"formatVersion": 2, "dotnetSdk": sdk, "dotnetRuntime": runtime, "cratisArcVersion": "22.14.0",
               "javaVersion": java_version, "javaExecutableSha256": digest(Path(java)),
               "dotnetCommand": command[:6],
               "sampleJarHashes": {"kotlin": digest(kotlin_jar), "java": digest(java_jar)},
@@ -248,24 +248,54 @@ def run(kotlin_jar, java_jar, java, output):
               "hosts": {}}
     stage = work / "result"
     stage.mkdir()
-    for label, cmd, host_env in [("dotnet", command, env),
-                                 ("kotlin", [java, "-Duser.timezone=UTC", f"-Djava.io.tmpdir={work}", "-jar", str(kotlin_jar), "--server.address=127.0.0.1", "--server.port=0", "--spring.config.location=classpath:/application.properties"], jvm_env),
-                                 ("java", [java, "-Duser.timezone=UTC", f"-Djava.io.tmpdir={work}", "-jar", str(java_jar), "--server.address=127.0.0.1", "--server.port=0", "--spring.config.location=classpath:/application.properties"], jvm_env)]:
-        exchanges = []
-        evidence = {}
-        try:
-            with server(cmd, work, stage / f"{label}.log", dotnet=label == "dotnet", env=host_env,
-                        runtime=runtime, evidence=evidence) as origin:
-                cases = exercise(origin, exchanges)
-                result["hosts"][label] = {"passed": cases, "exchanges": exchanges, "runtimeEvidence": evidence}
-        finally:
-            (work / f"{label}-exchanges.json").write_text(json.dumps(exchanges, indent=2) + "\n")
-    expected = result["hosts"]["dotnet"]["passed"]
-    if len(expected) != 9 or any(host["passed"] != expected for host in result["hosts"].values()):
-        raise AssertionError("All three hosts must complete the same nine cases")
+    for label, cmd, host_env in host_commands(command, env, java, kotlin_jar, java_jar, work, jvm_env):
+        exercise_host(label, cmd, host_env, work, stage, runtime, result)
+    verify_hosts(result)
     (stage / "results.json").write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
     capture.publish(stage, output, REPO / ".ai-work")
-    print(f"PASS: 9 selected HTTP cases on each of .NET, Kotlin and Java; evidence: {output}")
+    print(f"PASS: {len(CASES)} selected HTTP cases on each of .NET, Kotlin and Java; evidence: {output}")
+
+
+def jvm_command(java, jar, work):
+    # Without a client principal the samples otherwise act as a privileged default user, which makes
+    # anonymous denial unreachable. Every pre-existing task-board type is declared anonymous.
+    return [java, "-Duser.timezone=UTC", f"-Djava.io.tmpdir={work}", "-jar", str(jar), "--server.address=127.0.0.1",
+            "--server.port=0", "--spring.config.location=classpath:/application.properties",
+            "--cratis.arc.samples.default-identity=false"]
+
+
+def host_commands(command, env, java, kotlin_jar, java_jar, work, jvm_env):
+    return [("dotnet", command, env), ("kotlin", jvm_command(java, kotlin_jar, work), jvm_env),
+            ("java", jvm_command(java, java_jar, work), jvm_env)]
+
+
+def exercise_host(label, cmd, host_env, work, stage, runtime, result):
+    exchanges = []
+    fired = []
+    evidence = {}
+    try:
+        with server(cmd, work, stage / f"{label}.log", dotnet=label == "dotnet", env=host_env,
+                    runtime=runtime, evidence=evidence) as origin:
+            cases = exercise(origin, exchanges, label, fired)
+            result["hosts"][label] = {"passed": cases, "divergences": [list(key) for key in sorted(fired)],
+                                      "exchanges": exchanges, "runtimeEvidence": evidence}
+    finally:
+        (work / f"{label}-exchanges.json").write_text(json.dumps(exchanges, indent=2) + "\n")
+
+
+def verify_hosts(result):
+    hosts = result.get("hosts", {})
+    if set(hosts) != set(HOSTS):
+        raise AssertionError(f"Every host must run; received {sorted(hosts)!r}")
+    for label in HOSTS:
+        host = hosts[label]
+        if list(host["passed"]) != list(CASES):
+            raise AssertionError(f"{label} must complete exactly the {len(CASES)} cases in order")
+        fired = {tuple(key) for key in host["divergences"]}
+        declared = {key for key in EXPECTED_DIVERGENCES if key[1] == label}
+        if fired != declared:
+            raise AssertionError(f"{label} fired divergences differ from the declared set: "
+                                 f"missing {sorted(declared - fired)!r}, unexpected {sorted(fired - declared)!r}")
 
 
 if __name__ == "__main__":
