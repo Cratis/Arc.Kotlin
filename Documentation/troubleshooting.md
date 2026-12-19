@@ -95,8 +95,7 @@ back the query with a source that always has a current value (`MutableStateFlow`
 
 The connected kernel is older than 18.4.0. Kernels 18.3.1 and earlier omit the `IsAuthorized` field
 from gRPC responses when a request *was* authorized, which a JVM proto3 client decodes as `false`.
-Upgrade to Chronicle kernel 18.4.0 or newer. The samples pin `cratis/chronicle:18.4.0-development`;
-the compatibility gate runs `cratis/chronicle:19.1.2-development`. See
+Upgrade to Chronicle kernel 18.4.0 or newer. The samples and the compatibility gate pin `cratis/chronicle:19.243.0-development`. See
 [Add Chronicle optionally](guides/chronicle.mdx#add-chronicle-optionally).
 
 ### A generated TypeScript client rejects a request with a malformed-request error
