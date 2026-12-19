@@ -487,6 +487,20 @@ internal class ArcObservableQueryHostingTests {
     private fun subscribeBody(connectionId: String, queryId: String, revision: Long, queryName: String): String =
         """{"connectionId":"$connectionId","queryId":"$queryId","revision":$revision,"request":{"queryName":"$queryName","transferMode":"full"}}"""
 
+    @Test
+    fun `the SSE hub refuses initial subscriptions by default and omits the capability on plain connects`() {
+        val request = HttpRequest.newBuilder(httpUri("$OBSERVABLE_QUERY_SSE_ROUTE?subscribe=${base64Url(initialJson())}"))
+            .timeout(Duration.ofSeconds(5)).GET().build()
+        val rejected = http.send(request, HttpResponse.BodyHandlers.ofInputStream())
+        rejected.body().use { assertEquals(400, rejected.statusCode()) }
+
+        openSse(OBSERVABLE_QUERY_SSE_ROUTE).body().bufferedReader().use { reader ->
+            val connected = readSseMessage(reader)
+            assertEquals("Connected", connected.path("type").stringValue())
+            assertFalse(connected.has("supportsSingleRequestSubscribe"))
+        }
+    }
+
     private fun readSseMessage(reader: BufferedReader): JsonNode {
         while (true) {
             val line = reader.readLine()
@@ -527,7 +541,7 @@ internal class ArcObservableQueryHostingTests {
 
 internal data class Item(val id: Int, val value: String)
 
-private class ObservableFixtureModule : ArcArtifactModule(
+internal class ObservableFixtureModule : ArcArtifactModule(
     emptyList(),
     listOf(
         ObservablePerformer("observe", "/api/fixtures/observable-items", true),

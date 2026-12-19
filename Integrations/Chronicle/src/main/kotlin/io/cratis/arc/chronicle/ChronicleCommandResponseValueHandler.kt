@@ -61,6 +61,7 @@ public class ChronicleCommandResponseValueHandler(
     override fun canHandle(context: CommandContext, value: Any): Boolean = classify(context, value) != null
 
     override suspend fun handle(context: CommandContext, value: Any): CommandResult<*> {
+        refuseKeyedEvent(context, value)?.let { return it }
         val response = classify(context, value) ?: return CommandResult.error(
             context.correlationId,
             "The command response is not a supported Chronicle event response."
