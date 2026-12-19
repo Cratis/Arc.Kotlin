@@ -290,6 +290,7 @@ public final class io/cratis/arc/springboot/ArcProperties$ObservableQueryPropert
 	public fun getOutboundBufferCapacity ()I
 	public fun getOverloadRetryAfterSeconds ()I
 	public fun getWaitForFirstResultTimeout ()Ljava/time/Duration;
+	public fun isSingleRequestSubscribe ()Z
 	public fun isWebSocketEnabled ()Z
 	public fun setAllowedOrigins (Ljava/util/List;)V
 	public fun setConnectionTimeout (Ljava/time/Duration;)V
@@ -299,6 +300,7 @@ public final class io/cratis/arc/springboot/ArcProperties$ObservableQueryPropert
 	public fun setMaximumSubscriptionsPerConnection (I)V
 	public fun setOutboundBufferCapacity (I)V
 	public fun setOverloadRetryAfterSeconds (I)V
+	public fun setSingleRequestSubscribe (Z)V
 	public fun setWaitForFirstResultTimeout (Ljava/time/Duration;)V
 	public fun setWebSocketEnabled (Z)V
 }
