@@ -229,6 +229,20 @@ namespace HttpConformance.Conformance
         public void Handle(ConformanceLiveSource source) => source.Set(Revision);
     }
 
+    [Command]
+    [AllowAnonymous]
+    public record BurstConformanceLive(int From, int Count)
+    {
+        public void Handle(ConformanceLiveSource source)
+        {
+            var count = Math.Clamp(Count, 0, 64);
+            for (var offset = 0; offset < count; offset++)
+            {
+                source.Set(From + offset);
+            }
+        }
+    }
+
     public sealed class ConformanceLiveSource(ConformanceLedger ledger)
     {
         readonly BehaviorSubject<IEnumerable<ConformanceLiveView>> _subject = new([new ConformanceLiveView("live", 0)]);

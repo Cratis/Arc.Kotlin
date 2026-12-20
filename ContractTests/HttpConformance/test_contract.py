@@ -83,6 +83,7 @@ class FakeStream:
         self.closed = False
         self.pending_close = False
         self.eof = False
+        self.burst_leak = False
 
     def readline(self):
         if self.lines:
@@ -110,7 +111,7 @@ class FakeStream:
 
     def close(self):
         self.closed = True
-        if not self.counted or self.fake.leak:
+        if not self.counted or self.fake.leak or self.burst_leak:
             return
         if self.fake.host == "dotnet":
             self.release()
@@ -127,7 +128,7 @@ class FakeHost:
 
     def __init__(self, host, replies=None, tamper=None, tamper_frame=None, stream=None, leak=False, extra_live=0,
                  split_frames=False, deliver_suppressed=False, guarded_end=None, anonymous_sse=None,
-                 execute_anonymously=False, split_json=False):
+                 execute_anonymously=False, split_json=False, burst_script=None, burst_resubscribe=False, burst_leak=False):
         self.host = host
         self.tamper_frame = tamper_frame
         self.stream = stream or {}
@@ -139,6 +140,9 @@ class FakeHost:
         self.anonymous_sse = host != "dotnet" if anonymous_sse is None else anonymous_sse
         self.execute_anonymously = execute_anonymously
         self.split_json = split_json
+        self.burst_script = burst_script
+        self.burst_resubscribe = burst_resubscribe
+        self.burst_leak = burst_leak
         self.live = 0
         self.live_revision = 0
         self.guarded = 0
@@ -162,6 +166,8 @@ class FakeHost:
             return 200, ok(data=dict(self.ledger, live=self.live))
         if path == "/api/conformance/set-conformance-live":
             return self.set_live(payload["revision"])
+        if path == "/api/conformance/burst-conformance-live":
+            return self.burst(payload)
         if path == "/api/conformance/set-conformance-guarded":
             return self.set_guarded(payload["revision"])
         route, _, parameters = path.partition("?")
@@ -225,7 +231,8 @@ class FakeHost:
             self.streams.append(stream)
             if self.host == "java":
                 stream.lines.append(b": ping\n")
-            stream.push("first-frame", self.live_revision)
+            name = "slow-first-frame" if self.live_revision >= contract.SLOW_BASE else "first-frame"
+            stream.push(name, self.live_revision)
         self.live += 1
         return stream
 
@@ -236,7 +243,26 @@ class FakeHost:
                 stream.pending_close = False
                 stream.release()
             elif not stream.closed:
-                stream.push("second-frame", revision)
+                name = "sentinel-frame" if revision == contract.SENTINEL else "second-frame"
+                stream.push(name, revision)
+        return 200, ok()
+
+    def burst(self, payload):
+        start, count = payload["from"], min(max(payload["count"], 0), 64)
+        revisions = list(range(start, start + count))
+        if revisions:
+            self.live_revision = revisions[-1]
+        if self.burst_script is not None:
+            delivered = self.burst_script(self.host, revisions)
+        else:
+            delivered = revisions[-1:] if self.host == "kotlin" else revisions
+        for stream in self.streams:
+            if not stream.closed:
+                stream.burst_leak = self.burst_leak
+                for revision in delivered:
+                    stream.push("burst-frame", revision)
+        if self.burst_resubscribe:
+            self.live += 1
         return 200, ok()
 
     def set_guarded(self, revision):
@@ -458,8 +484,8 @@ class ContractTest(unittest.TestCase):
 
     def test_shared_success_contract_is_exact_and_keeps_raw_bodies(self):
         cases, evidence, requests = self.run_contract(exchanges())
-        self.assertEqual(28, len(cases))
-        self.assertEqual(15 + 34 * 3 + 8 + 6 + 12 + 7, len(evidence))
+        self.assertEqual(29, len(cases))
+        self.assertEqual(15 + 34 * 3 + 8 + 6 + 12 + 7 + 13, len(evidence))
         self.assertEqual(7, sum(method == "QUERY" for method, _, _ in requests))
         for entry in evidence:
             if entry["body"]:
@@ -799,6 +825,84 @@ class ContractTest(unittest.TestCase):
         self.assertEqual("json", denial["transport"])
         self.assertGreater(len(denial["body"].splitlines()), 1)
         self.assertFalse(denial["json"]["isAuthorized"])
+
+    def test_slow_consumer_catches_up_then_receives_the_sentinel(self):
+        for host in contract.HOSTS:
+            with self.subTest(host=host):
+                _, evidence, _ = self.run_contract(host=host)
+                recorded = {entry["name"]: entry for entry in evidence}
+                delivered = [1024] if host == "kotlin" else list(range(1001, 1025))
+                self.assertEqual(delivered, recorded["caught-up"]["deliveredRevisions"])
+                self.assertEqual(1024, recorded["latest-frame"]["json"]["data"][0]["revision"])
+                self.assertEqual(1025, recorded["sentinel-frame"]["json"]["data"][0]["revision"])
+                self.assertEqual(0, recorded["slow-gauge-closed"]["json"]["data"]["live"])
+
+    def test_slow_consumer_rejects_bad_burst_order_and_range(self):
+        for label, field, script in (
+            ("swapped", "ordered", lambda _, revisions: [revisions[1], revisions[0], *revisions[2:]]),
+            ("repeated", "ordered", lambda _, revisions: [revisions[0], revisions[0], *revisions[2:]]),
+            ("stale", "withinBurst", lambda _, revisions: [1000, *revisions[1:]]),
+            ("too new", "withinBurst", lambda _, revisions: [1030, *revisions[1:]]),
+        ):
+            with self.subTest(label), self.assertRaisesRegex(AssertionError, rf"'caught-up', '{field}'"):
+                self.run_contract(burst_script=script)
+
+    def test_slow_consumer_requires_the_latest_revision_and_no_stale_tail(self):
+        for pattern, script in (
+            (r"burst-frame-\d+: no frame within", lambda _, revisions: revisions[:-1]),
+            (r"'sentinel-frame', 'data\[\]\.revision'", lambda _, revisions: [revisions[-1], revisions[-1]]),
+        ):
+            with self.subTest(pattern=pattern), self.assertRaisesRegex(AssertionError, pattern):
+                self.run_contract(burst_script=script)
+
+    def test_slow_consumer_requires_burst_acceptance(self):
+        def reject_burst(fake, method, path, role, status, body):
+            return malformed_body() if path == "/api/conformance/burst-conformance-live" else (status, body)
+
+        with self.assertRaisesRegex(AssertionError, r"'burst', 'status'"):
+            self.run_contract(tamper=reject_burst)
+
+    def test_slow_consumer_rejects_an_extra_subscription(self):
+        with self.assertRaisesRegex(AssertionError, r"'slow-gauge-behind', 'live'"):
+            self.run_contract(burst_resubscribe=True)
+
+    def test_slow_consumer_rejects_a_subscription_that_does_not_close(self):
+        clock = [0.0]
+        fake_time = SimpleNamespace(monotonic=lambda: clock[0], sleep=lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+        with patch.object(contract, "time", fake_time), self.assertRaisesRegex(AssertionError, r"'slow-gauge-closed', 'live'"):
+            self.run_contract(burst_leak=True)
+        self.assertLessEqual(clock[0], contract.POLL_LIMIT + contract.POLL_INTERVAL)
+
+    def test_slow_consumer_latest_frame_requires_host_specific_correlation_and_total(self):
+        def echo(body):
+            body["correlationId"] = contract.CORRELATION
+            return body
+
+        def unpaged(body):
+            body["paging"]["totalItems"] = 0
+            return body
+
+        for host, mutate, pattern in (
+            ("dotnet", echo, r"stale divergence .*'latest-frame', 'correlationId'"),
+            ("kotlin", unpaged, r"unlisted divergence .*'latest-frame', 'paging\.totalItems'"),
+        ):
+            def tamper_frame(fake, name, body):
+                if name == "burst-frame" and body["data"][0]["revision"] == 1024:
+                    return mutate(body)
+                return body
+
+            with self.subTest(host=host), self.assertRaisesRegex(AssertionError, pattern):
+                self.run_contract(host=host, tamper_frame=tamper_frame)
+
+    def test_slow_consumer_requires_the_baseline_revision(self):
+        set_live = FakeHost.set_live
+
+        def skip_baseline(fake, revision):
+            return (200, ok()) if revision == 1000 else set_live(fake, revision)
+
+        with patch.object(FakeHost, "set_live", skip_baseline), \
+                self.assertRaisesRegex(AssertionError, r"'slow-first-frame', 'data\[\]\.revision'"):
+            self.run_contract()
 
     def test_http_opener_ignores_proxies_and_refuses_redirects(self):
         from urllib.request import Request, ProxyHandler

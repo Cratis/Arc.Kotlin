@@ -191,6 +191,13 @@ Unsupported or uncopyable guarded arguments terminate with the existing unauthor
 any guard executes; this is behavioral tightening, not a wire-schema change. No guards means no
 argument-copy validation. Query opening and result-data ownership are unchanged.
 
+In the HTTP conformance case, an SSE reader pauses during a bounded burst. The subscription stays
+open, and the reader catches up to the latest revision in strictly increasing order. Intermediate
+revisions may be skipped when a JVM source conflates updates (`ObservableState.kt:40-42`). The next
+frame carries a separately triggered sentinel revision, and the subscription is released after the
+reader closes. The case stays within the outbound buffer; overflow under real TCP backpressure is
+outside its scope (see the outbound overflow behavior below).
+
 When a direct producer completes, fails during opening, or emits an unauthorized terminal result,
 the transport stops accepting frames and cancels heartbeats, then writes already accepted frames in
 order before closing. Connection capacity and health remain registered until those writes finish.

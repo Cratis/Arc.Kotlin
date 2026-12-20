@@ -59,11 +59,11 @@ unchanged in `results.json`, including fields outside the shared assertions.
 
 ## Conformance cases and recorded divergences
 
-Cases 10–28 use corresponding types on each host: .NET in the `HttpConformance.Conformance`
+Cases 10–29 use corresponding types on each host: .NET in the `HttpConformance.Conformance`
 namespace of `DotNet/Program.cs`, and Kotlin and Java in each sample's `conformance` package. All three
 route to `/api/conformance/...`. A `ConformanceLedger` counts handler executions. The harness reads the
 anonymous `/api/conformance/ledger` probe to distinguish rejection from execution and count live
-subscriptions. The suite has 28 cases per host; [Proxy Contract CI run 50559323790](https://github.com/Cratis/Arc.Kotlin/actions/runs/50559323790)
+subscriptions. The suite has 29 cases per host; [Proxy Contract CI run 50559323790](https://github.com/Cratis/Arc.Kotlin/actions/runs/50559323790)
 passed the first 25 cases on each host.
 
 The ranked query serves GET and QUERY at `/api/conformance/ranked`. It returns a `List` on the JVM
@@ -92,6 +92,7 @@ colliding with the nullable query's `Rows.ts` even though the HTTP routes alread
 | observable-plain-snapshot | Set `live` to revision 7; plain GET `/api/conformance/live` with and without `waitForFirstResult=true` | Without waiting: 202, `isReady: false`, authorized, no exceptions. With waiting: 200 with the `live` row at revision 7, success flags, the request correlation id and 1 total item. The live-subscription gauge returns to 0. |
 | observable-emission-guards | Direct GET SSE `/api/conformance/guarded`; publish revisions 1, 2 and 3; then plain GET with `waitForFirstResult=true` | SSE delivers revisions 0 and 2 but suppresses 1. Revision 3 produces a terminal unauthorized frame and EOF, and the live-subscription gauge returns to 0. The plain snapshot returns 403 unauthorized with no revision. |
 | observable-unauthorized-subscribe | Anonymous GET SSE and plain GET `/api/conformance/secured`; repeat the plain GET with a principal and `waitForFirstResult=true` | Anonymous SSE opens with 200, sends one unauthorized frame with the request correlation id, then ends. The plain anonymous GET is 403. Neither executes the query. The authenticated snapshot is 200 with `secured` at revision 0, the request correlation id and 1 total item, after one execution. |
+| observable-slow-consumer | Set live to 1000, GET SSE `/api/conformance/live`, read one frame, POST one 24-revision burst without reading, then catch up and send a sentinel | Gauge 1 while behind; delivered revisions strictly increase within 1001–1024 and end with 1024; the next frame is the sentinel 1025; gauge 0 after close. The delivered count is evidence only, because JVM sources conflate. |
 
 For ranked pages, the projection checks every returned row's `id`, `title`, and `rank` in order,
 plus `paging.page`, `paging.size`, `paging.totalItems`, and `paging.totalPages`.
@@ -185,8 +186,9 @@ Do not conflate these observed differences with equality:
   be byte-identical. Relationships and relevant field contracts are asserted without rewriting bodies.
 
 Authentication schemes beyond the client-principal headers, validation-rule discovery, the WebSocket
-transport, database behavior and cross-store atomicity are outside this slice. The package pin, not
-any local .NET source checkout, identifies the executed binaries.
+transport, database behavior, cross-store atomicity and outbound overflow under real TCP backpressure
+are outside this slice. The package pin, not any local .NET source checkout, identifies the executed
+binaries.
 
 ## Process and output safety
 
