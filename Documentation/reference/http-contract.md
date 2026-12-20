@@ -29,7 +29,7 @@ harness checks complete two-task snapshots, success flags and correlation UUIDs,
 and malformed-command validation classification without parser details. It preserves raw responses;
 it does not normalize them into claimed byte equality.
 
-Fifteen paired cases follow, using corresponding conformance types on each host, for 24 cases per host:
+Sixteen paired cases follow, using corresponding conformance types on each host, for 25 cases per host:
 
 - **Custom command validation:** a blank name on the validate route is rejected by an application validator with the same message.
 - **Validation rejection:** a rejected command does not execute; an accepted one executes once.
@@ -53,6 +53,9 @@ Fifteen paired cases follow, using corresponding conformance types on each host,
 - **Rejected paging and sorting:** a negative page is rejected before execution on all three hosts, with
   a `rule` error on .NET and `malformedRequest` on the JVM. Only .NET accepts the tested unknown GET sort
   direction, treating it as ascending. An unknown QUERY sort field fails with a redacted 500 after execution.
+- **Observable SSE lifecycle:** a direct GET stream delivers a first frame, then a second frame after a command, and its
+  live-subscription gauge returns to zero after the client closes. .NET frames carry an all-zero correlation id and
+  zero total items; Kotlin and Java echo the request id and report one total item.
 
 A conformance ledger counts executions, so each case also proves whether the handler ran.
 
@@ -65,10 +68,10 @@ that query (200). It answers the non-numeric QUERY paging request with a redacte
 This is selected task-board HTTP evidence, not a guarantee that all declarations or features match.
 Paging totals are compared for the ranked query, not for the original task-board snapshots, where
 Java arrays and .NET plain enumerables do not count rows like Kotlin's iterable query.
-Framework-generated 404 bodies differ; only their status is compared. Observable query lifecycle
-and database behavior remain outside this fixture, as do validation rules and authorization policies
+Framework-generated 404 bodies differ; only their status is compared. Observable emission guards,
+unauthorized subscribe, the WebSocket transport and database behavior remain outside this fixture, as do validation rules and authorization policies
 beyond the paired cases.
-Evidence: [CI run 50553555593](https://github.com/Cratis/Arc.Kotlin/actions/runs/50553555593).
+Evidence: [CI run 50559323790](https://github.com/Cratis/Arc.Kotlin/actions/runs/50559323790).
 See the [parity reference](parity.md).
 
 ## Correlation filter registration and ordering

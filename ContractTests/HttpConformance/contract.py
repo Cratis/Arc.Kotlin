@@ -13,6 +13,9 @@ exact observed value and the pinned source line that explains it. Neither side i
 import base64
 import json
 import re
+import socket
+import time
+from http.client import HTTPConnection
 from urllib.error import HTTPError
 from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
 from urllib.parse import quote, urlparse
@@ -26,6 +29,41 @@ class NoRedirect(HTTPRedirectHandler):
 
 def urlopen(request, timeout):
     return build_opener(ProxyHandler({}), NoRedirect()).open(request, timeout=timeout)
+
+
+class HttpStream:
+    """A server-sent event response read line by line; close() sends FIN at once."""
+
+    def __init__(self, connection, response):
+        self.connection = connection
+        self.response = response
+        self.status = response.status
+        self.headers = response.headers
+
+    def readline(self):
+        return self.response.readline(65536)
+
+    def close(self):
+        try:
+            self.response.close()
+            if self.connection.sock is not None:
+                try:
+                    self.connection.sock.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+        finally:
+            self.connection.close()
+
+
+def open_stream(origin, path, headers, timeout):
+    parsed = urlparse(origin)
+    connection = HTTPConnection(parsed.hostname, parsed.port, timeout=timeout)
+    try:
+        connection.request("GET", path, headers=headers)
+        return HttpStream(connection, connection.getresponse())
+    except BaseException:
+        connection.close()
+        raise
 
 
 def expect_equal(expected, actual, label):
@@ -53,9 +91,18 @@ CASES = ("initial-empty-query", "typed-command-response", "get-query-arguments",
          "custom-command-validation", "validation-rejection", "anonymous-denial", "authorized-denial",
          "malformed-query-conversion", "nullable-presence", "omitted-non-nullable", "kotlin-default",
          "null-query-fields", "temporal-offset-wire", "temporal-input-rejection",
-         "paged-sorting-get", "paged-sorting-query", "out-of-range-page", "rejected-paging-sorting")
+         "paged-sorting-get", "paged-sorting-query", "out-of-range-page", "rejected-paging-sorting",
+         "observable-sse-lifecycle")
 COUNTERS = ("register", "authenticated", "admin", "echo", "note", "defaulted", "slot", "ranked")
 RANKED = {"a": ("Aspen", 30), "b": ("Birch", 10), "c": ("Cedar", 50), "d": ("Dogwood", 20), "e": ("Elm", 40)}
+# The live gauge is not a counter: it rises while a subscription is open and falls when it ends.
+GAUGE = "live"
+CORRELATION = "7f3c9a52-4b1e-4c6d-9a0e-5d2b8e1f3a47"
+ZERO_CORRELATION = "00000000-0000-0000-0000-000000000000"
+FRAME_TIMEOUT = 10
+POLL_LIMIT = 20
+POLL_INTERVAL = 0.5
+MAX_FRAME_BYTES = 1_048_576
 MISSING = "<absent>"
 MALFORMED_MESSAGE = "The request is malformed."
 MALFORMED_BODY_MESSAGE = "The request body could not be read or is not valid for this command."
@@ -130,6 +177,12 @@ def rejected_ranked():
     return {**malformed_query(), **ranked_paging(0, 0, 0), **dict.fromkeys(_RANKED_ROW_FIELDS, MISSING)}
 
 
+def live_frame(revision):
+    return {"isSuccess": True, "isAuthorized": True, "isValid": True, "hasExceptions": False, "exceptionMessages": [],
+            "validationResults[].message": [], "data[].id": ["live"], "data[].revision": [revision], "changeSet": None,
+            "correlationId": CORRELATION, "paging.page": 0, "paging.size": 0, "paging.totalItems": 1}
+
+
 # The common contract per (case, exchange): the fields compared exactly, read from the raw response body.
 # "status" is the HTTP status, "ledgerDelta" the change in the conformance ledger across the request,
 # "a.b" an object member, and "a[].b" the list of field b over the items of array a.
@@ -176,6 +229,12 @@ COMMON = {
         "exceptionMessages": [REDACTED_MESSAGE], "validationResults[].message": [],
         "validationResults[].reason": [], "ledgerDelta": counted("ranked"),
     },
+    ("observable-sse-lifecycle", "subscribe"): {"status": 200, "mediaType": "text/event-stream", "cacheControl.noCache": True},
+    ("observable-sse-lifecycle", "first-frame"): live_frame(0),
+    ("observable-sse-lifecycle", "gauge-open"): {"status": 200, "live": 1, "ledgerDelta": unchanged()},
+    ("observable-sse-lifecycle", "trigger"): {k: v for k, v in accepted().items() if k != "ledgerDelta"},
+    ("observable-sse-lifecycle", "second-frame"): live_frame(1),
+    ("observable-sse-lifecycle", "gauge-closed"): {"status": 200, "live": 0, "ledgerDelta": unchanged()},
 }
 
 ARC_22_14_0 = "Cratis.Arc 22.14.0 (Arc tag v22.14.0)"
@@ -204,6 +263,13 @@ _NET_ISO_DURATION = (_STJ + " TimeSpanConverter.cs:62-70 rejects ISO durations w
 _NET_CONSTANT_TIMESPAN = (_STJ + " TimeSpanConverter.cs:62-70,81-85 reads and writes the constant 'c' format, "
                           "which writes a nonzero fraction with seven digits.")
 
+_NET_CORRELATION = (ARC_22_14_0 + ": ClientObservableSSE.cs:44 creates a bare QueryResult for each frame and "
+                    "QueryResult.cs:22 defaults CorrelationId to Guid.Empty, so the request id is not echoed; the JVM "
+                    "ObservableQueryPipeline.kt:214 copies the request correlation id onto each frame.")
+_NET_LIVE_TOTAL = (ARC_22_14_0 + ": ClientObservableSSE.cs:85 sets each frame's paging from queryContext.TotalItems, "
+                   "which nothing sets for a subject emission, so totalItems is zero; the JVM ObservableQueryPipeline.kt:207 "
+                   "renders each emission through QueryRenderers.kt:95, whose iterable fallback counts the rows "
+                   "(QueryRenderers.kt:127,146), so the one-row frame has totalItems 1.")
 _NET_SORT_KEY = (ARC_22_14_0 + ": QueryStringQueryRequestReader.cs:16,61-78 looks for sortby; "
                  "AspNetCoreHttpRequestContext.cs:20-22 builds a case-sensitive dictionary, so sortBy is ignored.")
 _NET_UNPAGED_TOTAL = (ARC_22_14_0 + ": QueryPipeline.cs:80-83 uses PagingInfo.NotPaged for unpaged queries; "
@@ -262,6 +328,10 @@ EXPECTED_DIVERGENCES = {
     **divergent_fields("rejected-paging-sorting", "dotnet", "get-unknown-sort-direction",
                        (*_BODY_OUTCOME, *_RANKED_ROW_FIELDS),
                        {**ranked_page("abcde", 0, 0, total=0), "validationResults[].reason": []}, _NET_LENIENT_DIRECTION),
+    ("observable-sse-lifecycle", "dotnet", "first-frame", "correlationId"): (ZERO_CORRELATION, _NET_CORRELATION),
+    ("observable-sse-lifecycle", "dotnet", "second-frame", "correlationId"): (ZERO_CORRELATION, _NET_CORRELATION),
+    ("observable-sse-lifecycle", "dotnet", "first-frame", "paging.totalItems"): (0, _NET_LIVE_TOTAL),
+    ("observable-sse-lifecycle", "dotnet", "second-frame", "paging.totalItems"): (0, _NET_LIVE_TOTAL),
 }
 
 SOURCE_CITATION = re.compile(r"[A-Za-z]+\.(cs|kt|java):\d+")
@@ -448,9 +518,9 @@ def exercise(origin, exchanges, host, fired):
 
     def ledger(name):
         data = success(send(name, "GET", "/api/conformance/ledger"))["data"]
-        if not isinstance(data, dict) or sorted(data) != sorted(COUNTERS) or \
-                any(type(data[counter]) is not int for counter in COUNTERS):
-            raise AssertionError(f"Ledger probe must return exactly the integer counters {COUNTERS!r}: {data!r}")
+        if not isinstance(data, dict) or sorted(data) != sorted((*COUNTERS, GAUGE)) or \
+                any(type(data[counter]) is not int for counter in (*COUNTERS, GAUGE)):
+            raise AssertionError(f"Ledger probe must return exactly the integer counters {COUNTERS!r} and {GAUGE!r}: {data!r}")
         return data
 
     def conformant(case, name, method, path, payload=None, headers=None):
@@ -487,6 +557,7 @@ def exercise(origin, exchanges, host, fired):
 
     cases.extend(exercise_presence_and_temporal(conformant))
     cases.extend(exercise_paging_and_sorting(conformant))
+    cases.extend(exercise_observable(origin, exchanges, host, fired, send, ledger))
     if tuple(cases) != CASES:
         raise AssertionError(f"Case order drifted: {cases!r}")
     return cases
@@ -557,3 +628,98 @@ def exercise_paging_and_sorting(conformant):
     conformant("rejected-paging-sorting", "query-unknown-sort-field", "QUERY", ranked,
                {"sorting": {"field": "missing", "direction": "asc"}})
     return ("paged-sorting-get", "paged-sorting-query", "out-of-range-page", "rejected-paging-sorting")
+
+
+def read_frame(stream, name, limit=FRAME_TIMEOUT):
+    """Reads one server-sent event, returning its data text and the comment/field lines that were skipped."""
+    deadline = time.monotonic() + limit
+    data, skipped, size = [], [], 0
+    while True:
+        if time.monotonic() > deadline:
+            raise AssertionError(f"{name}: no frame within {limit} s")
+        try:
+            line = stream.readline()
+        except (TimeoutError, socket.timeout):
+            raise AssertionError(f"{name}: no frame within {limit} s") from None
+        if line == b"":
+            raise AssertionError(f"{name}: stream ended before a frame")
+        size += len(line)
+        if size > MAX_FRAME_BYTES:
+            raise AssertionError(f"{name}: frame exceeds {MAX_FRAME_BYTES} bytes")
+        text = line.decode("utf-8").rstrip("\r\n")
+        if text == "":
+            if data:
+                return "\n".join(data), skipped
+            continue
+        if text.startswith(":"):
+            skipped.append(text)
+            continue
+        field, _, value = text.partition(":")
+        if field == "data":
+            data.append(value[1:] if value.startswith(" ") else value)
+        else:
+            skipped.append(text)
+
+
+def exercise_observable(origin, exchanges, host, fired, send, ledger):
+    case = "observable-sse-lifecycle"
+    path = "/api/conformance/live"
+    headers = {"Accept": "text/event-stream", "X-Correlation-ID": CORRELATION}
+    started = time.monotonic()
+    baseline = ledger("subscribe-ledger-before")
+    stream = open_stream(origin, path, headers, FRAME_TIMEOUT)
+    try:
+        content_type = stream.headers.get("Content-Type") or ""
+        cache_control = stream.headers.get("Cache-Control") or ""
+        exchanges.append({"name": "subscribe", "method": "GET", "path": path, "request": None, "rawRequest": None,
+                          "requestHeaders": sorted(headers), "status": stream.status, "body": "", "json": None,
+                          "contentType": content_type, "cacheControl": cache_control})
+        check(case, host, "subscribe", {
+            "status": stream.status,
+            "mediaType": content_type.split(";")[0].strip().lower(),
+            "cacheControl.noCache": "no-cache" in [token.strip().lower() for token in cache_control.split(",")],
+        }, fired)
+
+        def frame(name):
+            text, skipped = read_frame(stream, name)
+            try:
+                body = json.loads(text)
+            except ValueError:
+                raise AssertionError(f"{name}: frame is not JSON: {text!r}") from None
+            exchanges.append({"name": name, "method": "GET", "path": path, "request": None, "rawRequest": None,
+                              "requestHeaders": sorted(headers), "status": stream.status, "body": text, "json": body,
+                              "contentType": content_type, "cacheControl": cache_control, "skippedLines": skipped})
+            observed = {field: project(None, body, field) for field in COMMON[(case, name)]}
+            if observed["changeSet"] == MISSING:
+                observed["changeSet"] = None
+            check(case, host, name, observed, fired)
+
+        def delta(data):
+            return {counter: data[counter] - baseline[counter] for counter in COUNTERS}
+
+        frame("first-frame")
+        opened = ledger("gauge-open")
+        check(case, host, "gauge-open", {"status": 200, GAUGE: opened[GAUGE], "ledgerDelta": delta(opened)}, fired)
+
+        command = "/api/conformance/set-conformance-live"
+        trigger = send("trigger", "POST", command, {"revision": 1})
+        check(case, host, "trigger", observe(trigger, COMMON[(case, "trigger")]), fired)
+        frame("second-frame")
+    finally:
+        stream.close()
+
+    closed, rounds = None, 0
+    deadline = time.monotonic() + POLL_LIMIT
+    while True:
+        rounds += 1
+        send(f"gauge-poll-{rounds}-trigger", "POST", command, {"revision": rounds + 1})
+        closed = ledger(f"gauge-poll-{rounds}")
+        if closed[GAUGE] == 0 or time.monotonic() > deadline:
+            break
+        time.sleep(POLL_INTERVAL)
+    exchanges[-1]["name"] = "gauge-closed"
+    exchanges[-1]["rounds"] = rounds
+    check(case, host, "gauge-closed", {"status": 200, GAUGE: closed[GAUGE], "ledgerDelta": delta(closed)}, fired)
+    if time.monotonic() - started > 45:
+        raise AssertionError(f"{case}: exceeded its 45 s bound")
+    return (case,)
