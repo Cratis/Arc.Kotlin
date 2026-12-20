@@ -71,12 +71,12 @@ jobs:
       # using a different runtime. If the SDK 10.0.400 bundle does not include runtime
       # 10.0.11, install the runtime separately before this workflow is used in earnest.
       - name: Set up .NET SDK 10.0.400
-        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           dotnet-version: "10.0.400"
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6.3.0
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       # run.py and the harness unit tests require AI_WORK_OUTPUT to be an existing,
       # writable directory inside the repository's .ai-work root. They create temp
@@ -97,7 +97,7 @@ jobs:
       # 7-day retention: ephemeral CI evidence, not a reviewed artifact baseline.
       - name: Upload HTTP conformance evidence
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: http-conformance-evidence-${{ github.run_id }}
           path: .ai-work/ci-http/
@@ -141,7 +141,7 @@ jobs:
 
       # See http-conformance job comment on SDK vs runtime version.
       - name: Set up .NET SDK 10.0.400
-        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           dotnet-version: "10.0.400"
 
@@ -179,7 +179,7 @@ jobs:
       # so a mismatch or failure is diagnosable. 7-day retention: CI evidence, not a baseline.
       - name: Upload capture evidence
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: capture-evidence-${{ matrix.os }}-${{ github.run_id }}
           path: .ai-work/ci-capture/
