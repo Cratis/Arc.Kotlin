@@ -266,9 +266,10 @@ _NET_CONSTANT_TIMESPAN = (_STJ + " TimeSpanConverter.cs:62-70,81-85 reads and wr
 _NET_CORRELATION = (ARC_22_14_0 + ": ClientObservableSSE.cs:44 creates a bare QueryResult for each frame and "
                     "QueryResult.cs:22 defaults CorrelationId to Guid.Empty, so the request id is not echoed; the JVM "
                     "ObservableQueryPipeline.kt:214 copies the request correlation id onto each frame.")
-_NET_LIVE_TOTAL = (ARC_22_14_0 + ": ClientObservableSSE.cs:85 sends the unpaged PagingInfo.NotPaged, whose totalItems is zero "
-                   "(PagingInfo.cs:17); the JVM ObservableQueryPipeline.kt:108 builds PagingInfo and the pipeline "
-                   "reports the emitted row count, so the one-row frame has totalItems 1.")
+_NET_LIVE_TOTAL = (ARC_22_14_0 + ": ClientObservableSSE.cs:85 sets each frame's paging from queryContext.TotalItems, "
+                   "which nothing sets for a subject emission, so totalItems is zero; the JVM ObservableQueryPipeline.kt:207 "
+                   "renders each emission through QueryRenderers.kt:95, whose iterable fallback counts the rows "
+                   "(QueryRenderers.kt:127,146), so the one-row frame has totalItems 1.")
 _NET_SORT_KEY = (ARC_22_14_0 + ": QueryStringQueryRequestReader.cs:16,61-78 looks for sortby; "
                  "AspNetCoreHttpRequestContext.cs:20-22 builds a case-sensitive dictionary, so sortBy is ignored.")
 _NET_UNPAGED_TOTAL = (ARC_22_14_0 + ": QueryPipeline.cs:80-83 uses PagingInfo.NotPaged for unpaged queries; "
