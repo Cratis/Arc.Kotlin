@@ -59,12 +59,12 @@ unchanged in `results.json`, including fields outside the shared assertions.
 
 ## Conformance cases and recorded divergences
 
-Cases 10–24 use corresponding types on each host: .NET in the `HttpConformance.Conformance`
+Cases 10–25 use corresponding types on each host: .NET in the `HttpConformance.Conformance`
 namespace of `DotNet/Program.cs`, and Kotlin and Java in each sample's `conformance` package. All three
 route to `/api/conformance/...`. A `ConformanceLedger` counts handler executions. The harness reads the
 anonymous `/api/conformance/ledger` probe before and after every conformance request, so it can tell a
-rejection from a handler that ran. [Proxy Contract CI run 50553555593](https://github.com/Cratis/Arc.Kotlin/actions/runs/50553555593)
-passed all 24 cases on each host.
+rejection from a handler that ran. [Proxy Contract CI run 50559323790](https://github.com/Cratis/Arc.Kotlin/actions/runs/50559323790)
+passed all 25 cases on each host.
 
 The ranked query serves GET and QUERY at `/api/conformance/ranked`. It returns a `List` on the JVM
 and an `IQueryable` on .NET. In each JVM sample, query method names must be distinct within the
@@ -88,6 +88,7 @@ colliding with the nullable query's `Rows.ts` even though the HTTP routes alread
 | paged-sorting-query | QUERY ranked rows: title descending, page 1 of size 2; then rank ascending without paging | 200 and one execution each. The paged request returns `c,b` with 5 total items and 3 total pages. The unpaged request returns `b,d,a,e,c` with 5 total items and 0 total pages. |
 | out-of-range-page | GET ranked rows by ascending title, page 9 of size 2 | 200, an empty array, 5 total items, 3 total pages, and one execution. |
 | rejected-paging-sorting | GET page −1 with size 2; GET with `sortDirection=sideways`; QUERY sorting by `missing` | Both GETs return 400 `malformedRequest` without execution. The unknown field returns 500 with a redacted exception and no rows after one execution. |
+| observable-sse-lifecycle | Direct GET `/api/conformance/live` with `Accept: text/event-stream` and a request correlation id; `SetConformanceLive` with revision 1; client close | 200 `text/event-stream` with `no-cache` among the cache directives. First frame: one row `live` with revision 0, success flags, the request correlation id and 1 total item. The command (200, one execution) pushes a second frame with revision 1. A `live` gauge on the ledger probe is 1 while the stream is open and returns to 0 after the client closes. |
 
 For ranked pages, the projection checks every returned row's `id`, `title`, and `rank` in order,
 plus `paging.page`, `paging.size`, `paging.totalItems`, and `paging.totalPages`.
@@ -133,6 +134,20 @@ Neither side is normalised.
 - **Unknown GET sort direction (.NET):** `sortDirection=sideways` is accepted as ascending. The query
   executes once and returns `a,b,c,d,e` with all paging values zero. Kotlin and Java reject it before
   execution.
+- **Observable frame correlation id (.NET):** each frame carries the all-zero correlation id. Kotlin and
+  Java echo the request's id. In .NET 22.14.0 `ClientObservableSSE.cs` builds a bare `QueryResult` per frame.
+- **Observable frame total (.NET):** each one-row frame reports `paging.totalItems: 0`, because
+  `ClientObservableSSE.cs:85` never sets a total for a subject emission. Kotlin and Java report 1, the
+  emitted row count.
+
+The observable case reads the stream with a standard-library line reader. It skips comment and non-`data`
+lines (Java sends a `: ping` comment), joins multi-line `data` fields, and fails with the exchange name after
+a 10-second frame wait or a frame over 1 MB. After the client closes, the harness sends a command and reads
+the gauge, up to 20 seconds, then fails if it is not 0. The rounds needed are recorded, not compared: .NET
+reached 0 after one round in the passing run, Kotlin and Java after two. The stream's `Content-Type` and
+`Cache-Control` spelling differ by host (.NET `text/event-stream; charset=utf-8` and `no-cache`; JVM
+`text/event-stream;charset=UTF-8` and `no-cache, no-store`), so only the media type and the `no-cache`
+directive are compared.
 
 ## Deliberate limits
 
@@ -152,7 +167,7 @@ Do not conflate these observed differences with equality:
   be byte-identical. Relationships and relevant field contracts are asserted without rewriting bodies.
 
 Authentication schemes beyond the client-principal headers, validation-rule discovery, observable
-query lifecycle, database behavior and cross-store atomicity are outside this slice. The .NET source
+emission guards, unauthorized observable subscribe, the WebSocket transport, database behavior and cross-store atomicity are outside this slice. The .NET source
 review was at `03200c1c` (`v22.14.0-1-g03200c1c`); the package pin, not that local revision, identifies
 the executed binaries.
 
