@@ -63,8 +63,8 @@ Cases 10–29 use corresponding types on each host: .NET in the `HttpConformance
 namespace of `DotNet/Program.cs`, and Kotlin and Java in each sample's `conformance` package. All three
 route to `/api/conformance/...`. A `ConformanceLedger` counts handler executions. The harness reads the
 anonymous `/api/conformance/ledger` probe to distinguish rejection from execution and count live
-subscriptions. The suite has 29 cases per host; [Proxy Contract CI run 50559323790](https://github.com/Cratis/Arc.Kotlin/actions/runs/50559323790)
-passed the first 25 cases on each host.
+subscriptions. The suite has 29 cases per host; [Proxy Contract CI run 50590170765](https://github.com/Cratis/Arc.Kotlin/actions/runs/50590170765)
+passed all 29 cases on each host.
 
 The ranked query serves GET and QUERY at `/api/conformance/ranked`. It returns a `List` on the JVM
 and an `IQueryable` on .NET. In each JVM sample, query method names must be distinct within the
