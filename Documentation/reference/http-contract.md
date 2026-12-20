@@ -29,7 +29,7 @@ harness checks complete two-task snapshots, success flags and correlation UUIDs,
 and malformed-command validation classification without parser details. It preserves raw responses;
 it does not normalize them into claimed byte equality.
 
-Sixteen paired cases follow, using corresponding conformance types on each host, for 25 cases per host:
+Nineteen paired cases follow, using corresponding conformance types on each host, for 28 cases per host:
 
 - **Custom command validation:** a blank name on the validate route is rejected by an application validator with the same message.
 - **Validation rejection:** a rejected command does not execute; an accepted one executes once.
@@ -56,6 +56,13 @@ Sixteen paired cases follow, using corresponding conformance types on each host,
 - **Observable SSE lifecycle:** a direct GET stream delivers a first frame, then a second frame after a command, and its
   live-subscription gauge returns to zero after the client closes. .NET frames carry an all-zero correlation id and
   zero total items; Kotlin and Java echo the request id and report one total item.
+- **Observable plain snapshot:** a source with no exposed current value answers plain GET with 202 and `isReady: false`.
+  `waitForFirstResult=true` returns the first row with 200 and leaves no live subscription.
+- **Observable emission guards:** the stream skips revision 1, delivers revision 2, then sends one unauthorized
+  frame and closes at revision 3. The JVM also guards the plain snapshot; Arc .NET 22.14.0 does not.
+- **Unauthorized observable subscribe:** anonymous direct SSE does not execute the query. Kotlin and Java send
+  one unauthorized frame and close; Arc .NET 22.14.0 returns 403 JSON instead. Anonymous plain HTTP is 403 on all
+  three hosts; an authenticated snapshot executes once and returns the row.
 
 A conformance ledger counts executions, so each case also proves whether the handler ran.
 
@@ -68,10 +75,10 @@ that query (200). It answers the non-numeric QUERY paging request with a redacte
 This is selected task-board HTTP evidence, not a guarantee that all declarations or features match.
 Paging totals are compared for the ranked query, not for the original task-board snapshots, where
 Java arrays and .NET plain enumerables do not count rows like Kotlin's iterable query.
-Framework-generated 404 bodies differ; only their status is compared. Observable emission guards,
-unauthorized subscribe, the WebSocket transport and database behavior remain outside this fixture, as do validation rules and authorization policies
+Framework-generated 404 bodies differ; only their status is compared. The WebSocket transport and
+database behavior remain outside this fixture, as do validation rules and authorization policies
 beyond the paired cases.
-Evidence: [CI run 50559323790](https://github.com/Cratis/Arc.Kotlin/actions/runs/50559323790).
+The first 25 cases passed in [CI run 50559323790](https://github.com/Cratis/Arc.Kotlin/actions/runs/50559323790).
 See the [parity reference](parity.md).
 
 ## Correlation filter registration and ordering
@@ -163,6 +170,20 @@ contains a `cross-site` token (ignoring case), even with `*`. Plain SSE connects
 controls are unchanged.
 
 ## Observable transport lifecycle on the JVM
+
+A plain HTTP snapshot returns 200 with the current value when the source exposes one, or 202 with
+`isReady: false` when it does not. `waitForFirstResult=true` waits for the first result rather than
+returning 202; `waitForFirstResultTimeout` can shorten the bounded wait. JVM emission guards apply to
+plain snapshots as well as SSE. A denied snapshot returns 403, while a denied emission on an open
+SSE stream yields a terminal unauthorized frame. The pinned Arc .NET 22.14.0 applies its emission
+guards on the SSE path, but not on plain HTTP snapshots.
+
+An anonymous direct SSE request for a protected query receives 200 `text/event-stream`, one
+unauthorized frame and EOF on the JVM. Arc .NET 22.14.0 authorizes before opening SSE and returns a
+403 JSON denial. Neither executes the query, and both echo the request correlation id in the denial.
+Successful snapshots and terminal emission-guard denials on the pinned .NET host instead use the
+all-zero id because the model-bound query context is unset after the pipeline returns. This context
+loss was fixed in Arc 22.23.0.
 
 Default observable emission guards reconstruct
 [bounded per-dispatch argument copies](../guides/queries.mdx#bound-emission-guard-arguments).

@@ -56,6 +56,15 @@ def failed(**fields):
     return dict(ok(), isSuccess=False, **fields)
 
 
+def unauthorized(correlation):
+    return failed(isAuthorized=False, correlationId=correlation)
+
+
+def observable_result(host, row, revision, correlation):
+    return ok(data=[{"id": row, "revision": revision}], correlationId=correlation,
+              paging={"page": 0, "size": 0, "totalItems": 0 if host == "dotnet" else 1, "totalPages": 0})
+
+
 def malformed_body():
     return 400, failed(isValid=False, validationResults=[
         {"severity": 3, "message": contract.MALFORMED_BODY_MESSAGE, "members": [], "reason": "malformedRequest"}])
@@ -64,10 +73,12 @@ def malformed_body():
 class FakeStream:
     """A scripted server-sent event stream; an empty script models the per-read timeout."""
 
-    def __init__(self, fake, status, headers):
+    def __init__(self, fake, status, headers, request_headers, *, counted=True):
         self.fake = fake
         self.status = status
         self.headers = headers
+        self.request_headers = request_headers
+        self.counted = counted
         self.lines = deque()
         self.closed = False
         self.pending_close = False
@@ -80,44 +91,59 @@ class FakeStream:
             return b""
         raise TimeoutError("timed out")
 
-    def push(self, exchange, revision, correlation, split=False):
-        body = ok(data=[{"id": "live", "revision": revision}], correlationId=correlation,
-                  paging={"page": 0, "size": 0, "totalItems": 0 if self.fake.host == "dotnet" else 1,
-                                    "totalPages": 0})
+    def push(self, exchange, revision, row="live"):
+        correlation = contract.ZERO_CORRELATION if self.fake.host == "dotnet" else self.request_headers["X-Correlation-ID"]
+        return self.push_frame(exchange, observable_result(self.fake.host, row, revision, correlation))
+
+    def push_frame(self, exchange, body):
         if self.fake.tamper_frame:
             body = self.fake.tamper_frame(self.fake, exchange, body)
             if body is None:
-                return
+                return False
         text = json.dumps(body)
-        if split:
+        if self.fake.split_frames:
             head, _, tail = text.partition(", ")
             self.lines.extend((b"data: " + head.encode() + b",\n", b"data:" + tail.encode() + b"\n", b"\n"))
         else:
             self.lines.extend((b"data: " + text.encode() + b"\n", b"\n"))
+        return True
 
     def close(self):
         self.closed = True
-        if self.fake.leak:
+        if not self.counted or self.fake.leak:
             return
         if self.fake.host == "dotnet":
-            self.fake.live -= 1
+            self.release()
         else:
             self.pending_close = True
+
+    def release(self):
+        self.counted = False
+        self.fake.live -= 1
 
 
 class FakeHost:
     """Serves the scripted task-board replies, then behaves like a conformance host with a real ledger."""
 
     def __init__(self, host, replies=None, tamper=None, tamper_frame=None, stream=None, leak=False, extra_live=0,
-                 split_frames=False):
+                 split_frames=False, deliver_suppressed=False, guarded_end=None, anonymous_sse=None,
+                 execute_anonymously=False, split_json=False):
         self.host = host
         self.tamper_frame = tamper_frame
         self.stream = stream or {}
         self.leak = leak
         self.extra_live = extra_live
         self.split_frames = split_frames
+        self.deliver_suppressed = deliver_suppressed
+        self.guarded_end = guarded_end
+        self.anonymous_sse = host != "dotnet" if anonymous_sse is None else anonymous_sse
+        self.execute_anonymously = execute_anonymously
+        self.split_json = split_json
         self.live = 0
+        self.live_revision = 0
+        self.guarded = 0
         self.streams = []
+        self.guarded_streams = []
         self.replies = replies if replies is not None else exchanges()
         self.tamper = tamper
         self.ledger = {name: 0 for name in contract.COUNTERS}
@@ -129,13 +155,18 @@ class FakeHost:
             return None
         return json.loads(base64.b64decode(header))["userRoles"][0]
 
-    def conformance(self, method, path, payload, role):
+    def conformance(self, method, path, payload, role, correlation):
         malformed = [{"severity": 3, "message": contract.MALFORMED_MESSAGE, "members": [], "reason": "malformedRequest"}]
         required = [{"severity": 3, "message": "A name is required.", "members": ["name"], "reason": "rule", "state": None}]
         if path == "/api/conformance/ledger":
             return 200, ok(data=dict(self.ledger, live=self.live))
         if path == "/api/conformance/set-conformance-live":
             return self.set_live(payload["revision"])
+        if path == "/api/conformance/set-conformance-guarded":
+            return self.set_guarded(payload["revision"])
+        route, _, parameters = path.partition("?")
+        if method == "GET" and route in ("/api/conformance/live", "/api/conformance/guarded", "/api/conformance/secured"):
+            return self.snapshot(route.rsplit("/", 1)[1], parse_qs(parameters), role, correlation)
         if path.startswith("/api/conformance/register-conformance-item"):
             if payload["name"] == "":
                 return 400, failed(isValid=False, validationResults=required)
@@ -164,30 +195,84 @@ class FakeHost:
             return self.echo_command(path, payload)
         return 404, {}
 
-    def correlation(self, headers):
-        return contract.ZERO_CORRELATION if self.host == "dotnet" else headers["X-Correlation-ID"]
-
     def open_stream(self, origin, path, headers, timeout):
-        stream = FakeStream(self, self.stream.get("status", 200), self.stream.get("headers", {
+        sse_headers = {
             "Content-Type": "text/event-stream" + ("; charset=utf-8" if self.host == "dotnet" else ";charset=UTF-8"),
-            "Cache-Control": "no-cache" if self.host == "dotnet" else "no-cache, no-store"}))
-        stream.headers_sent = headers
-        stream.eof = self.stream.get("eof", False)
-        self.live += 1 + self.extra_live
-        self.streams.append(stream)
-        if self.host == "java":
-            stream.lines.append(b": ping\n")
-        stream.push("first-frame", 0, self.correlation(headers), self.split_frames)
+            "Cache-Control": "no-cache" if self.host == "dotnet" else "no-cache, no-store",
+        }
+        if path == "/api/conformance/secured":
+            if self.execute_anonymously:
+                self.ledger["secured"] += 1
+            body = unauthorized(headers["X-Correlation-ID"])
+            if self.anonymous_sse:
+                stream = FakeStream(self, 200, sse_headers, headers, counted=False)
+                stream.push_frame("anonymous-subscribe", body)
+            else:
+                stream = FakeStream(self, 403, {"Content-Type": "application/json; charset=utf-8"}, headers, counted=False)
+                text = json.dumps(body, indent=2 if self.split_json else None).encode()
+                stream.lines.extend(text.splitlines(keepends=True))
+            stream.eof = True
+            return stream
+
+        if path == "/api/conformance/guarded":
+            stream = FakeStream(self, 200, sse_headers, headers)
+            self.guarded_streams.append(stream)
+            stream.push("first-frame", self.guarded, "guarded")
+        else:
+            stream = FakeStream(self, self.stream.get("status", 200), self.stream.get("headers", sse_headers), headers)
+            stream.eof = self.stream.get("eof", False)
+            self.live += self.extra_live
+            self.streams.append(stream)
+            if self.host == "java":
+                stream.lines.append(b": ping\n")
+            stream.push("first-frame", self.live_revision)
+        self.live += 1
         return stream
 
     def set_live(self, revision):
+        self.live_revision = revision
         for stream in self.streams:
             if stream.pending_close:
                 stream.pending_close = False
-                self.live -= 1
+                stream.release()
             elif not stream.closed:
-                stream.push("second-frame", revision, self.correlation(stream.headers_sent), self.split_frames)
+                stream.push("second-frame", revision)
         return 200, ok()
+
+    def set_guarded(self, revision):
+        self.guarded = revision
+        for stream in self.guarded_streams:
+            if revision == 1 and not self.deliver_suppressed:
+                continue
+            if revision != 3:
+                stream.push("allowed-frame", revision, "guarded")
+                continue
+            correlation = (contract.ZERO_CORRELATION if self.host == "dotnet" else stream.request_headers["X-Correlation-ID"])
+            if not stream.push_frame("denied-frame", unauthorized(correlation)):
+                continue
+            if self.guarded_end == "data":
+                stream.push("after-denied-frame", revision, "guarded")
+            stream.eof = self.guarded_end != "open"
+            if stream.eof and self.guarded_end != "leak":
+                stream.release()
+        return 200, ok()
+
+    def snapshot(self, row, options, role, correlation):
+        snapshot_correlation = contract.ZERO_CORRELATION if self.host == "dotnet" else correlation
+        if row == "secured":
+            if role is None:
+                return 403, unauthorized(correlation)
+            self.ledger["secured"] += 1
+            revision = 0
+        elif row == "guarded":
+            if self.guarded == 3 and self.host != "dotnet":
+                return 403, unauthorized(correlation)
+            revision = self.guarded
+        elif options.get("waitForFirstResult") == ["true"]:
+            revision = self.live_revision
+        else:
+            return 202, ok(isReady=False, correlationId=snapshot_correlation)
+        return 200, observable_result(self.host, row, revision, snapshot_correlation)
 
     def ranked(self, method, path, payload):
         dotnet = self.host == "dotnet"
@@ -277,7 +362,7 @@ class FakeHost:
         if index < len(self.replies):
             status, body = self.replies[index]
         else:
-            status, body = self.conformance(request.method, path, payload, role)
+            status, body = self.conformance(request.method, path, payload, role, request.get_header("X-correlation-id", ID))
         if self.tamper:
             status, body = self.tamper(self, request.method, path, role, status, body)
         return Response(status, body)
@@ -368,12 +453,13 @@ class ContractTest(unittest.TestCase):
         sent = [(path.rsplit("/", 1)[1], role) for method, path, _, role in self.fake.requests if role is not None]
         self.assertEqual([("authenticated-conformance-command", "conformance-user"),
                           ("admin-conformance-command", "conformance-user"),
-                          ("admin-conformance-command", "conformance-admin")], sent)
+                          ("admin-conformance-command", "conformance-admin"),
+                          ("secured" + contract.WAIT_FOR_FIRST_RESULT, "conformance-user")], sent)
 
     def test_shared_success_contract_is_exact_and_keeps_raw_bodies(self):
         cases, evidence, requests = self.run_contract(exchanges())
-        self.assertEqual(25, len(cases))
-        self.assertEqual(15 + 34 * 3 + 8, len(evidence))
+        self.assertEqual(28, len(cases))
+        self.assertEqual(15 + 34 * 3 + 8 + 6 + 12 + 7, len(evidence))
         self.assertEqual(7, sum(method == "QUERY" for method, _, _ in requests))
         for entry in evidence:
             if entry["body"]:
@@ -532,11 +618,13 @@ class ContractTest(unittest.TestCase):
         for host in contract.HOSTS:
             with self.subTest(host=host):
                 _, evidence, _ = self.run_contract(host=host)
-                named = {entry["name"]: entry for entry in evidence}
-                self.assertEqual([0, 1], [named[name]["json"]["data"][0]["revision"] for name in ("first-frame", "second-frame")])
-                self.assertEqual(1, named["gauge-closed"]["rounds"])
-                self.assertEqual(0, named["gauge-closed"]["json"]["data"]["live"])
-                self.assertEqual(host == "java", bool(named["first-frame"]["skippedLines"]))
+                first, second = [entry for entry in evidence if entry["path"] == "/api/conformance/live"
+                                 and entry["name"] in ("first-frame", "second-frame")]
+                gauge = next(entry for entry in evidence if entry["name"] == "gauge-closed")
+                self.assertEqual([0, 1], [entry["json"]["data"][0]["revision"] for entry in (first, second)])
+                self.assertEqual(1, gauge["rounds"])
+                self.assertEqual(0, gauge["json"]["data"]["live"])
+                self.assertEqual(host == "java", bool(first["skippedLines"]))
 
     def test_data_frame_split_across_data_lines_still_parses(self):
         for host in contract.HOSTS:
@@ -589,7 +677,20 @@ class ContractTest(unittest.TestCase):
             body["correlationId"] = contract.CORRELATION
             return body
 
-        self.frame_mutation("second-frame", echo, r"stale divergence .*'second-frame', 'correlationId'", "dotnet")
+        for exchange in ("second-frame", "denied-frame"):
+            with self.subTest(exchange=exchange):
+                self.frame_mutation(exchange, echo, rf"stale divergence .*'{exchange}', 'correlationId'", "dotnet")
+
+    def test_dotnet_echoing_the_snapshot_correlation_makes_divergence_stale(self):
+        for exchange, row in (("snapshot-wait", "live"), ("authenticated-snapshot", "secured")):
+            def echo(fake, method, path, role, status, body):
+                if status == 200 and path == f"/api/conformance/{row}" + contract.WAIT_FOR_FIRST_RESULT:
+                    body = dict(body, correlationId=contract.CORRELATION)
+                return status, body
+
+            with self.subTest(exchange=exchange), \
+                    self.assertRaisesRegex(AssertionError, rf"stale divergence .*'{exchange}', 'correlationId'"):
+                self.run_contract(host="dotnet", tamper=echo)
 
     def test_dotnet_reporting_the_row_count_makes_total_divergence_stale(self):
         def counted(body):
@@ -616,6 +717,88 @@ class ContractTest(unittest.TestCase):
     def test_gauge_above_one_while_open_fails(self):
         with self.assertRaisesRegex(AssertionError, r"unlisted divergence .*'gauge-open', 'live'"):
             self.run_contract(extra_live=1)
+
+    def test_suppressed_revision_must_not_be_delivered(self):
+        with self.assertRaisesRegex(AssertionError, r"unlisted divergence .*'allowed-frame', 'data\[\]\.revision'"):
+            self.run_contract(deliver_suppressed=True)
+
+    def test_terminal_denial_requires_an_unauthorized_frame(self):
+        for mutate, pattern in (
+            (lambda body: None, r"denied-frame: no frame"),
+            (lambda body: dict(body, isAuthorized=True), r"unlisted divergence .*'denied-frame', 'isAuthorized'"),
+        ):
+            with self.subTest(pattern=pattern):
+                self.frame_mutation("denied-frame", mutate, pattern)
+
+    def test_terminal_denial_requires_eof_without_more_data(self):
+        for guarded_end, pattern in (("data", "frame after the terminal frame"), ("open", "stream did not end")):
+            with self.subTest(guarded_end=guarded_end), self.assertRaisesRegex(AssertionError, f"stream-ended: {pattern}"):
+                self.run_contract(guarded_end=guarded_end)
+
+    def test_gauge_must_return_to_zero_after_denial_or_snapshot(self):
+        def leak_snapshot(fake, method, path, role, status, body):
+            if path == "/api/conformance/live" + contract.WAIT_FOR_FIRST_RESULT:
+                fake.live += 1
+            return status, body
+
+        for exchange, options in (("gauge-closed", {"guarded_end": "leak"}), ("snapshot-gauge", {"tamper": leak_snapshot})):
+            clock = [0.0]
+            fake_time = SimpleNamespace(monotonic=lambda: clock[0], sleep=lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+            with self.subTest(exchange=exchange), patch.object(contract, "time", fake_time), \
+                    self.assertRaisesRegex(AssertionError, rf"unlisted divergence .*'{exchange}', 'live'"):
+                self.run_contract(**options)
+            self.assertLessEqual(clock[0], contract.POLL_LIMIT)
+
+    def test_guarded_plain_snapshot_requires_the_host_specific_outcome(self):
+        def swap_outcome(fake, method, path, role, status, body):
+            if path == "/api/conformance/guarded" + contract.WAIT_FOR_FIRST_RESULT:
+                if status == 200:
+                    return 403, unauthorized(contract.CORRELATION)
+                return 200, observable_result(fake.host, "guarded", 3, contract.CORRELATION)
+            return status, body
+
+        for host, kind in (("dotnet", "stale"), ("kotlin", "unlisted"), ("java", "unlisted")):
+            with self.subTest(host=host), self.assertRaisesRegex(AssertionError, rf"{kind} divergence .*'guarded-snapshot', 'status'"):
+                self.run_contract(host=host, tamper=swap_outcome)
+
+    def test_anonymous_subscribe_requires_the_host_specific_transport(self):
+        for host, kind in (("dotnet", "stale"), ("kotlin", "unlisted"), ("java", "unlisted")):
+            with self.subTest(host=host), self.assertRaisesRegex(AssertionError, rf"{kind} divergence .*'anonymous-subscribe', 'status'"):
+                self.run_contract(host=host, anonymous_sse=host == "dotnet")
+
+    def test_secured_query_only_runs_for_the_authenticated_snapshot(self):
+        def skip_execution(fake, method, path, role, status, body):
+            if path == "/api/conformance/secured" + contract.WAIT_FOR_FIRST_RESULT and role is not None:
+                fake.ledger["secured"] -= 1
+            return status, body
+
+        for exchange, options in (("anonymous-subscribe", {"execute_anonymously": True}),
+                                  ("authenticated-snapshot", {"tamper": skip_execution})):
+            with self.subTest(exchange=exchange), self.assertRaisesRegex(AssertionError, rf"unlisted divergence .*'{exchange}', 'ledgerDelta'"):
+                self.run_contract(**options)
+
+    def test_plain_snapshot_requires_not_ready_then_current_revision(self):
+        def ready_too_soon(fake, method, path, role, status, body):
+            if path == "/api/conformance/live":
+                return 200, body
+            return status, body
+
+        def stale_revision(fake, method, path, role, status, body):
+            if path == "/api/conformance/live" + contract.WAIT_FOR_FIRST_RESULT:
+                body["data"][0]["revision"] = 0
+            return status, body
+
+        for exchange, field, tamper in (("snapshot-not-ready", "status", ready_too_soon),
+                                        ("snapshot-wait", r"data\[\]\.revision", stale_revision)):
+            with self.subTest(exchange=exchange), self.assertRaisesRegex(AssertionError, rf"unlisted divergence .*'{exchange}', '{field}'"):
+                self.run_contract(tamper=tamper)
+
+    def test_anonymous_subscribe_accepts_multiline_json_denial(self):
+        _, evidence, _ = self.run_contract(host="dotnet", split_json=True)
+        denial = next(entry for entry in evidence if entry["name"] == "anonymous-subscribe")
+        self.assertEqual("json", denial["transport"])
+        self.assertGreater(len(denial["body"].splitlines()), 1)
+        self.assertFalse(denial["json"]["isAuthorized"])
 
     def test_http_opener_ignores_proxies_and_refuses_redirects(self):
         from urllib.request import Request, ProxyHandler

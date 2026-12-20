@@ -10,6 +10,7 @@ using System.Text.Json;
 using Cratis.Arc.Authorization;
 using Cratis.Arc.Commands.ModelBound;
 using Cratis.Arc.Identity;
+using Cratis.Arc.Queries;
 using Cratis.Arc.Queries.ModelBound;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
@@ -24,6 +25,7 @@ builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0
 builder.Services.AddSingleton<HttpConformance.TaskStore>();
 builder.Services.AddSingleton<HttpConformance.Conformance.ConformanceLedger>();
 builder.Services.AddSingleton<HttpConformance.Conformance.ConformanceLiveSource>();
+builder.Services.AddSingleton<HttpConformance.Conformance.ConformanceGuardedSource>();
 // Reads the same x-ms-client-principal headers as the JVM samples. No UseAuthorization: Arc's
 // AuthorizationFilter decides, as the JVM CommandAuthorizationFilter does.
 builder.Services.AddMicrosoftIdentityPlatformIdentityAuthentication();
@@ -236,6 +238,78 @@ namespace HttpConformance.Conformance
         public void Set(int revision) => _subject.OnNext([new ConformanceLiveView("live", revision)]);
     }
 
+    [ReadModel]
+    [AllowAnonymous]
+    public record ConformanceGuardedView(string Id, int Revision)
+    {
+        [Cratis.Arc.Queries.ModelBound.Path("/api/conformance/guarded")]
+        public static ISubject<IEnumerable<ConformanceGuardedView>> GuardedRevisions([FromServices] ConformanceGuardedSource source) =>
+            source.Observe();
+    }
+
+    [Command]
+    [AllowAnonymous]
+    public record SetConformanceGuarded(int Revision)
+    {
+        public void Handle(ConformanceGuardedSource source) => source.Set(Revision);
+    }
+
+    public sealed class ConformanceGuardedSource(ConformanceLedger ledger)
+    {
+        [ThreadStatic]
+        static bool _isEmitting;
+
+        readonly BehaviorSubject<IEnumerable<ConformanceGuardedView>> _subject = new([new ConformanceGuardedView("guarded", 0)]);
+        public volatile int Revision;
+
+        public static bool IsEmitting => _isEmitting;
+
+        public ISubject<IEnumerable<ConformanceGuardedView>> Observe() => new CountingSubject<IEnumerable<ConformanceGuardedView>>(_subject, ledger);
+
+        public void Set(int revision)
+        {
+            Revision = revision;
+            _isEmitting = true;
+            try
+            {
+                _subject.OnNext([new ConformanceGuardedView("guarded", revision)]);
+            }
+            finally
+            {
+                _isEmitting = false;
+            }
+        }
+    }
+
+    public sealed class ConformanceEmissionGuard(ConformanceGuardedSource source) : IGuardObservableQueryEmission
+    {
+        const int SuppressRevision = 1;
+        const int DenyRevision = 3;
+
+        // Arc 22.14.0 gives guards the query name "[NotSet]" for model-bound SSE queries.
+        public Task<ObservableQueryEmissionVerdict> Guard(ObservableQueryEmissionContext context) => Task.FromResult(
+            ConformanceGuardedSource.IsEmitting
+                ? source.Revision switch
+                {
+                    SuppressRevision => ObservableQueryEmissionVerdict.Suppress,
+                    DenyRevision => ObservableQueryEmissionVerdict.DenyAndTerminate,
+                    _ => ObservableQueryEmissionVerdict.Allow
+                }
+                : ObservableQueryEmissionVerdict.Allow);
+    }
+
+    [ReadModel]
+    [Authorize]
+    public record ConformanceSecuredView(string Id, int Revision)
+    {
+        [Cratis.Arc.Queries.ModelBound.Path("/api/conformance/secured")]
+        public static ISubject<IEnumerable<ConformanceSecuredView>> SecuredRevisions([FromServices] ConformanceLedger ledger)
+        {
+            ledger.Secured();
+            return new BehaviorSubject<IEnumerable<ConformanceSecuredView>>([new ConformanceSecuredView("secured", 0)]);
+        }
+    }
+
     public sealed class CountingSubject<T>(ISubject<T> inner, ConformanceLedger ledger) : ISubject<T>
     {
         public void OnNext(T value) => inner.OnNext(value);
@@ -265,7 +339,7 @@ namespace HttpConformance.Conformance
 
     [ReadModel]
     [AllowAnonymous]
-    public record ConformanceLedgerView(int Register, int Authenticated, int Admin, int Echo, int Note, int Defaulted, int Slot, int Ranked, int Live)
+    public record ConformanceLedgerView(int Register, int Authenticated, int Admin, int Echo, int Note, int Defaulted, int Slot, int Ranked, int Live, int Secured)
     {
         [Cratis.Arc.Queries.ModelBound.Path("/api/conformance/ledger")]
         public static ConformanceLedgerView Current([FromServices] ConformanceLedger ledger) => ledger.Snapshot();
@@ -294,6 +368,7 @@ namespace HttpConformance.Conformance
         int _slot;
         int _ranked;
         int _live;
+        int _secured;
 
         public void Register() => Interlocked.Increment(ref _register);
         public void Authenticated() => Interlocked.Increment(ref _authenticated);
@@ -305,8 +380,10 @@ namespace HttpConformance.Conformance
         public void Ranked() => Interlocked.Increment(ref _ranked);
         public void LiveOpened() => Interlocked.Increment(ref _live);
         public void LiveClosed() => Interlocked.Decrement(ref _live);
+        public void Secured() => Interlocked.Increment(ref _secured);
         public ConformanceLedgerView Snapshot() => new(
             Volatile.Read(ref _register), Volatile.Read(ref _authenticated), Volatile.Read(ref _admin), Volatile.Read(ref _echo),
-            Volatile.Read(ref _note), Volatile.Read(ref _defaulted), Volatile.Read(ref _slot), Volatile.Read(ref _ranked), Volatile.Read(ref _live));
+            Volatile.Read(ref _note), Volatile.Read(ref _defaulted), Volatile.Read(ref _slot), Volatile.Read(ref _ranked),
+            Volatile.Read(ref _live), Volatile.Read(ref _secured));
     }
 }

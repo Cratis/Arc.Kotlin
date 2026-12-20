@@ -20,7 +20,8 @@ public data class ConformanceLedgerView(
     public val defaulted: Int,
     public val slot: Int,
     public val ranked: Int,
-    public val live: Int
+    public val live: Int,
+    public val secured: Int
 ) {
     public companion object {
         /** Gets the current counters. */
