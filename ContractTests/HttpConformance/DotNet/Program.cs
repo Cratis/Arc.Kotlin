@@ -4,6 +4,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
+using System.Reactive.Subjects;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using Cratis.Arc.Authorization;
@@ -22,6 +23,7 @@ builder.Logging.ClearProviders();
 builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0));
 builder.Services.AddSingleton<HttpConformance.TaskStore>();
 builder.Services.AddSingleton<HttpConformance.Conformance.ConformanceLedger>();
+builder.Services.AddSingleton<HttpConformance.Conformance.ConformanceLiveSource>();
 // Reads the same x-ms-client-principal headers as the JVM samples. No UseAuthorization: Arc's
 // AuthorizationFilter decides, as the JVM CommandAuthorizationFilter does.
 builder.Services.AddMicrosoftIdentityPlatformIdentityAuthentication();
@@ -211,7 +213,59 @@ namespace HttpConformance.Conformance
 
     [ReadModel]
     [AllowAnonymous]
-    public record ConformanceLedgerView(int Register, int Authenticated, int Admin, int Echo, int Note, int Defaulted, int Slot, int Ranked)
+    public record ConformanceLiveView(string Id, int Revision)
+    {
+        [Cratis.Arc.Queries.ModelBound.Path("/api/conformance/live")]
+        public static ISubject<IEnumerable<ConformanceLiveView>> LiveRevisions([FromServices] ConformanceLiveSource source) =>
+            source.Observe();
+    }
+
+    [Command]
+    [AllowAnonymous]
+    public record SetConformanceLive(int Revision)
+    {
+        public void Handle(ConformanceLiveSource source) => source.Set(Revision);
+    }
+
+    public sealed class ConformanceLiveSource(ConformanceLedger ledger)
+    {
+        readonly BehaviorSubject<IEnumerable<ConformanceLiveView>> _subject = new([new ConformanceLiveView("live", 0)]);
+
+        public ISubject<IEnumerable<ConformanceLiveView>> Observe() => new CountingSubject<IEnumerable<ConformanceLiveView>>(_subject, ledger);
+
+        public void Set(int revision) => _subject.OnNext([new ConformanceLiveView("live", revision)]);
+    }
+
+    public sealed class CountingSubject<T>(ISubject<T> inner, ConformanceLedger ledger) : ISubject<T>
+    {
+        public void OnNext(T value) => inner.OnNext(value);
+        public void OnError(Exception error) => inner.OnError(error);
+        public void OnCompleted() => inner.OnCompleted();
+
+        public IDisposable Subscribe(IObserver<T> observer)
+        {
+            ledger.LiveOpened();
+            var subscription = inner.Subscribe(observer);
+            var closed = 0;
+            return new Release(() =>
+            {
+                subscription.Dispose();
+                if (Interlocked.Exchange(ref closed, 1) == 0)
+                {
+                    ledger.LiveClosed();
+                }
+            });
+        }
+
+        sealed class Release(Action action) : IDisposable
+        {
+            public void Dispose() => action();
+        }
+    }
+
+    [ReadModel]
+    [AllowAnonymous]
+    public record ConformanceLedgerView(int Register, int Authenticated, int Admin, int Echo, int Note, int Defaulted, int Slot, int Ranked, int Live)
     {
         [Cratis.Arc.Queries.ModelBound.Path("/api/conformance/ledger")]
         public static ConformanceLedgerView Current([FromServices] ConformanceLedger ledger) => ledger.Snapshot();
@@ -239,6 +293,7 @@ namespace HttpConformance.Conformance
         int _defaulted;
         int _slot;
         int _ranked;
+        int _live;
 
         public void Register() => Interlocked.Increment(ref _register);
         public void Authenticated() => Interlocked.Increment(ref _authenticated);
@@ -248,8 +303,10 @@ namespace HttpConformance.Conformance
         public void Defaulted() => Interlocked.Increment(ref _defaulted);
         public void Slot() => Interlocked.Increment(ref _slot);
         public void Ranked() => Interlocked.Increment(ref _ranked);
+        public void LiveOpened() => Interlocked.Increment(ref _live);
+        public void LiveClosed() => Interlocked.Decrement(ref _live);
         public ConformanceLedgerView Snapshot() => new(
             Volatile.Read(ref _register), Volatile.Read(ref _authenticated), Volatile.Read(ref _admin), Volatile.Read(ref _echo),
-            Volatile.Read(ref _note), Volatile.Read(ref _defaulted), Volatile.Read(ref _slot), Volatile.Read(ref _ranked));
+            Volatile.Read(ref _note), Volatile.Read(ref _defaulted), Volatile.Read(ref _slot), Volatile.Read(ref _ranked), Volatile.Read(ref _live));
     }
 }

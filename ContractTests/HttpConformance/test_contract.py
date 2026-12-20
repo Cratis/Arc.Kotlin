@@ -6,6 +6,8 @@ import copy
 import json
 import re
 import unittest
+from collections import deque
+from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
@@ -59,11 +61,62 @@ def malformed_body():
         {"severity": 3, "message": contract.MALFORMED_BODY_MESSAGE, "members": [], "reason": "malformedRequest"}])
 
 
+class FakeStream:
+    """A scripted server-sent event stream; an empty script models the per-read timeout."""
+
+    def __init__(self, fake, status, headers):
+        self.fake = fake
+        self.status = status
+        self.headers = headers
+        self.lines = deque()
+        self.closed = False
+        self.pending_close = False
+        self.eof = False
+
+    def readline(self):
+        if self.lines:
+            return self.lines.popleft()
+        if self.eof:
+            return b""
+        raise TimeoutError("timed out")
+
+    def push(self, exchange, revision, correlation, split=False):
+        body = ok(data=[{"id": "live", "revision": revision}], correlationId=correlation,
+                  paging={"page": 0, "size": 0, "totalItems": 0, "totalPages": 0})
+        if self.fake.tamper_frame:
+            body = self.fake.tamper_frame(self.fake, exchange, body)
+            if body is None:
+                return
+        text = json.dumps(body)
+        if split:
+            head, _, tail = text.partition(", ")
+            self.lines.extend((b"data: " + head.encode() + b",\n", b"data:" + tail.encode() + b"\n", b"\n"))
+        else:
+            self.lines.extend((b"data: " + text.encode() + b"\n", b"\n"))
+
+    def close(self):
+        self.closed = True
+        if self.fake.leak:
+            return
+        if self.fake.host == "dotnet":
+            self.fake.live -= 1
+        else:
+            self.pending_close = True
+
+
 class FakeHost:
     """Serves the scripted task-board replies, then behaves like a conformance host with a real ledger."""
 
-    def __init__(self, host, replies=None, tamper=None):
+    def __init__(self, host, replies=None, tamper=None, tamper_frame=None, stream=None, leak=False, extra_live=0,
+                 split_frames=False):
         self.host = host
+        self.tamper_frame = tamper_frame
+        self.stream = stream or {}
+        self.leak = leak
+        self.extra_live = extra_live
+        self.split_frames = split_frames
+        self.live = 0
+        self.streams = []
         self.replies = replies if replies is not None else exchanges()
         self.tamper = tamper
         self.ledger = {name: 0 for name in contract.COUNTERS}
@@ -79,7 +132,9 @@ class FakeHost:
         malformed = [{"severity": 3, "message": contract.MALFORMED_MESSAGE, "members": [], "reason": "malformedRequest"}]
         required = [{"severity": 3, "message": "A name is required.", "members": ["name"], "reason": "rule", "state": None}]
         if path == "/api/conformance/ledger":
-            return 200, ok(data=dict(self.ledger))
+            return 200, ok(data=dict(self.ledger, live=self.live))
+        if path == "/api/conformance/set-conformance-live":
+            return self.set_live(payload["revision"])
         if path.startswith("/api/conformance/register-conformance-item"):
             if payload["name"] == "":
                 return 400, failed(isValid=False, validationResults=required)
@@ -107,6 +162,31 @@ class FakeHost:
         if method == "POST":
             return self.echo_command(path, payload)
         return 404, {}
+
+    def correlation(self, headers):
+        return contract.ZERO_CORRELATION if self.host == "dotnet" else headers["X-Correlation-ID"]
+
+    def open_stream(self, origin, path, headers, timeout):
+        stream = FakeStream(self, self.stream.get("status", 200), self.stream.get("headers", {
+            "Content-Type": "text/event-stream" + ("; charset=utf-8" if self.host == "dotnet" else ";charset=UTF-8"),
+            "Cache-Control": "no-cache" if self.host == "dotnet" else "no-cache, no-store"}))
+        stream.headers_sent = headers
+        stream.eof = self.stream.get("eof", False)
+        self.live += 1 + self.extra_live
+        self.streams.append(stream)
+        if self.host == "java":
+            stream.lines.append(b": ping\n")
+        stream.push("first-frame", 0, self.correlation(headers), self.split_frames)
+        return stream
+
+    def set_live(self, revision):
+        for stream in self.streams:
+            if stream.pending_close:
+                stream.pending_close = False
+                self.live -= 1
+            elif not stream.closed:
+                stream.push("second-frame", revision, self.correlation(stream.headers_sent), self.split_frames)
+        return 200, ok()
 
     def ranked(self, method, path, payload):
         dotnet = self.host == "dotnet"
@@ -203,11 +283,11 @@ class FakeHost:
 
 
 class ContractTest(unittest.TestCase):
-    def run_contract(self, replies=None, host="kotlin", tamper=None):
+    def run_contract(self, replies=None, host="kotlin", tamper=None, **options):
         recorded = []
         fired = []
-        fake = FakeHost(host, replies, tamper)
-        with patch.object(contract, "urlopen", side_effect=fake):
+        fake = FakeHost(host, replies, tamper, **options)
+        with patch.object(contract, "urlopen", side_effect=fake), patch.object(contract, "open_stream", fake.open_stream):
             result = contract.exercise("http://127.0.0.1:12345", recorded, host, fired)
         requests = [(method, "http://127.0.0.1:12345" + path, data) for method, path, data, _ in fake.requests]
         self.fired = fired
@@ -221,7 +301,8 @@ class ContractTest(unittest.TestCase):
                 self.assertEqual(list(contract.CASES), cases)
                 self.assertEqual({key for key in contract.EXPECTED_DIVERGENCES if key[1] == host}, set(self.fired))
                 for entry in evidence:
-                    self.assertEqual(entry["json"], json.loads(entry["body"]))
+                    if entry["body"]:
+                        self.assertEqual(entry["json"], json.loads(entry["body"]))
 
     def test_unlisted_divergence_fails(self):
         def tamper(fake, method, path, role, status, body):
@@ -290,11 +371,12 @@ class ContractTest(unittest.TestCase):
 
     def test_shared_success_contract_is_exact_and_keeps_raw_bodies(self):
         cases, evidence, requests = self.run_contract(exchanges())
-        self.assertEqual(24, len(cases))
-        self.assertEqual(15 + 34 * 3, len(evidence))
+        self.assertEqual(25, len(cases))
+        self.assertEqual(15 + 34 * 3 + 8, len(evidence))
         self.assertEqual(7, sum(method == "QUERY" for method, _, _ in requests))
         for entry in evidence:
-            self.assertEqual(entry["json"], json.loads(entry["body"]))
+            if entry["body"]:
+                self.assertEqual(entry["json"], json.loads(entry["body"]))
         self.assertEqual({"taskId": ID}, json.loads(requests[10][2]))
 
     def test_paged_row_mutations_fail(self):
@@ -444,6 +526,81 @@ class ContractTest(unittest.TestCase):
                 replies[index][1][field] = value
             with self.subTest(index=index, field=field), self.assertRaises((AssertionError, TypeError)):
                 self.run_contract(replies)
+
+    def test_observable_lifecycle_records_frames_gauge_and_rounds(self):
+        for host in contract.HOSTS:
+            with self.subTest(host=host):
+                _, evidence, _ = self.run_contract(host=host)
+                named = {entry["name"]: entry for entry in evidence}
+                self.assertEqual([0, 1], [named[name]["json"]["data"][0]["revision"] for name in ("first-frame", "second-frame")])
+                self.assertEqual(1, named["gauge-closed"]["rounds"])
+                self.assertEqual(0, named["gauge-closed"]["json"]["data"]["live"])
+                self.assertEqual(host == "java", bool(named["first-frame"]["skippedLines"]))
+
+    def test_data_frame_split_across_data_lines_still_parses(self):
+        for host in contract.HOSTS:
+            with self.subTest(host=host):
+                cases, _, _ = self.run_contract(host=host, split_frames=True)
+                self.assertEqual(list(contract.CASES), cases)
+
+    def frame_mutation(self, exchange, mutate, pattern, host="kotlin"):
+        def tamper_frame(fake, name, body):
+            return mutate(body) if name == exchange else body
+
+        with self.assertRaisesRegex(AssertionError, pattern):
+            self.run_contract(host=host, tamper_frame=tamper_frame)
+
+    def test_stream_response_mutations_fail(self):
+        for label, stream in (
+            ("media type", {"headers": {"Content-Type": "text/plain", "Cache-Control": "no-cache"}}),
+            ("cache policy", {"headers": {"Content-Type": "text/event-stream", "Cache-Control": "max-age=60"}}),
+            ("status", {"status": 403}),
+        ):
+            with self.subTest(label), self.assertRaisesRegex(AssertionError, r"unlisted divergence .*'subscribe'"):
+                self.run_contract(stream=stream)
+
+    def test_missing_or_ended_first_frame_fails_naming_the_exchange(self):
+        self.frame_mutation("first-frame", lambda body: None, "first-frame: no frame within")
+        with self.assertRaisesRegex(AssertionError, "first-frame: stream ended"):
+            self.run_contract(stream={"eof": True}, tamper_frame=lambda fake, name, body: None)
+
+    def test_frame_payload_mutations_fail(self):
+        def stale(body):
+            body["data"][0]["revision"] = 0
+            return body
+
+        def with_change_set(body):
+            body["changeSet"] = {"added": []}
+            return body
+
+        def other_correlation(body):
+            body["correlationId"] = ID
+            return body
+
+        self.frame_mutation("second-frame", stale, r"unlisted divergence .*'second-frame', 'data\[\]\.revision'")
+        self.frame_mutation("first-frame", with_change_set, r"unlisted divergence .*'first-frame', 'changeSet'")
+        for host in ("kotlin", "java"):
+            self.frame_mutation("first-frame", other_correlation,
+                                r"unlisted divergence .*'first-frame', 'correlationId'", host)
+
+    def test_dotnet_echoing_the_request_correlation_makes_divergence_stale(self):
+        def echo(body):
+            body["correlationId"] = contract.CORRELATION
+            return body
+
+        self.frame_mutation("second-frame", echo, r"stale divergence .*'second-frame', 'correlationId'", "dotnet")
+
+    def test_gauge_that_never_returns_to_zero_fails_within_the_time_limit(self):
+        clock = [0.0]
+        fake_time = SimpleNamespace(monotonic=lambda: clock[0], sleep=lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+        with patch.object(contract, "time", fake_time), \
+                self.assertRaisesRegex(AssertionError, r"unlisted divergence .*'gauge-closed', 'live'"):
+            self.run_contract(host="java", leak=True)
+        self.assertLessEqual(clock[0], contract.POLL_LIMIT + contract.POLL_INTERVAL)
+
+    def test_gauge_above_one_while_open_fails(self):
+        with self.assertRaisesRegex(AssertionError, r"unlisted divergence .*'gauge-open', 'live'"):
+            self.run_contract(extra_live=1)
 
     def test_http_opener_ignores_proxies_and_refuses_redirects(self):
         from urllib.request import Request, ProxyHandler
