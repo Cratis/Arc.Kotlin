@@ -76,7 +76,7 @@ jobs:
           dotnet-version: "10.0.400"
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6.3.0
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       # run.py and the harness unit tests require AI_WORK_OUTPUT to be an existing,
       # writable directory inside the repository's .ai-work root. They create temp
