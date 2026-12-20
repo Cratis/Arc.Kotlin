@@ -93,7 +93,7 @@ CASES = ("initial-empty-query", "typed-command-response", "get-query-arguments",
          "null-query-fields", "temporal-offset-wire", "temporal-input-rejection",
          "paged-sorting-get", "paged-sorting-query", "out-of-range-page", "rejected-paging-sorting",
          "observable-sse-lifecycle", "observable-plain-snapshot", "observable-emission-guards",
-         "observable-unauthorized-subscribe")
+         "observable-unauthorized-subscribe", "observable-slow-consumer")
 COUNTERS = ("register", "authenticated", "admin", "echo", "note", "defaulted", "slot", "ranked", "secured")
 RANKED = {"a": ("Aspen", 30), "b": ("Birch", 10), "c": ("Cedar", 50), "d": ("Dogwood", 20), "e": ("Elm", 40)}
 # The live gauge is not a counter: it rises while a subscription is open and falls when it ends.
@@ -104,6 +104,10 @@ FRAME_TIMEOUT = 10
 POLL_LIMIT = 20
 POLL_INTERVAL = 0.5
 MAX_FRAME_BYTES = 1_048_576
+SLOW_BASE = 1000
+BURST = 24
+BURST_LAST = SLOW_BASE + BURST
+SENTINEL = BURST_LAST + 1
 WAIT_FOR_FIRST_RESULT = "?waitForFirstResult=true&waitForFirstResultTimeout=5"
 MISSING = "<absent>"
 MALFORMED_MESSAGE = "The request is malformed."
@@ -283,6 +287,17 @@ COMMON = {
     ("observable-unauthorized-subscribe", "authenticated-snapshot"): {
         "status": 200, **live_frame(0, "secured"), "ledgerDelta": counted("secured"),
     },
+    ("observable-slow-consumer", "baseline-set"): trigger_accepted(),
+    ("observable-slow-consumer", "slow-subscribe"): subscribed(),
+    ("observable-slow-consumer", "slow-first-frame"): live_frame(SLOW_BASE),
+    ("observable-slow-consumer", "slow-gauge-open"): gauge(1),
+    ("observable-slow-consumer", "burst"): trigger_accepted(),
+    ("observable-slow-consumer", "slow-gauge-behind"): gauge(1),
+    ("observable-slow-consumer", "latest-frame"): live_frame(BURST_LAST),
+    ("observable-slow-consumer", "caught-up"): {"lastRevision": BURST_LAST, "withinBurst": True, "ordered": True},
+    ("observable-slow-consumer", "sentinel"): trigger_accepted(),
+    ("observable-slow-consumer", "sentinel-frame"): live_frame(SENTINEL),
+    ("observable-slow-consumer", "slow-gauge-closed"): gauge(0),
 }
 
 ARC_22_14_0 = "Cratis.Arc 22.14.0 (Arc tag v22.14.0)"
@@ -411,6 +426,12 @@ EXPECTED_DIVERGENCES = {
     ("observable-unauthorized-subscribe", "dotnet", "anonymous-subscribe", "mediaType"): ("application/json", _NET_FILTERS_FIRST),
     ("observable-unauthorized-subscribe", "dotnet", "authenticated-snapshot", "correlationId"): (ZERO_CORRELATION, _NET_CONTEXT_NOT_SET),
     ("observable-unauthorized-subscribe", "dotnet", "authenticated-snapshot", "paging.totalItems"): (0, _NET_SNAPSHOT_TOTAL),
+    ("observable-slow-consumer", "dotnet", "slow-first-frame", "correlationId"): (ZERO_CORRELATION, _NET_CORRELATION),
+    ("observable-slow-consumer", "dotnet", "slow-first-frame", "paging.totalItems"): (0, _NET_LIVE_TOTAL),
+    ("observable-slow-consumer", "dotnet", "latest-frame", "correlationId"): (ZERO_CORRELATION, _NET_CORRELATION),
+    ("observable-slow-consumer", "dotnet", "latest-frame", "paging.totalItems"): (0, _NET_LIVE_TOTAL),
+    ("observable-slow-consumer", "dotnet", "sentinel-frame", "correlationId"): (ZERO_CORRELATION, _NET_CORRELATION),
+    ("observable-slow-consumer", "dotnet", "sentinel-frame", "paging.totalItems"): (0, _NET_LIVE_TOTAL),
 }
 
 SOURCE_CITATION = re.compile(r"[A-Za-z]+\.(cs|kt|java):\d+")
@@ -645,6 +666,7 @@ def exercise(origin, exchanges, host, fired):
     cases.extend(exercise_plain_snapshot(origin, exchanges, host, fired, send, correlated_ledger))
     cases.extend(exercise_emission_guards(origin, exchanges, host, fired, send, correlated_ledger))
     cases.extend(exercise_unauthorized_subscribe(origin, exchanges, host, fired, send, correlated_ledger))
+    cases.extend(exercise_slow_consumer(origin, exchanges, host, fired, send, ledger))
     if tuple(cases) != CASES:
         raise AssertionError(f"Case order drifted: {cases!r}")
     return cases
@@ -795,8 +817,8 @@ def stream_json(name, kind, text):
         raise AssertionError(f"{name}: {kind} is not JSON: {text!r}") from None
 
 
-def record_frame(exchanges, stream, name, path, headers, **evidence):
-    text, skipped = read_frame(stream, name)
+def record_frame(exchanges, stream, name, path, headers, *, limit=FRAME_TIMEOUT, **evidence):
+    text, skipped = read_frame(stream, name, limit=limit)
     body = stream_json(name, "frame", text)
     return record_stream_exchange(exchanges, stream, name, path, headers, text, body, skippedLines=skipped, **evidence)
 
@@ -980,4 +1002,75 @@ def exercise_unauthorized_subscribe(origin, exchanges, host, fired, send, ledger
     exchange = send(name, "GET", path + WAIT_FOR_FIRST_RESULT, headers={**headers, **principal("conformance-user")})
     observed = observe_observable(exchange, COMMON[(case, name)])
     check(case, host, name, {**observed, "ledgerDelta": ledger_delta(after_anonymous, ledger("authenticated-snapshot-ledger"))}, fired)
+    return (case,)
+
+
+def exercise_slow_consumer(origin, exchanges, host, fired, send, ledger):
+    case = "observable-slow-consumer"
+    path = "/api/conformance/live"
+    command = "/api/conformance/set-conformance-live"
+    headers = {"X-Correlation-ID": CORRELATION}
+    stream_headers = {**headers, "Accept": "text/event-stream"}
+    started = time.monotonic()
+    baseline = ledger("slow-ledger-before")
+
+    def trigger(name, route, payload):
+        exchange = send(name, "POST", route, payload, headers=headers)
+        check(case, host, name, observe(exchange, COMMON[(case, name)]), fired)
+
+    trigger("baseline-set", command, {"revision": SLOW_BASE})
+    stream = open_stream(origin, path, stream_headers, FRAME_TIMEOUT)
+    try:
+        subscribed_exchange = record_stream_exchange(exchanges, stream, "slow-subscribe", path, stream_headers)
+        check(case, host, "slow-subscribe", subscribe_fields(subscribed_exchange), fired)
+
+        def frame(name):
+            exchange = record_frame(exchanges, stream, name, path, stream_headers)
+            check(case, host, name, observe_observable(exchange, COMMON[(case, name)]), fired)
+
+        frame("slow-first-frame")
+        check_gauge(case, host, "slow-gauge-open", baseline, ledger("slow-gauge-open"), fired)
+
+        # Leave the SSE reader paused until the burst returns and the gauge is checked.
+        trigger("burst", "/api/conformance/burst-conformance-live", {"from": SLOW_BASE + 1, "count": BURST})
+        check_gauge(case, host, "slow-gauge-behind", baseline, ledger("slow-gauge-behind"), fired)
+
+        revisions = []
+        deadline = time.monotonic() + FRAME_TIMEOUT
+        for index in range(1, BURST + 1):
+            exchange = record_frame(exchanges, stream, f"burst-frame-{index}", path, stream_headers,
+                                    limit=max(0.001, deadline - time.monotonic()), burstIndex=index)
+            values = observe(exchange, ["data[].revision"])["data[].revision"]
+            revision = values[0] if isinstance(values, list) and len(values) == 1 and type(values[0]) is int else None
+            revisions.append(revision)
+            if revision == BURST_LAST:
+                break
+
+        exchange["name"] = "latest-frame"
+        check(case, host, "latest-frame", observe_observable(exchange, COMMON[(case, "latest-frame")]), fired)
+        all_integers = all(type(value) is int for value in revisions)
+        ordered = all_integers and all(left < right for left, right in zip(revisions, revisions[1:]))
+        within_burst = all_integers and all(SLOW_BASE < value <= BURST_LAST for value in revisions)
+        record_stream_exchange(exchanges, stream, "caught-up", path, stream_headers, deliveredRevisions=revisions)
+        check(case, host, "caught-up", {"lastRevision": revisions[-1], "ordered": ordered, "withinBurst": within_burst}, fired)
+
+        trigger("sentinel", command, {"revision": SENTINEL})
+        frame("sentinel-frame")
+    finally:
+        stream.close()
+
+    closed, rounds = None, 0
+    deadline = time.monotonic() + POLL_LIMIT
+    while True:
+        rounds += 1
+        send(f"slow-gauge-poll-{rounds}-trigger", "POST", command, {"revision": SENTINEL + 100 + rounds}, headers=headers)
+        closed = ledger(f"slow-gauge-poll-{rounds}")
+        if closed[GAUGE] == 0 or time.monotonic() > deadline:
+            break
+        time.sleep(POLL_INTERVAL)
+    exchanges[-1]["name"] = "slow-gauge-closed"
+    exchanges[-1]["rounds"] = rounds
+    check_gauge(case, host, "slow-gauge-closed", baseline, closed, fired)
+    if time.monotonic() - started > 45:
+        raise AssertionError(f"{case}: exceeded its 45 s bound")
     return (case,)
