@@ -82,7 +82,8 @@ class FakeStream:
 
     def push(self, exchange, revision, correlation, split=False):
         body = ok(data=[{"id": "live", "revision": revision}], correlationId=correlation,
-                  paging={"page": 0, "size": 0, "totalItems": 0, "totalPages": 0})
+                  paging={"page": 0, "size": 0, "totalItems": 0 if self.fake.host == "dotnet" else 1,
+                                    "totalPages": 0})
         if self.fake.tamper_frame:
             body = self.fake.tamper_frame(self.fake, exchange, body)
             if body is None:
@@ -589,6 +590,20 @@ class ContractTest(unittest.TestCase):
             return body
 
         self.frame_mutation("second-frame", echo, r"stale divergence .*'second-frame', 'correlationId'", "dotnet")
+
+    def test_dotnet_reporting_the_row_count_makes_total_divergence_stale(self):
+        def counted(body):
+            body["paging"]["totalItems"] = 1
+            return body
+
+        self.frame_mutation("first-frame", counted, r"stale divergence .*'first-frame', 'paging\.totalItems'", "dotnet")
+
+    def test_jvm_unpaged_total_is_an_unlisted_divergence(self):
+        def unpaged(body):
+            body["paging"]["totalItems"] = 0
+            return body
+
+        self.frame_mutation("second-frame", unpaged, r"unlisted divergence .*'second-frame', 'paging\.totalItems'", "java")
 
     def test_gauge_that_never_returns_to_zero_fails_within_the_time_limit(self):
         clock = [0.0]
