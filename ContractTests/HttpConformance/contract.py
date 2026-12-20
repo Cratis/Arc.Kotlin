@@ -318,6 +318,13 @@ _NET_LIVE_TOTAL = (ARC_22_14_0 + ": ClientObservableSSE.cs:85 sets each frame's 
                    "which nothing sets for a subject emission, so totalItems is zero; the JVM ObservableQueryPipeline.kt:207 "
                    "renders each emission through QueryRenderers.kt:95, whose iterable fallback counts the rows "
                    "(QueryRenderers.kt:127,146), so the one-row frame has totalItems 1.")
+_NET_CONTEXT_NOT_SET = (ARC_22_14_0 + ": QueryPipeline.cs:62 sets the AsyncLocal context (QueryContextManager.cs:14-20) "
+                        "inside Perform. It does not flow back to QueryEndpointMapper.cs:136-141 after the await, so "
+                        "ObservableQueryHandler.cs:134-162 receives QueryContext.cs:24 NotSet. ObservableQueryHttp.cs:150-153 "
+                        "copies its zero correlation id into snapshots; ClientObservableSSE.cs:137-144 passes the "
+                        "[NotSet] name and empty arguments to guards and ClientObservableSSE.cs:158 uses the zero id "
+                        "for the terminal denial. The missing context was fixed in Arc 22.23.0 (commit eeeba8e26) by "
+                        "restoring AuthorizedQueryContext before streaming.")
 _NET_SNAPSHOT_TOTAL = (ARC_22_14_0 + ": ObservableQueryHttp.cs:150-160 uses queryContext.TotalItems, which stays zero "
                        "for the subject; the JVM ObservableQueryPipeline.kt:196-215 renders the row and counts it.")
 _NET_SNAPSHOT_UNGUARDED = (ARC_22_14_0 + ": ObservableQueryHandler.cs:155-162 calls ObservableQueryHttp.cs:61-127 "
@@ -389,17 +396,20 @@ EXPECTED_DIVERGENCES = {
     ("observable-sse-lifecycle", "dotnet", "second-frame", "correlationId"): (ZERO_CORRELATION, _NET_CORRELATION),
     ("observable-sse-lifecycle", "dotnet", "first-frame", "paging.totalItems"): (0, _NET_LIVE_TOTAL),
     ("observable-sse-lifecycle", "dotnet", "second-frame", "paging.totalItems"): (0, _NET_LIVE_TOTAL),
+    ("observable-plain-snapshot", "dotnet", "snapshot-wait", "correlationId"): (ZERO_CORRELATION, _NET_CONTEXT_NOT_SET),
     ("observable-plain-snapshot", "dotnet", "snapshot-wait", "paging.totalItems"): (0, _NET_SNAPSHOT_TOTAL),
     ("observable-emission-guards", "dotnet", "first-frame", "correlationId"): (ZERO_CORRELATION, _NET_CORRELATION),
     ("observable-emission-guards", "dotnet", "first-frame", "paging.totalItems"): (0, _NET_LIVE_TOTAL),
     ("observable-emission-guards", "dotnet", "allowed-frame", "correlationId"): (ZERO_CORRELATION, _NET_CORRELATION),
     ("observable-emission-guards", "dotnet", "allowed-frame", "paging.totalItems"): (0, _NET_LIVE_TOTAL),
+    ("observable-emission-guards", "dotnet", "denied-frame", "correlationId"): (ZERO_CORRELATION, _NET_CONTEXT_NOT_SET),
     ("observable-emission-guards", "dotnet", "guarded-snapshot", "status"): (200, _NET_SNAPSHOT_UNGUARDED),
     ("observable-emission-guards", "dotnet", "guarded-snapshot", "isAuthorized"): (True, _NET_SNAPSHOT_UNGUARDED),
     ("observable-emission-guards", "dotnet", "guarded-snapshot", "isSuccess"): (True, _NET_SNAPSHOT_UNGUARDED),
     ("observable-emission-guards", "dotnet", "guarded-snapshot", "data[].revision"): ([3], _NET_SNAPSHOT_UNGUARDED),
     ("observable-unauthorized-subscribe", "dotnet", "anonymous-subscribe", "status"): (403, _NET_FILTERS_FIRST),
     ("observable-unauthorized-subscribe", "dotnet", "anonymous-subscribe", "mediaType"): ("application/json", _NET_FILTERS_FIRST),
+    ("observable-unauthorized-subscribe", "dotnet", "authenticated-snapshot", "correlationId"): (ZERO_CORRELATION, _NET_CONTEXT_NOT_SET),
     ("observable-unauthorized-subscribe", "dotnet", "authenticated-snapshot", "paging.totalItems"): (0, _NET_SNAPSHOT_TOTAL),
 }
 

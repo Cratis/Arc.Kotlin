@@ -256,15 +256,28 @@ namespace HttpConformance.Conformance
 
     public sealed class ConformanceGuardedSource(ConformanceLedger ledger)
     {
+        [ThreadStatic]
+        static bool _isEmitting;
+
         readonly BehaviorSubject<IEnumerable<ConformanceGuardedView>> _subject = new([new ConformanceGuardedView("guarded", 0)]);
         public volatile int Revision;
+
+        public static bool IsEmitting => _isEmitting;
 
         public ISubject<IEnumerable<ConformanceGuardedView>> Observe() => new CountingSubject<IEnumerable<ConformanceGuardedView>>(_subject, ledger);
 
         public void Set(int revision)
         {
             Revision = revision;
-            _subject.OnNext([new ConformanceGuardedView("guarded", revision)]);
+            _isEmitting = true;
+            try
+            {
+                _subject.OnNext([new ConformanceGuardedView("guarded", revision)]);
+            }
+            finally
+            {
+                _isEmitting = false;
+            }
         }
     }
 
@@ -273,8 +286,9 @@ namespace HttpConformance.Conformance
         const int SuppressRevision = 1;
         const int DenyRevision = 3;
 
+        // Arc 22.14.0 gives guards the query name "[NotSet]" for model-bound SSE queries.
         public Task<ObservableQueryEmissionVerdict> Guard(ObservableQueryEmissionContext context) => Task.FromResult(
-            context.QueryName.Value.EndsWith("GuardedRevisions", StringComparison.OrdinalIgnoreCase)
+            ConformanceGuardedSource.IsEmitting
                 ? source.Revision switch
                 {
                     SuppressRevision => ObservableQueryEmissionVerdict.Suppress,

@@ -247,7 +247,8 @@ class FakeHost:
             if revision != 3:
                 stream.push("allowed-frame", revision, "guarded")
                 continue
-            if not stream.push_frame("denied-frame", unauthorized(stream.request_headers["X-Correlation-ID"])):
+            correlation = (contract.ZERO_CORRELATION if self.host == "dotnet" else stream.request_headers["X-Correlation-ID"])
+            if not stream.push_frame("denied-frame", unauthorized(correlation)):
                 continue
             if self.guarded_end == "data":
                 stream.push("after-denied-frame", revision, "guarded")
@@ -257,6 +258,7 @@ class FakeHost:
         return 200, ok()
 
     def snapshot(self, row, options, role, correlation):
+        snapshot_correlation = contract.ZERO_CORRELATION if self.host == "dotnet" else correlation
         if row == "secured":
             if role is None:
                 return 403, unauthorized(correlation)
@@ -269,8 +271,8 @@ class FakeHost:
         elif options.get("waitForFirstResult") == ["true"]:
             revision = self.live_revision
         else:
-            return 202, ok(isReady=False, correlationId=correlation)
-        return 200, observable_result(self.host, row, revision, correlation)
+            return 202, ok(isReady=False, correlationId=snapshot_correlation)
+        return 200, observable_result(self.host, row, revision, snapshot_correlation)
 
     def ranked(self, method, path, payload):
         dotnet = self.host == "dotnet"
@@ -675,7 +677,20 @@ class ContractTest(unittest.TestCase):
             body["correlationId"] = contract.CORRELATION
             return body
 
-        self.frame_mutation("second-frame", echo, r"stale divergence .*'second-frame', 'correlationId'", "dotnet")
+        for exchange in ("second-frame", "denied-frame"):
+            with self.subTest(exchange=exchange):
+                self.frame_mutation(exchange, echo, rf"stale divergence .*'{exchange}', 'correlationId'", "dotnet")
+
+    def test_dotnet_echoing_the_snapshot_correlation_makes_divergence_stale(self):
+        for exchange, row in (("snapshot-wait", "live"), ("authenticated-snapshot", "secured")):
+            def echo(fake, method, path, role, status, body):
+                if status == 200 and path == f"/api/conformance/{row}" + contract.WAIT_FOR_FIRST_RESULT:
+                    body = dict(body, correlationId=contract.CORRELATION)
+                return status, body
+
+            with self.subTest(exchange=exchange), \
+                    self.assertRaisesRegex(AssertionError, rf"stale divergence .*'{exchange}', 'correlationId'"):
+                self.run_contract(host="dotnet", tamper=echo)
 
     def test_dotnet_reporting_the_row_count_makes_total_divergence_stale(self):
         def counted(body):
