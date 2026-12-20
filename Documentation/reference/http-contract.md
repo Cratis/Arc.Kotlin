@@ -29,7 +29,7 @@ harness checks complete two-task snapshots, success flags and correlation UUIDs,
 and malformed-command validation classification without parser details. It preserves raw responses;
 it does not normalize them into claimed byte equality.
 
-Eleven paired cases follow, using corresponding conformance types on each host:
+Nineteen paired cases follow, using corresponding conformance types on each host, for 28 cases per host:
 
 - **Custom command validation:** a blank name on the validate route is rejected by an application validator with the same message.
 - **Validation rejection:** a rejected command does not execute; an accepted one executes once.
@@ -45,6 +45,24 @@ Eleven paired cases follow, using corresponding conformance types on each host:
 - **Temporal input rejection:** all three hosts reject the tested impossible date and unparseable instant. Only .NET
   accepts the tested offsetless instant in the UTC fixture. Kotlin and Java accept the tested ISO `Duration`, while
   .NET accepts the constant-format `TimeSpan` instead.
+- **Paged GET sorting:** the fixture checks complete, ordered rows and paging metadata, including a partial last page.
+  .NET ignores `sortBy` in the tested GET request; Kotlin and Java accept it as well as `sortby`.
+- **Paged and unpaged QUERY sorting:** the fixture checks a sorted second page and a sorted unpaged result.
+  For the latter, .NET reports zero total items while both JVM hosts report five.
+- **Out-of-range page:** page 9 returns an empty array with the original totals and counts as one execution.
+- **Rejected paging and sorting:** a negative page is rejected before execution on all three hosts, with
+  a `rule` error on .NET and `malformedRequest` on the JVM. Only .NET accepts the tested unknown GET sort
+  direction, treating it as ascending. An unknown QUERY sort field fails with a redacted 500 after execution.
+- **Observable SSE lifecycle:** a direct GET stream delivers a first frame, then a second frame after a command, and its
+  live-subscription gauge returns to zero after the client closes. .NET frames carry an all-zero correlation id and
+  zero total items; Kotlin and Java echo the request id and report one total item.
+- **Observable plain snapshot:** a source with no exposed current value answers plain GET with 202 and `isReady: false`.
+  `waitForFirstResult=true` returns the first row with 200 and leaves no live subscription.
+- **Observable emission guards:** the stream skips revision 1, delivers revision 2, then sends one unauthorized
+  frame and closes at revision 3. The JVM also guards the plain snapshot; Arc .NET 22.14.0 does not.
+- **Unauthorized observable subscribe:** anonymous direct SSE does not execute the query. Kotlin and Java send
+  one unauthorized frame and close; Arc .NET 22.14.0 returns 403 JSON instead. Anonymous plain HTTP is 403 on all
+  three hosts; an authenticated snapshot executes once and returns the row.
 
 A conformance ledger counts executions, so each case also proves whether the handler ran.
 
@@ -55,11 +73,12 @@ without executing either query. .NET (Arc 22.14.0) converts the non-numeric GET 
 that query (200). It answers the non-numeric QUERY paging request with a redacted error result, also at 400.
 
 This is selected task-board HTTP evidence, not a guarantee that all declarations or features match.
-The Java array and .NET plain enumerable queries do not count rows like the Kotlin iterable query,
-so their paging totals remain outside the common assertions. Framework-generated 404 bodies differ;
-only their status is compared. Valid paging requests, sorting, observable query lifecycle and database behavior
-remain outside this fixture, as do validation rules and authorization policies beyond the paired cases.
-Evidence: [CI run 50548854828](https://github.com/Cratis/Arc.Kotlin/actions/runs/50548854828).
+Paging totals are compared for the ranked query, not for the original task-board snapshots, where
+Java arrays and .NET plain enumerables do not count rows like Kotlin's iterable query.
+Framework-generated 404 bodies differ; only their status is compared. The WebSocket transport and
+database behavior remain outside this fixture, as do validation rules and authorization policies
+beyond the paired cases.
+The first 25 cases passed in [CI run 50559323790](https://github.com/Cratis/Arc.Kotlin/actions/runs/50559323790).
 See the [parity reference](parity.md).
 
 ## Correlation filter registration and ordering
@@ -152,11 +171,32 @@ controls are unchanged.
 
 ## Observable transport lifecycle on the JVM
 
+A plain HTTP snapshot returns 200 with the current value when the source exposes one, or 202 with
+`isReady: false` when it does not. `waitForFirstResult=true` waits for the first result rather than
+returning 202; `waitForFirstResultTimeout` can shorten the bounded wait. JVM emission guards apply to
+plain snapshots as well as SSE. A denied snapshot returns 403, while a denied emission on an open
+SSE stream yields a terminal unauthorized frame. The pinned Arc .NET 22.14.0 applies its emission
+guards on the SSE path, but not on plain HTTP snapshots.
+
+An anonymous direct SSE request for a protected query receives 200 `text/event-stream`, one
+unauthorized frame and EOF on the JVM. Arc .NET 22.14.0 authorizes before opening SSE and returns a
+403 JSON denial. Neither executes the query, and both echo the request correlation id in the denial.
+Successful snapshots and terminal emission-guard denials on the pinned .NET host instead use the
+all-zero id because the model-bound query context is unset after the pipeline returns. This context
+loss was fixed in Arc 22.23.0.
+
 Default observable emission guards reconstruct
 [bounded per-dispatch argument copies](../guides/queries.mdx#bound-emission-guard-arguments).
 Unsupported or uncopyable guarded arguments terminate with the existing unauthorized result before
 any guard executes; this is behavioral tightening, not a wire-schema change. No guards means no
 argument-copy validation. Query opening and result-data ownership are unchanged.
+
+In the HTTP conformance case, an SSE reader pauses during a bounded burst. The subscription stays
+open, and the reader catches up to the latest revision in strictly increasing order. Intermediate
+revisions may be skipped when a JVM source conflates updates (`ObservableState.kt:40-42`). The next
+frame carries a separately triggered sentinel revision, and the subscription is released after the
+reader closes. The case stays within the outbound buffer; overflow under real TCP backpressure is
+outside its scope (see the outbound overflow behavior below).
 
 When a direct producer completes, fails during opening, or emits an unauthorized terminal result,
 the transport stops accepting frames and cancels heartbeats, then writes already accepted frames in

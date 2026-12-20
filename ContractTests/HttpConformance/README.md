@@ -59,12 +59,17 @@ unchanged in `results.json`, including fields outside the shared assertions.
 
 ## Conformance cases and recorded divergences
 
-Cases 10–20 use corresponding types on each host: .NET in the `HttpConformance.Conformance`
+Cases 10–29 use corresponding types on each host: .NET in the `HttpConformance.Conformance`
 namespace of `DotNet/Program.cs`, and Kotlin and Java in each sample's `conformance` package. All three
 route to `/api/conformance/...`. A `ConformanceLedger` counts handler executions. The harness reads the
-anonymous `/api/conformance/ledger` probe before and after every conformance request, so it can tell a
-rejection from a handler that ran. [Proxy Contract CI run 50548854828](https://github.com/Cratis/Arc.Kotlin/actions/runs/50548854828)
-passed all 20 cases on each host.
+anonymous `/api/conformance/ledger` probe to distinguish rejection from execution and count live
+subscriptions. The suite has 29 cases per host; [Proxy Contract CI run 50559323790](https://github.com/Cratis/Arc.Kotlin/actions/runs/50559323790)
+passed the first 25 cases on each host.
+
+The ranked query serves GET and QUERY at `/api/conformance/ranked`. It returns a `List` on the JVM
+and an `IQueryable` on .NET. In each JVM sample, query method names must be distinct within the
+`conformance` package: the TypeScript proxy filename comes from the method name. `rankedRows` avoids
+colliding with the nullable query's `Rows.ts` even though the HTTP routes already differ.
 
 | Case | Requests | Common contract |
 | --- | --- | --- |
@@ -79,6 +84,18 @@ passed all 20 cases on each host.
 | null-query-fields | GET `/api/conformance/nullable` | 200, unchanged ledger. `full` has `note: "present"`, `count: 2`, and `day: "2026-03-04"`; `sparse` follows and omits those three fields. |
 | temporal-offset-wire | Schedule slots with a nonzero offset, a whole-second UTC value, and a nine-digit UTC fraction; omit `length` | 200 and one execution each. The echoed `at` values are `2026-03-04T03:06:07.1234567Z`, `2026-12-31T23:59:59Z`, and `2026-03-04T05:06:07.123456789Z`. The label and date are echoed; `length` is absent. |
 | temporal-input-rejection | Schedule slots with `2026-02-30`, an unparseable or offsetless instant, ISO duration `PT1H30M0.5S`, or constant-format `01:30:00.5` | Only the ISO duration succeeds: 200, one execution, and the same duration in `response.length`. The other requests return 400 `malformedRequest` without execution. |
+| paged-sorting-get | GET with `sortby`: title ascending, page 0 of size 2; rank descending, page 2 of size 2. Then GET with `sortBy`: rank descending, page 0 of size 3 | 200 and one execution each. Row IDs in order: `a,b`; `b`; `c,e,a`. All report 5 total items and respectively 3, 3, and 2 total pages. |
+| paged-sorting-query | QUERY ranked rows: title descending, page 1 of size 2; then rank ascending without paging | 200 and one execution each. The paged request returns `c,b` with 5 total items and 3 total pages. The unpaged request returns `b,d,a,e,c` with 5 total items and 0 total pages. |
+| out-of-range-page | GET ranked rows by ascending title, page 9 of size 2 | 200, an empty array, 5 total items, 3 total pages, and one execution. |
+| rejected-paging-sorting | GET page −1 with size 2; GET with `sortDirection=sideways`; QUERY sorting by `missing` | Both GETs return 400 `malformedRequest` without execution. The unknown field returns 500 with a redacted exception and no rows after one execution. |
+| observable-sse-lifecycle | Direct GET `/api/conformance/live` with `Accept: text/event-stream` and a request correlation id; `SetConformanceLive` with revision 1; client close | 200 `text/event-stream` with `no-cache` among the cache directives. First frame: one row `live` with revision 0, success flags, the request correlation id and 1 total item. The command (200, one execution) pushes a second frame with revision 1. A `live` gauge on the ledger probe is 1 while the stream is open and returns to 0 after the client closes. |
+| observable-plain-snapshot | Set `live` to revision 7; plain GET `/api/conformance/live` with and without `waitForFirstResult=true` | Without waiting: 202, `isReady: false`, authorized, no exceptions. With waiting: 200 with the `live` row at revision 7, success flags, the request correlation id and 1 total item. The live-subscription gauge returns to 0. |
+| observable-emission-guards | Direct GET SSE `/api/conformance/guarded`; publish revisions 1, 2 and 3; then plain GET with `waitForFirstResult=true` | SSE delivers revisions 0 and 2 but suppresses 1. Revision 3 produces a terminal unauthorized frame and EOF, and the live-subscription gauge returns to 0. The plain snapshot returns 403 unauthorized with no revision. |
+| observable-unauthorized-subscribe | Anonymous GET SSE and plain GET `/api/conformance/secured`; repeat the plain GET with a principal and `waitForFirstResult=true` | Anonymous SSE opens with 200, sends one unauthorized frame with the request correlation id, then ends. The plain anonymous GET is 403. Neither executes the query. The authenticated snapshot is 200 with `secured` at revision 0, the request correlation id and 1 total item, after one execution. |
+| observable-slow-consumer | Set live to 1000, GET SSE `/api/conformance/live`, read one frame, POST one 24-revision burst without reading, then catch up and send a sentinel | Gauge 1 while behind; delivered revisions strictly increase within 1001–1024 and end with 1024; the next frame is the sentinel 1025; gauge 0 after close. The delivered count is evidence only, because JVM sources conflate. |
+
+For ranked pages, the projection checks every returned row's `id`, `title`, and `rank` in order,
+plus `paging.page`, `paging.size`, `paging.totalItems`, and `paging.totalPages`.
 
 The principal uses the `x-ms-client-principal`, `-id` and `-name` headers, which the .NET
 Microsoft Identity Platform handler and the JVM sample principal factories all read. The JVM
@@ -110,6 +127,46 @@ Neither side is normalised.
   and echoes `2026-03-04T05:06:07+00:00`. The ISO duration returns 400 `malformedRequest` without
   execution. The constant-format `TimeSpan` succeeds and echoes `01:30:00.5000000`. Both successful
   requests execute the slot handler once.
+- **GET sort-key casing (.NET):** With `sortBy=rank`, .NET ignores the sort and returns `d,a,e` on
+  the tested first page. Kotlin and Java accept `sortBy` as well as `sortby` and return `c,e,a` for
+  that request.
+- **Unpaged sorted QUERY total (.NET):** All three hosts return `b,d,a,e,c`, but .NET reports
+  `paging.totalItems: 0` rather than 5.
+- **Negative GET page (.NET):** All three hosts return 400 without executing the query. .NET reports
+  reason `rule` with `Page number must be greater than or equal to 0`; Kotlin and Java report
+  `malformedRequest`.
+- **Unknown GET sort direction (.NET):** `sortDirection=sideways` is accepted as ascending. The query
+  executes once and returns `a,b,c,d,e` with all paging values zero. Kotlin and Java reject it before
+  execution.
+- **Successful SSE frame correlation id (.NET):** successful frames carry the all-zero correlation id. Kotlin and
+  Java echo the request's id. In .NET 22.14.0 `ClientObservableSSE.cs:44` creates a bare `QueryResult`.
+- **Observable frame total (.NET):** each one-row frame reports `paging.totalItems: 0`, because
+  `ClientObservableSSE.cs:85` never sets a total for a subject emission. Kotlin and Java report 1, the
+  emitted row count.
+- **Observable snapshot totals (.NET):** `snapshot-wait` and `authenticated-snapshot` report
+  `paging.totalItems: 0` because `ObservableQueryHttp.cs:150-160` uses the subject context's unset total.
+  Kotlin and Java report 1.
+- **Model-bound observable context (.NET):** in Arc 22.14.0, the async query pipeline's context does not
+  flow back to `QueryEndpointMapper.cs:136-141`. The plain and authenticated successful snapshots and
+  the terminal guard-denial frame carry the all-zero correlation id (`ObservableQueryHttp.cs:150-153`,
+  `ClientObservableSSE.cs:158`). Model-bound SSE guards see the name `[NotSet]` and empty arguments
+  (`ClientObservableSSE.cs:137-144`), so the fixture scopes its guard to emissions from the guarded source.
+  The missing context was fixed in Arc 22.23.0.
+- **Guarded snapshot (.NET):** the SSE path consults emission guards, but the plain HTTP snapshot path
+  in `ObservableQueryHandler.cs:155-162` does not. The guarded snapshot returns 200 success with revision 3
+  on .NET, not the 403 unauthorized result on Kotlin or Java.
+- **Anonymous subscribe (.NET):** `QueryEndpointMapper.cs:129-149` authorizes before selecting the SSE
+  transport, so the response is 403 `application/json` rather than 200 with an unauthorized SSE frame.
+  The pipeline denial carries the request correlation id on all three hosts.
+
+The standard-library SSE reader skips comment and non-`data` lines (Java sends a `: ping` comment),
+joins multi-line `data` fields, and fails with the exchange name after a 10-second frame wait or a
+frame over 1 MB. In the lifecycle case, after the client closes, the harness sends a command and reads
+the gauge, up to 20 seconds, then fails if it is not 0. The rounds needed are recorded, not compared:
+.NET reached 0 after one round in the passing run, Kotlin and Java after two. The successful streams'
+`Content-Type` and `Cache-Control` spelling differ by host (.NET `text/event-stream; charset=utf-8` and
+`no-cache`; JVM `text/event-stream;charset=UTF-8` and `no-cache, no-store`), so only the media type and
+the `no-cache` directive are compared.
 
 ## Deliberate limits
 
@@ -121,16 +178,17 @@ not equivalent validation-rule discovery or rejection-policy coverage.
 
 Do not conflate these observed differences with equality:
 
-- The Kotlin list query has iterable total counting; the Java array and the .NET plain enumerable have
-  no automatic count. Paging fields are retained but excluded from this common contract.
+- The original task-board snapshots do not compare paging totals: the Kotlin list counts rows, but
+  the Java array and .NET plain enumerable do not. The ranked fixture checks ordered rows and paging
+  metadata for the GET and QUERY requests above.
 - Framework-generated 404 bodies differ. Only their HTTP status is asserted.
 - Correlation IDs, task IDs, framework headers, JSON property order and local ports are not expected to
   be byte-identical. Relationships and relevant field contracts are asserted without rewriting bodies.
 
-Authentication schemes beyond the client-principal headers, validation-rule discovery, valid paging
-requests, sorting, observable query lifecycle, database behavior and cross-store atomicity are outside
-this slice. The .NET source review was at `03200c1c`
-(`v22.14.0-1-g03200c1c`); the package pin, not that local revision, identifies the executed binaries.
+Authentication schemes beyond the client-principal headers, validation-rule discovery, the WebSocket
+transport, database behavior, cross-store atomicity and outbound overflow under real TCP backpressure
+are outside this slice. The package pin, not any local .NET source checkout, identifies the executed
+binaries.
 
 ## Process and output safety
 

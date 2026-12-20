@@ -16,6 +16,9 @@ public final class ConformanceLedger {
     private final AtomicInteger note = new AtomicInteger();
     private final AtomicInteger defaulted = new AtomicInteger();
     private final AtomicInteger slot = new AtomicInteger();
+    private final AtomicInteger ranked = new AtomicInteger();
+    private final AtomicInteger live = new AtomicInteger();
+    private final AtomicInteger secured = new AtomicInteger();
 
     /** Records one executed {@link RegisterConformanceItem}. */
     public void register() {
@@ -52,6 +55,26 @@ public final class ConformanceLedger {
         slot.incrementAndGet();
     }
 
+    /** Records one executed {@link ConformanceRankedView} query. */
+    public void ranked() {
+        ranked.incrementAndGet();
+    }
+
+    /** Records one subscription to the live source starting. */
+    public void liveOpened() {
+        live.incrementAndGet();
+    }
+
+    /** Records one subscription to the live source ending. */
+    public void liveClosed() {
+        live.decrementAndGet();
+    }
+
+    /** Records one executed {@link ConformanceSecuredView} query. */
+    public void secured() {
+        secured.incrementAndGet();
+    }
+
     /**
      * Reads the current counters.
      *
@@ -59,6 +82,7 @@ public final class ConformanceLedger {
      */
     public ConformanceLedgerView snapshot() {
         return new ConformanceLedgerView(
-            register.get(), authenticated.get(), admin.get(), echo.get(), note.get(), defaulted.get(), slot.get());
+            register.get(), authenticated.get(), admin.get(), echo.get(), note.get(), defaulted.get(), slot.get(), ranked.get(),
+            live.get(), secured.get());
     }
 }
