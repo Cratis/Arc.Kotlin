@@ -3,6 +3,9 @@
 
 package io.cratis.arc.samples.javaspringboot.conformance;
 
+import io.cratis.arc.queries.ObservableQueryEmissionVerdict;
+import java.util.List;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.springframework.stereotype.Component;
 
@@ -19,6 +22,7 @@ public final class ConformanceLedger {
     private final AtomicInteger ranked = new AtomicInteger();
     private final AtomicInteger live = new AtomicInteger();
     private final AtomicInteger secured = new AtomicInteger();
+    private final ConcurrentLinkedQueue<ConformanceRevisionEvaluated> revisionsEvaluated = new ConcurrentLinkedQueue<>();
 
     /** Records one executed {@link RegisterConformanceItem}. */
     public void register() {
@@ -76,13 +80,28 @@ public final class ConformanceLedger {
     }
 
     /**
-     * Reads the current counters.
+     * Records the verdict for a guarded revision.
      *
-     * @return The counters.
+     * @param revision The evaluated revision.
+     * @param verdict The guard verdict.
+     */
+    public void revisionEvaluated(int revision, ObservableQueryEmissionVerdict verdict) {
+        var outcome = switch (verdict) {
+            case ALLOW -> "allow";
+            case SUPPRESS -> "suppress";
+            case DENY_AND_TERMINATE -> "deny";
+        };
+        revisionsEvaluated.add(new ConformanceRevisionEvaluated(revision, outcome));
+    }
+
+    /**
+     * Reads the current counters and guard verdicts.
+     *
+     * @return The counters and guard verdicts.
      */
     public ConformanceLedgerView snapshot() {
         return new ConformanceLedgerView(
             register.get(), authenticated.get(), admin.get(), echo.get(), note.get(), defaulted.get(), slot.get(), ranked.get(),
-            live.get(), secured.get());
+            live.get(), secured.get(), List.copyOf(revisionsEvaluated));
     }
 }

@@ -16,6 +16,7 @@ import re
 import socket
 import time
 from http.client import HTTPConnection
+from threading import Timer
 from urllib.error import HTTPError
 from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
 from urllib.parse import quote, urlparse
@@ -34,23 +35,38 @@ def urlopen(request, timeout):
 class HttpStream:
     """A server-sent event response read line by line; close() sends FIN at once."""
 
-    def __init__(self, connection, response):
+    def __init__(self, connection, response, sock):
         self.connection = connection
         self.response = response
+        self.sock = sock
         self.status = response.status
         self.headers = response.headers
 
-    def readline(self):
-        return self.response.readline(65536)
+    def readline(self, deadline):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError
+        # A socket timeout only bounds inactivity, not a buffered/chunked readline fed by a trickle.
+        timer = Timer(remaining, self.shutdown)
+        timer.daemon = True
+        timer.start()
+        try:
+            return self.response.readline(65536)
+        finally:
+            timer.cancel()
+            if time.monotonic() >= deadline:
+                raise TimeoutError from None
+
+    def shutdown(self):
+        try:
+            self.sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
 
     def close(self):
         try:
             self.response.close()
-            if self.connection.sock is not None:
-                try:
-                    self.connection.sock.shutdown(socket.SHUT_RDWR)
-                except OSError:
-                    pass
+            self.shutdown()
         finally:
             self.connection.close()
 
@@ -60,7 +76,9 @@ def open_stream(origin, path, headers, timeout):
     connection = HTTPConnection(parsed.hostname, parsed.port, timeout=timeout)
     try:
         connection.request("GET", path, headers=headers)
-        return HttpStream(connection, connection.getresponse())
+        # getresponse() may detach this socket for a Connection: close response.
+        sock = connection.sock
+        return HttpStream(connection, connection.getresponse(), sock)
     except BaseException:
         connection.close()
         raise
@@ -98,6 +116,7 @@ COUNTERS = ("register", "authenticated", "admin", "echo", "note", "defaulted", "
 RANKED = {"a": ("Aspen", 30), "b": ("Birch", 10), "c": ("Cedar", 50), "d": ("Dogwood", 20), "e": ("Elm", 40)}
 # The live gauge is not a counter: it rises while a subscription is open and falls when it ends.
 GAUGE = "live"
+REVISIONS_EVALUATED = "revisionsEvaluated"
 CORRELATION = "7f3c9a52-4b1e-4c6d-9a0e-5d2b8e1f3a47"
 ZERO_CORRELATION = "00000000-0000-0000-0000-000000000000"
 FRAME_TIMEOUT = 10
@@ -270,10 +289,13 @@ COMMON = {
     ("observable-emission-guards", "first-frame"): live_frame(0, "guarded"),
     ("observable-emission-guards", "gauge-open"): gauge(1),
     ("observable-emission-guards", "suppress-trigger"): trigger_accepted(),
+    ("observable-emission-guards", "revision-suppressed"): {REVISIONS_EVALUATED: [{"revision": 1, "verdict": "suppress"}]},
     ("observable-emission-guards", "allow-trigger"): trigger_accepted(),
     ("observable-emission-guards", "allowed-frame"): live_frame(2, "guarded"),
+    ("observable-emission-guards", "revision-allowed"): {REVISIONS_EVALUATED: [{"revision": 2, "verdict": "allow"}]},
     ("observable-emission-guards", "deny-trigger"): trigger_accepted(),
     ("observable-emission-guards", "denied-frame"): denied_frame(),
+    ("observable-emission-guards", "revision-denied"): {REVISIONS_EVALUATED: [{"revision": 3, "verdict": "deny"}]},
     ("observable-emission-guards", "stream-ended"): {"ended": True},
     ("observable-emission-guards", "gauge-closed"): gauge(0),
     ("observable-emission-guards", "guarded-snapshot"): {
@@ -619,9 +641,7 @@ def exercise(origin, exchanges, host, fired):
     def ledger(name, *, headers=None, with_exchange=False):
         exchange = send(name, "GET", "/api/conformance/ledger", headers=headers)
         data = success(exchange)["data"]
-        if not isinstance(data, dict) or sorted(data) != sorted((*COUNTERS, GAUGE)) or \
-                any(type(data[counter]) is not int for counter in (*COUNTERS, GAUGE)):
-            raise AssertionError(f"Ledger probe must return exactly the integer counters {COUNTERS!r} and {GAUGE!r}: {data!r}")
+        validate_ledger(data)
         return (data, exchange) if with_exchange else data
 
     def conformant(case, name, method, path, payload=None, headers=None):
@@ -747,7 +767,7 @@ def read_frame(stream, name, limit=FRAME_TIMEOUT):
         if time.monotonic() > deadline:
             raise AssertionError(f"{name}: no frame within {limit} s")
         try:
-            line = stream.readline()
+            line = stream.readline(deadline)
         except (TimeoutError, socket.timeout):
             raise AssertionError(f"{name}: no frame within {limit} s") from None
         if line == b"":
@@ -774,7 +794,7 @@ def lines_until_eof(stream, name, kind, limit):
     deadline = time.monotonic() + limit
     while time.monotonic() <= deadline:
         try:
-            line = stream.readline()
+            line = stream.readline(deadline)
         except (TimeoutError, socket.timeout):
             break
         if line == b"":
@@ -840,11 +860,25 @@ def observe_observable(exchange, fields):
     return observed
 
 
+def is_guard_evaluation(entry):
+    return (isinstance(entry, dict) and set(entry) == {"revision", "verdict"} and type(entry["revision"]) is int
+            and entry["verdict"] in ("allow", "suppress", "deny"))
+
+
+def validate_ledger(data):
+    if not isinstance(data, dict) or set(data) - {REVISIONS_EVALUATED} != {*COUNTERS, GAUGE} or \
+            any(type(data[counter]) is not int for counter in (*COUNTERS, GAUGE)):
+        raise AssertionError(f"Ledger probe must return exactly the integer counters {COUNTERS!r} and {GAUGE!r}: {data!r}")
+    evaluations = data.get(REVISIONS_EVALUATED)
+    if not isinstance(evaluations, list) or not all(is_guard_evaluation(entry) for entry in evaluations):
+        raise AssertionError(f"Ledger probe must return revision and verdict for each guard evaluation: {data!r}")
+
+
 def ledger_delta(before, after):
     return {counter: after[counter] - before[counter] for counter in COUNTERS}
 
 
-def poll_gauge(name, ledger, limit=POLL_LIMIT):
+def poll_ledger(name, ledger, ready, limit=POLL_LIMIT):
     """Polls the ledger without triggering new observable emissions."""
     rounds = 0
     deadline = time.monotonic() + limit
@@ -852,11 +886,15 @@ def poll_gauge(name, ledger, limit=POLL_LIMIT):
         rounds += 1
         data, exchange = ledger(f"{name}-poll-{rounds}", with_exchange=True)
         remaining = deadline - time.monotonic()
-        if data[GAUGE] == 0 or remaining <= 0:
+        if ready(data) or remaining <= 0:
             exchange["name"] = name
             exchange["rounds"] = rounds
             return data
         time.sleep(min(POLL_INTERVAL, remaining))
+
+
+def poll_gauge(name, ledger):
+    return poll_ledger(name, ledger, lambda data: data[GAUGE] == 0)
 
 
 def check_gauge(case, host, name, baseline, data, fired):
@@ -944,13 +982,24 @@ def exercise_emission_guards(origin, exchanges, host, fired, send, ledger):
             exchange = send(name, "POST", "/api/conformance/set-conformance-guarded", {"revision": revision}, headers=headers)
             check(case, host, name, observe(exchange, COMMON[(case, name)]), fired)
 
+        def verify_verdict(name, revision, limit=0):
+            def evaluations(data):
+                new_entries = data[REVISIONS_EVALUATED][len(baseline[REVISIONS_EVALUATED]):]
+                return [entry for entry in new_entries if entry["revision"] == revision]
+
+            data = poll_ledger(name, ledger, evaluations, limit)
+            check(case, host, name, {REVISIONS_EVALUATED: evaluations(data)}, fired)
+
         frame("first-frame")
         check_gauge(case, host, "gauge-open", baseline, ledger("gauge-open"), fired)
         trigger("suppress-trigger", 1)
+        verify_verdict("revision-suppressed", 1, limit=FRAME_TIMEOUT)
         trigger("allow-trigger", 2)
         frame("allowed-frame")
+        verify_verdict("revision-allowed", 2)
         trigger("deny-trigger", 3)
         frame("denied-frame")
+        verify_verdict("revision-denied", 3)
         ended = expect_end(stream, "stream-ended")
         record_stream_exchange(exchanges, stream, "stream-ended", path, stream_headers, ended=ended)
         check(case, host, "stream-ended", {"ended": ended}, fired)

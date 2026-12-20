@@ -81,7 +81,7 @@ public final class ConformanceGuardedSource {
      *
      * @param revision The revision to publish.
      */
-    public void set(int revision) {
+    public synchronized void set(int revision) {
         state.set(List.of(new ConformanceGuardedView("guarded", revision)));
     }
 }

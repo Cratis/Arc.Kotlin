@@ -21,10 +21,11 @@ public data class ConformanceLedgerView(
     public val slot: Int,
     public val ranked: Int,
     public val live: Int,
-    public val secured: Int
+    public val secured: Int,
+    public val revisionsEvaluated: List<ConformanceRevisionEvaluated>
 ) {
     public companion object {
-        /** Gets the current counters. */
+        /** Gets the current counters and guard verdicts. */
         @JvmStatic
         @Path("/api/conformance/ledger")
         public fun current(@FromServices ledger: ConformanceLedger): ConformanceLedgerView = ledger.snapshot()

@@ -25,7 +25,7 @@ public class ConformanceLiveSource(private val ledger: ConformanceLedger) {
     }
 
     /** Sets the revision and pushes it to every subscriber. */
-    public fun set(revision: Int) {
+    public fun set(revision: Int): Unit = synchronized(this) {
         state.value = listOf(ConformanceLiveView("live", revision))
     }
 }

@@ -16,6 +16,16 @@ import org.springframework.stereotype.Component;
 public final class ConformanceEmissionGuard implements GuardObservableQueryEmission {
     private static final int SUPPRESS_REVISION = 1;
     private static final int DENY_REVISION = 3;
+    private final ConformanceLedger ledger;
+
+    /**
+     * Initializes a guard that records its verdicts in the ledger.
+     *
+     * @param ledger The conformance ledger.
+     */
+    public ConformanceEmissionGuard(ConformanceLedger ledger) {
+        this.ledger = ledger;
+    }
 
     /** Checks the revision on the rendered guarded row, if present. */
     @Override
@@ -27,6 +37,7 @@ public final class ConformanceEmissionGuard implements GuardObservableQueryEmiss
                 case DENY_REVISION -> ObservableQueryEmissionVerdict.DENY_AND_TERMINATE;
                 default -> ObservableQueryEmissionVerdict.ALLOW;
             };
+            ledger.revisionEvaluated(row.revision(), verdict);
         }
         return CompletableFuture.completedFuture(verdict);
     }

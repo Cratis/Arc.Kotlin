@@ -5,8 +5,11 @@ import base64
 import copy
 import json
 import re
+import socket
+import time
 import unittest
 from collections import deque
+from threading import Event, Thread
 from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
@@ -85,7 +88,7 @@ class FakeStream:
         self.eof = False
         self.burst_leak = False
 
-    def readline(self):
+    def readline(self, deadline):
         if self.lines:
             return self.lines.popleft()
         if self.eof:
@@ -151,6 +154,7 @@ class FakeHost:
         self.replies = replies if replies is not None else exchanges()
         self.tamper = tamper
         self.ledger = {name: 0 for name in contract.COUNTERS}
+        self.revisions_evaluated = []
         self.requests = []
 
     def role(self, request):
@@ -163,7 +167,7 @@ class FakeHost:
         malformed = [{"severity": 3, "message": contract.MALFORMED_MESSAGE, "members": [], "reason": "malformedRequest"}]
         required = [{"severity": 3, "message": "A name is required.", "members": ["name"], "reason": "rule", "state": None}]
         if path == "/api/conformance/ledger":
-            return 200, ok(data=dict(self.ledger, live=self.live))
+            return 200, ok(data=dict(self.ledger, live=self.live, revisionsEvaluated=list(self.revisions_evaluated)))
         if path == "/api/conformance/set-conformance-live":
             return self.set_live(payload["revision"])
         if path == "/api/conformance/burst-conformance-live":
@@ -223,6 +227,7 @@ class FakeHost:
         if path == "/api/conformance/guarded":
             stream = FakeStream(self, 200, sse_headers, headers)
             self.guarded_streams.append(stream)
+            self.revisions_evaluated.append({"revision": self.guarded, "verdict": "allow"})
             stream.push("first-frame", self.guarded, "guarded")
         else:
             stream = FakeStream(self, self.stream.get("status", 200), self.stream.get("headers", sse_headers), headers)
@@ -268,6 +273,8 @@ class FakeHost:
     def set_guarded(self, revision):
         self.guarded = revision
         for stream in self.guarded_streams:
+            verdict = {1: "suppress", 3: "deny"}.get(revision, "allow")
+            self.revisions_evaluated.append({"revision": revision, "verdict": verdict})
             if revision == 1 and not self.deliver_suppressed:
                 continue
             if revision != 3:
@@ -292,6 +299,7 @@ class FakeHost:
             revision = 0
         elif row == "guarded":
             if self.guarded == 3 and self.host != "dotnet":
+                self.revisions_evaluated.append({"revision": self.guarded, "verdict": "deny"})
                 return 403, unauthorized(correlation)
             revision = self.guarded
         elif options.get("waitForFirstResult") == ["true"]:
@@ -485,7 +493,7 @@ class ContractTest(unittest.TestCase):
     def test_shared_success_contract_is_exact_and_keeps_raw_bodies(self):
         cases, evidence, requests = self.run_contract(exchanges())
         self.assertEqual(29, len(cases))
-        self.assertEqual(15 + 34 * 3 + 8 + 6 + 12 + 7 + 13, len(evidence))
+        self.assertEqual(15 + 34 * 3 + 8 + 6 + 15 + 7 + 13, len(evidence))
         self.assertEqual(7, sum(method == "QUERY" for method, _, _ in requests))
         for entry in evidence:
             if entry["body"]:
@@ -679,6 +687,36 @@ class ContractTest(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "first-frame: stream ended"):
             self.run_contract(stream={"eof": True}, tamper_frame=lambda fake, name, body: None)
 
+    def test_trickling_line_cannot_outlast_the_stream_deadline(self):
+        for read, error in ((contract.read_frame, "no frame within"), (contract.expect_end, "stream did not end")):
+            with self.subTest(read=read.__name__):
+                client, server = socket.socketpair()
+                stop = Event()
+
+                def trickle():
+                    try:
+                        until = time.monotonic() + 0.35
+                        while time.monotonic() < until and not stop.wait(0.005):
+                            server.sendall(b"x")
+                    except BrokenPipeError:
+                        pass
+                    finally:
+                        server.close()
+
+                with client, client.makefile("rb") as response_body:
+                    response = SimpleNamespace(status=200, headers={}, readline=response_body.readline)
+                    stream = contract.HttpStream(None, response, client)
+                    writer = Thread(target=trickle, daemon=True)
+                    writer.start()
+                    try:
+                        started = time.monotonic()
+                        with self.assertRaisesRegex(AssertionError, error):
+                            read(stream, "trickling-line", limit=0.05)
+                        self.assertLess(time.monotonic() - started, 0.25)
+                    finally:
+                        stop.set()
+                        writer.join()
+
     def test_frame_payload_mutations_fail(self):
         def stale(body):
             body["data"][0]["revision"] = 0
@@ -743,6 +781,46 @@ class ContractTest(unittest.TestCase):
     def test_gauge_above_one_while_open_fails(self):
         with self.assertRaisesRegex(AssertionError, r"unlisted divergence .*'gauge-open', 'live'"):
             self.run_contract(extra_live=1)
+
+    def test_allow_trigger_waits_until_the_suppression_is_observed(self):
+        deferred = False
+        suppression_observed = False
+
+        def delay_suppression(fake, method, path, role, status, body):
+            nonlocal deferred, suppression_observed
+            if path == "/api/conformance/ledger" and fake.guarded == 1:
+                if deferred:
+                    suppression_observed = True
+                else:
+                    body["data"]["revisionsEvaluated"] = [entry for entry in body["data"]["revisionsEvaluated"]
+                                                         if entry["revision"] != 1]
+                    deferred = True
+            if path == "/api/conformance/set-conformance-guarded" and fake.guarded == 2:
+                self.assertTrue(suppression_observed)
+            return status, body
+
+        with patch.object(contract.time, "sleep"):
+            self.run_contract(tamper=delay_suppression)
+
+    def test_guard_verdicts_are_required_even_when_the_frames_match(self):
+        for revision, verdict, exchange in (
+            (1, None, "revision-suppressed"),
+            (1, "allow", "revision-suppressed"),
+            (2, "deny", "revision-allowed"),
+            (3, "allow", "revision-denied"),
+        ):
+            def change_verdict(fake, method, path, role, status, body):
+                if path == "/api/conformance/ledger":
+                    body["data"]["revisionsEvaluated"] = [dict(entry, verdict=verdict) if entry["revision"] == revision else entry
+                                                         for entry in body["data"]["revisionsEvaluated"]
+                                                         if entry["revision"] != revision or verdict is not None]
+                return status, body
+
+            clock = [0.0]
+            fake_time = SimpleNamespace(monotonic=lambda: clock[0], sleep=lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+            with self.subTest(revision=revision, verdict=verdict), patch.object(contract, "time", fake_time), \
+                    self.assertRaisesRegex(AssertionError, rf"unlisted divergence .*'{exchange}'"):
+                self.run_contract(tamper=change_verdict)
 
     def test_suppressed_revision_must_not_be_delivered(self):
         with self.assertRaisesRegex(AssertionError, r"unlisted divergence .*'allowed-frame', 'data\[\]\.revision'"):

@@ -4,6 +4,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
+using System.Reactive.Linq;
 using System.Reactive.Subjects;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -270,46 +271,56 @@ namespace HttpConformance.Conformance
 
     public sealed class ConformanceGuardedSource(ConformanceLedger ledger)
     {
-        [ThreadStatic]
-        static bool _isEmitting;
-
+        static readonly AsyncLocal<int?> _emittingRevision = new();
         readonly BehaviorSubject<IEnumerable<ConformanceGuardedView>> _subject = new([new ConformanceGuardedView("guarded", 0)]);
-        public volatile int Revision;
 
-        public static bool IsEmitting => _isEmitting;
+        public static int? EmittingRevision => _emittingRevision.Value;
 
-        public ISubject<IEnumerable<ConformanceGuardedView>> Observe() => new CountingSubject<IEnumerable<ConformanceGuardedView>>(_subject, ledger);
-
-        public void Set(int revision)
+        public ISubject<IEnumerable<ConformanceGuardedView>> Observe()
         {
-            Revision = revision;
-            _isEmitting = true;
-            try
+            // The pinned guard context has no data; carry the emitted row's revision through its callback.
+            var scoped = Observable.Create<IEnumerable<ConformanceGuardedView>>(observer => _subject.Subscribe(rows =>
             {
-                _subject.OnNext([new ConformanceGuardedView("guarded", revision)]);
-            }
-            finally
-            {
-                _isEmitting = false;
-            }
+                var previous = _emittingRevision.Value;
+                _emittingRevision.Value = rows.Single().Revision;
+                try
+                {
+                    observer.OnNext(rows);
+                }
+                finally
+                {
+                    _emittingRevision.Value = previous;
+                }
+            }, observer.OnError, observer.OnCompleted));
+            var subject = Subject.Create<IEnumerable<ConformanceGuardedView>>(_subject, scoped);
+            return new CountingSubject<IEnumerable<ConformanceGuardedView>>(subject, ledger);
         }
+
+        public void Set(int revision) => _subject.OnNext([new ConformanceGuardedView("guarded", revision)]);
     }
 
-    public sealed class ConformanceEmissionGuard(ConformanceGuardedSource source) : IGuardObservableQueryEmission
+    public sealed class ConformanceEmissionGuard(ConformanceLedger ledger) : IGuardObservableQueryEmission
     {
         const int SuppressRevision = 1;
         const int DenyRevision = 3;
 
         // Arc 22.14.0 gives guards the query name "[NotSet]" for model-bound SSE queries.
-        public Task<ObservableQueryEmissionVerdict> Guard(ObservableQueryEmissionContext context) => Task.FromResult(
-            ConformanceGuardedSource.IsEmitting
-                ? source.Revision switch
-                {
-                    SuppressRevision => ObservableQueryEmissionVerdict.Suppress,
-                    DenyRevision => ObservableQueryEmissionVerdict.DenyAndTerminate,
-                    _ => ObservableQueryEmissionVerdict.Allow
-                }
-                : ObservableQueryEmissionVerdict.Allow);
+        public Task<ObservableQueryEmissionVerdict> Guard(ObservableQueryEmissionContext context)
+        {
+            if (ConformanceGuardedSource.EmittingRevision is not int revision)
+            {
+                return Task.FromResult(ObservableQueryEmissionVerdict.Allow);
+            }
+
+            var verdict = revision switch
+            {
+                SuppressRevision => ObservableQueryEmissionVerdict.Suppress,
+                DenyRevision => ObservableQueryEmissionVerdict.DenyAndTerminate,
+                _ => ObservableQueryEmissionVerdict.Allow
+            };
+            ledger.RevisionEvaluated(revision, verdict);
+            return Task.FromResult(verdict);
+        }
     }
 
     [ReadModel]
@@ -351,9 +362,13 @@ namespace HttpConformance.Conformance
         }
     }
 
+    public record RevisionEvaluated(int Revision, string Verdict);
+
     [ReadModel]
     [AllowAnonymous]
-    public record ConformanceLedgerView(int Register, int Authenticated, int Admin, int Echo, int Note, int Defaulted, int Slot, int Ranked, int Live, int Secured)
+    public record ConformanceLedgerView(
+        int Register, int Authenticated, int Admin, int Echo, int Note, int Defaulted, int Slot, int Ranked, int Live, int Secured,
+        IReadOnlyList<RevisionEvaluated> RevisionsEvaluated)
     {
         [Cratis.Arc.Queries.ModelBound.Path("/api/conformance/ledger")]
         public static ConformanceLedgerView Current([FromServices] ConformanceLedger ledger) => ledger.Snapshot();
@@ -383,6 +398,7 @@ namespace HttpConformance.Conformance
         int _ranked;
         int _live;
         int _secured;
+        readonly ConcurrentQueue<RevisionEvaluated> _revisionsEvaluated = new();
 
         public void Register() => Interlocked.Increment(ref _register);
         public void Authenticated() => Interlocked.Increment(ref _authenticated);
@@ -395,9 +411,15 @@ namespace HttpConformance.Conformance
         public void LiveOpened() => Interlocked.Increment(ref _live);
         public void LiveClosed() => Interlocked.Decrement(ref _live);
         public void Secured() => Interlocked.Increment(ref _secured);
+        public void RevisionEvaluated(int revision, ObservableQueryEmissionVerdict verdict) => _revisionsEvaluated.Enqueue(new(revision, verdict switch
+        {
+            ObservableQueryEmissionVerdict.Suppress => "suppress",
+            ObservableQueryEmissionVerdict.DenyAndTerminate => "deny",
+            _ => "allow"
+        }));
         public ConformanceLedgerView Snapshot() => new(
             Volatile.Read(ref _register), Volatile.Read(ref _authenticated), Volatile.Read(ref _admin), Volatile.Read(ref _echo),
             Volatile.Read(ref _note), Volatile.Read(ref _defaulted), Volatile.Read(ref _slot), Volatile.Read(ref _ranked),
-            Volatile.Read(ref _live), Volatile.Read(ref _secured));
+            Volatile.Read(ref _live), Volatile.Read(ref _secured), _revisionsEvaluated.ToArray());
     }
 }
