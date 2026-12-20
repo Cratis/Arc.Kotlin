@@ -10,15 +10,18 @@ import org.springframework.stereotype.Component
 
 /** Suppresses or denies the marked guarded conformance revisions and allows every other emission. */
 @Component
-public class ConformanceEmissionGuard : BlockingObservableQueryEmissionGuard {
+public class ConformanceEmissionGuard(private val ledger: ConformanceLedger) : BlockingObservableQueryEmissionGuard {
     /** Checks the revision on the rendered guarded row, if present. */
     override fun guardBlocking(context: ObservableQueryEmissionContext): ObservableQueryEmissionVerdict {
         val row = (context.data as? List<*>)?.firstOrNull() as? ConformanceGuardedView
-        return when (row?.revision) {
+        val revision = row?.revision ?: return ObservableQueryEmissionVerdict.ALLOW
+        val verdict = when (revision) {
             SUPPRESS_REVISION -> ObservableQueryEmissionVerdict.SUPPRESS
             DENY_REVISION -> ObservableQueryEmissionVerdict.DENY_AND_TERMINATE
             else -> ObservableQueryEmissionVerdict.ALLOW
         }
+        ledger.revisionEvaluated(revision, verdict)
+        return verdict
     }
 
     private companion object {
