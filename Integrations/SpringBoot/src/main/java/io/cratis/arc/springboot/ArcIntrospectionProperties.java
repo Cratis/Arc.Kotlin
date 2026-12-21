@@ -31,10 +31,8 @@ public final class ArcIntrospectionProperties {
             roles = null;
             return;
         }
-        var names = Arrays.stream(value.split(",", -1)).map(String::strip).toList();
-        if (names.contains("")) {
-            throw new IllegalArgumentException("Introspection roles must be a comma-separated list of nonempty roles.");
-        }
-        roles = String.join(",", names);
+        var names = Arrays.asList(value.split(",", -1));
+        ConfiguredRoleNames.validate("cratis.arc.introspection.roles", names);
+        roles = String.join(",", names.stream().map(String::strip).toList());
     }
 }
