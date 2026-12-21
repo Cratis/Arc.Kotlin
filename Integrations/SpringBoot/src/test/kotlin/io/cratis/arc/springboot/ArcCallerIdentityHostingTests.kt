@@ -68,6 +68,7 @@ import tools.jackson.databind.ObjectMapper
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = [
         "cratis.arc.observable-queries.keep-alive-interval=200ms",
+        "cratis.arc.observable-queries.single-request-subscribe=true",
         "cratis.arc.tenancy.resolvers=development",
         "cratis.arc.tenancy.fixed-tenant-id=caller-tenant"
     ]
@@ -375,6 +376,38 @@ internal class ArcCallerIdentityHostingTests {
         assertEquals(setOf("count"), CallerFixture.argumentKeys.single())
     }
 
+    @Test
+    fun `single-request SSE refuses a caller without identity before rehearsal and typed decoding`() {
+        val path = initialSsePath(""""QueryName":"io.cratis.Nothing.missing","page":{"bad":true}""")
+        val response = http.send(
+            HttpRequest.newBuilder(httpUri(path)).header("X-Cratis-Expected-Rehearsal", "preview").GET().build(),
+            HttpResponse.BodyHandlers.ofString()
+        )
+
+        assertEquals(403, response.statusCode(), response.body())
+        assertFalse(objectMapper.readTree(response.body()).path("isAuthorized").booleanValue())
+        assertEquals(0, CallerFixture.invocations.get())
+    }
+
+    @Test
+    fun `single-request SSE keeps rejected credentials terminal`() {
+        val response = get(initialSsePath(""""page":{"bad":true}"""), REJECTED)
+
+        assertEquals(401, response.statusCode(), response.body())
+        assertEquals(0, CallerFixture.invocations.get())
+    }
+
+    @Test
+    fun `single-request SSE serves the authenticated identity after Connected and discards spoofed arguments`() {
+        val path = initialSsePath(""""arguments":{"count":1,"CALLERID":{"nested":1},"callerName":"spoofed"}""")
+        openSse(FULL, path).body().bufferedReader().use { reader ->
+            assertEquals("Connected", readSseMessage(reader).path("type").stringValue())
+            val result = generateSequence { readSseMessage(reader) }.take(40).first { it.path("type").stringValue() == "QueryResult" }
+            assertEquals("authenticated-id|pref", result.path("payload").path("data").path(0).path("value").stringValue())
+            assertEquals(setOf("count"), CallerFixture.argumentKeys.single())
+        }
+    }
+
     // helpers
 
     private fun get(path: String, authorization: String? = null): HttpResponse<String> {
@@ -383,8 +416,8 @@ internal class ArcCallerIdentityHostingTests {
         return http.send(builder.GET().build(), HttpResponse.BodyHandlers.ofString())
     }
 
-    private fun openSse(authorization: String?): HttpResponse<java.io.InputStream> {
-        val builder = HttpRequest.newBuilder(httpUri(SSE_ROUTE)).header("Accept", "text/event-stream")
+    private fun openSse(authorization: String?, path: String = SSE_ROUTE): HttpResponse<java.io.InputStream> {
+        val builder = HttpRequest.newBuilder(httpUri(path)).header("Accept", "text/event-stream")
         if (authorization != null) builder.header("Authorization", authorization)
         val response = http.sendAsync(builder.GET().build(), HttpResponse.BodyHandlers.ofInputStream()).get(5, TimeUnit.SECONDS)
         assertEquals(200, response.statusCode())
@@ -492,11 +525,17 @@ internal class ArcCallerIdentityHostingTests {
         const val HTTP_ROUTE = "/api/fixtures/caller-http"
         const val PROTECTED_ROUTE = "/api/fixtures/caller-protected"
         const val OBSERVABLE_ROUTE = "/api/fixtures/caller-observable"
-        const val OBSERVABLE_NAME = "io.cratis.arc.springboot.CallerFixture.observe"
         const val HUB_WS_ROUTE = "/.cratis/queries/ws"
-        const val SSE_ROUTE = "/.cratis/queries/sse"
         const val SSE_SUBSCRIBE_ROUTE = "/.cratis/queries/sse/subscribe"
     }
+}
+
+private const val OBSERVABLE_NAME = "io.cratis.arc.springboot.CallerFixture.observe"
+private const val SSE_ROUTE = "/.cratis/queries/sse"
+
+private fun initialSsePath(requestFields: String): String {
+    val json = """{"queryId":"q","revision":1,"request":{$requestFields,"queryName":"$OBSERVABLE_NAME","transferMode":"full"}}"""
+    return "$SSE_ROUTE?subscribe=${base64Url(json)}"
 }
 
 private class CallerFixture : ArcArtifactModule(
@@ -554,6 +593,7 @@ private class CallerPerformer(name: String, path: String, private val observable
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = [
         "cratis.arc.observable-queries.maximum-connections=1",
+        "cratis.arc.observable-queries.single-request-subscribe=true",
         "cratis.arc.tenancy.resolvers=development",
         "cratis.arc.tenancy.fixed-tenant-id=caller-tenant"
     ]
@@ -572,12 +612,13 @@ internal class ArcCallerIdentitySaturatedHostingTests {
     fun `an anonymous caller is refused with 403 rather than 503 while the connections are full`() {
         held.add(
             http.send(
-                HttpRequest.newBuilder(URI.create("http://127.0.0.1:$port/.cratis/queries/sse")).header("Accept", "text/event-stream")
+                HttpRequest.newBuilder(URI.create("http://127.0.0.1:$port$SSE_ROUTE")).header("Accept", "text/event-stream")
                     .header("Authorization", "Bearer full").GET().build(),
                 HttpResponse.BodyHandlers.ofInputStream()
             )
         )
         val sse = request("/api/fixtures/caller-observable", "text/event-stream")
+        val initialSse = request(initialSsePath(""""page":{"bad":true}"""), "text/event-stream")
         val handshake = runCatching {
             http.newWebSocketBuilder()
                 .buildAsync(URI.create("ws://127.0.0.1:$port/api/fixtures/caller-observable"), object : WebSocket.Listener {})
@@ -586,6 +627,7 @@ internal class ArcCallerIdentitySaturatedHostingTests {
         val rejected = generateSequence(handshake) { it.cause }.filterIsInstance<java.net.http.WebSocketHandshakeException>().first()
 
         assertEquals(403, sse.statusCode(), sse.body())
+        assertEquals(403, initialSse.statusCode(), initialSse.body())
         assertEquals(403, rejected.response.statusCode())
     }
 

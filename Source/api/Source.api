@@ -1424,6 +1424,10 @@ public final class io/cratis/arc/commands/CommandProvidedValues$Companion {
 	public final fun of ([Ljava/lang/Object;)Lio/cratis/arc/commands/CommandProvidedValues;
 }
 
+public abstract interface class io/cratis/arc/commands/CommandResponsePreflight {
+	public abstract fun refusal (Lio/cratis/arc/commands/CommandContext;Ljava/util/List;)Ljava/lang/String;
+}
+
 public abstract interface class io/cratis/arc/commands/CommandResponseValueHandler {
 	public abstract fun canHandle (Lio/cratis/arc/commands/CommandContext;Ljava/lang/Object;)Z
 	public abstract fun handle (Lio/cratis/arc/commands/CommandContext;Ljava/lang/Object;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -1478,6 +1482,8 @@ public final class io/cratis/arc/commands/DefaultCommandPipeline : io/cratis/arc
 	public fun <init> (Lio/cratis/arc/commands/CommandHandlerRegistry;Ljava/lang/Iterable;Ljava/lang/Iterable;Ljava/lang/Iterable;Ljava/lang/Iterable;)V
 	public fun <init> (Lio/cratis/arc/commands/CommandHandlerRegistry;Ljava/lang/Iterable;Ljava/lang/Iterable;Ljava/lang/Iterable;Ljava/lang/Iterable;Ljava/time/Duration;)V
 	public synthetic fun <init> (Lio/cratis/arc/commands/CommandHandlerRegistry;Ljava/lang/Iterable;Ljava/lang/Iterable;Ljava/lang/Iterable;Ljava/lang/Iterable;Ljava/time/Duration;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lio/cratis/arc/commands/CommandHandlerRegistry;Ljava/lang/Iterable;Ljava/lang/Iterable;Ljava/lang/Iterable;Ljava/lang/Iterable;Ljava/time/Duration;Ljava/lang/Iterable;)V
+	public synthetic fun <init> (Lio/cratis/arc/commands/CommandHandlerRegistry;Ljava/lang/Iterable;Ljava/lang/Iterable;Ljava/lang/Iterable;Ljava/lang/Iterable;Ljava/time/Duration;Ljava/lang/Iterable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun execute (Ljava/lang/Object;Lio/cratis/arc/commands/CommandExecutionOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun getExecutionScopeCompletionTimeout ()Ljava/time/Duration;
 	public fun validate (Ljava/lang/Object;Lio/cratis/arc/commands/CommandExecutionOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -1607,12 +1613,14 @@ public final class io/cratis/arc/identity/IdentityConstants {
 
 public final class io/cratis/arc/identity/IdentityDetails {
 	public fun <init> (ZLjava/lang/Object;)V
+	public fun <init> (ZLjava/lang/Object;Ljava/util/List;)V
 	public final fun component1 ()Z
 	public final fun component2 ()Ljava/lang/Object;
 	public final fun copy (ZLjava/lang/Object;)Lio/cratis/arc/identity/IdentityDetails;
 	public static synthetic fun copy$default (Lio/cratis/arc/identity/IdentityDetails;ZLjava/lang/Object;ILjava/lang/Object;)Lio/cratis/arc/identity/IdentityDetails;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getDetails ()Ljava/lang/Object;
+	public final fun getRoles ()Ljava/util/List;
 	public fun hashCode ()I
 	public final fun isUserAuthorized ()Z
 	public fun toString ()Ljava/lang/String;

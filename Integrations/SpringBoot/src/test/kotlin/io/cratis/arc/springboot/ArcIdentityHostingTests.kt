@@ -5,6 +5,7 @@ package io.cratis.arc.springboot
 
 import tools.jackson.databind.ObjectMapper
 import io.cratis.arc.artifacts.ArcArtifactModule
+import io.cratis.arc.authorization.ArcPrincipal
 import io.cratis.arc.identity.IdentityDetails
 import io.cratis.arc.identity.IdentityDetailsProvider
 import io.cratis.arc.identity.IdentityProviderContext
@@ -26,13 +27,17 @@ import org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoCon
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Bean
+import org.springframework.http.MediaType
+import org.springframework.mock.web.MockCookie
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
 import org.springframework.security.core.authority.SimpleGrantedAuthority
 import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.MvcResult
 import org.springframework.test.web.servlet.ResultActions
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.content
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.request
@@ -53,6 +58,7 @@ internal class ArcIdentityHostingTests {
     @BeforeEach
     fun resetProvider() {
         capturedContext.set(null)
+        capturedPrincipal.set(null)
     }
 
     @Test
@@ -104,6 +110,42 @@ internal class ArcIdentityHostingTests {
     }
 
     @Test
+    fun `provider roles reach the identity projection but cannot authorize a command or query`() {
+        val principal = ClaimsPrincipal("Ada", mapOf(DISPLAY_ROLES_CLAIM to listOf("a", "A", "B", " \t")))
+        val authorities = listOf("ROLE_Z", "ROLE_a", "ROLE_", "ROLE_Z").map(::SimpleGrantedAuthority)
+        val authentication = UsernamePasswordAuthenticationToken.authenticated(principal, "unused", authorities)
+
+        val result = execute(get(IDENTITY_ROUTE).principal(authentication)).andExpect(status().isOk).andReturn()
+        val cookie = result.identityCookie()
+
+        assertIdentityProjectionRoles(objectMapper, result, listOf("A", "B", "Z", "a"))
+        assertEquals(authorities, authentication.authorities.toList())
+        assertEquals(setOf("Z", "a", ""), requireNotNull(capturedPrincipal.get()).roles)
+
+        val command = post("/api/fixtures/secured-command").contentType(MediaType.APPLICATION_JSON)
+            .content("""{"value":"protected"}""")
+        val query = get("/api/fixtures/secured-query")
+        for (operation in listOf(command, query)) {
+            execute(operation.principal(authentication).cookie(cookie))
+                .andExpect(status().isForbidden)
+                .andExpect(jsonPath("$.isAuthorized").value(false))
+        }
+    }
+
+    @Test
+    fun `identity roles use dotnet whitespace and utf16 ordering without trimming`() {
+        val principal = ClaimsPrincipal(
+            "Ada",
+            mapOf(DISPLAY_ROLES_CLAIM to listOf("\u0085", " \u00a0\u2028", " B ", "\u001c", "\uE000", "\uD800\uDC00"))
+        )
+        val result = execute(get(IDENTITY_ROUTE).principal(authentication(principal)))
+            .andExpect(status().isOk)
+            .andReturn()
+
+        assertIdentityProjectionRoles(objectMapper, result, listOf("\u001c", " B ", "admin", "\uD800\uDC00", "\uE000"))
+    }
+
+    @Test
     fun `anonymous identity is rejected without a cookie`() {
         mockMvc.perform(get(IDENTITY_ROUTE))
             .andExpect(request().asyncStarted())
@@ -116,7 +158,7 @@ internal class ArcIdentityHostingTests {
 
     @Test
     fun `provider authorization rejection returns forbidden without a cookie`() {
-        val authentication = authentication(ClaimsPrincipal("blocked", mapOf("sub" to "blocked-id")))
+        val authentication = authentication(ClaimsPrincipal("blocked", mapOf(DISPLAY_ROLES_CLAIM to listOf("B"))))
         execute(get(IDENTITY_ROUTE).principal(authentication))
             .andExpect(status().isForbidden)
             .andExpect { result -> assertNull(result.response.getHeader("Set-Cookie")) }
@@ -176,7 +218,8 @@ internal class ArcIdentityHostingTests {
             capturedContext.set(context)
             return IdentityDetails(
                 context.name != "blocked",
-                Details(context.name, 7, listOf("one"), null)
+                Details(context.name, 7, listOf("one"), null),
+                context.claims.filter { it.type == DISPLAY_ROLES_CLAIM }.map { it.value },
             )
         }
     }
@@ -185,7 +228,15 @@ internal class ArcIdentityHostingTests {
     @EnableAutoConfiguration(exclude = [ServletWebSecurityAutoConfiguration::class, UserDetailsServiceAutoConfiguration::class])
     class Application {
         @Bean
-        fun emptyArtifactModule(): ArcArtifactModule = object : ArcArtifactModule(emptyList(), emptyList()) {}
+        fun artifactModule(): ArcArtifactModule = JavaFixtureArcArtifactModule(listOf("B"))
+
+        @Bean
+        fun capturingPrincipalFactory(): ArcPrincipalFactory {
+            val springSecurity = SpringSecurityArcPrincipalFactory()
+            return ArcPrincipalFactory { request, requiredRoles ->
+                springSecurity.create(request, requiredRoles).also(capturedPrincipal::set)
+            }
+        }
 
         @Bean
         fun identityDetailsProvider(): IdentityDetailsProvider<Details> = TestIdentityDetailsProvider()
@@ -194,6 +245,17 @@ internal class ArcIdentityHostingTests {
     private companion object {
         const val IDENTITY_ROUTE = "/.cratis/me"
         const val SCHEMA_ROUTE = "/.cratis/identity-details/schema"
+        const val DISPLAY_ROLES_CLAIM = "displayRoles"
         val capturedContext = AtomicReference<IdentityProviderContext?>()
+        val capturedPrincipal = AtomicReference<ArcPrincipal?>()
     }
 }
+
+internal fun assertIdentityProjectionRoles(objectMapper: ObjectMapper, result: MvcResult, expected: List<String>) {
+    val body = objectMapper.readTree(result.response.contentAsByteArray)
+    val cookie = objectMapper.readTree(Base64.getDecoder().decode(result.identityCookie().value))
+    assertEquals(expected, body.path("roles").values().map { it.stringValue() })
+    assertEquals(expected, cookie.path("roles").values().map { it.stringValue() })
+}
+
+private fun MvcResult.identityCookie(): MockCookie = MockCookie.parse(requireNotNull(response.getHeader("Set-Cookie")))

@@ -111,7 +111,8 @@ public class ArcWebAutoConfiguration {
         handlers: CommandHandlerRegistry,
         queryPerformers: QueryPerformerRegistry,
         coroutineScope: ArcApplicationCoroutineScope,
-        properties: ArcProperties
+        properties: ArcProperties,
+        objectMapper: ObjectMapper
     ): FilterRegistrationBean<ArcAuthenticationFilter> = FilterRegistrationBean(
         ArcAuthenticationFilter(
             authentication,
@@ -119,7 +120,8 @@ public class ArcWebAutoConfiguration {
             handlers,
             queryPerformers,
             coroutineScope,
-            properties
+            properties,
+            objectMapper
         )
     ).also { registration ->
         registration.setName("arcAuthenticationFilter")

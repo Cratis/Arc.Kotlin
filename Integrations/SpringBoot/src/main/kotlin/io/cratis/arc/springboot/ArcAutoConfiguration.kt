@@ -34,6 +34,7 @@ import io.cratis.arc.commands.CommandFilter
 import io.cratis.arc.commands.CommandHandlerRegistry
 import io.cratis.arc.commands.CommandContextValuesProvider
 import io.cratis.arc.commands.CommandPipeline
+import io.cratis.arc.commands.CommandResponsePreflight
 import io.cratis.arc.commands.CommandResponseValueHandler
 import io.cratis.arc.commands.CommandValidator
 import io.cratis.arc.commands.ConcurrentCommandHandlerRegistry
@@ -138,6 +139,9 @@ public class ArcAutoConfiguration {
     // Resolve lazily at the existing factory to preserve its published descriptor and mapper authority/backoff.
     @Autowired
     private var emissionGuardMapper: ObjectProvider<tools.jackson.databind.ObjectMapper>? = null
+
+    @Autowired
+    private var responsePreflights: ObjectProvider<CommandResponsePreflight>? = null
 
     /**
      * Verifies that the build-time endpoint options recorded by the Arc Gradle plugin match the
@@ -394,7 +398,8 @@ public class ArcAutoConfiguration {
         scopes.orderedStream().toList(),
         responseHandlers.orderedStream().toList(),
         contextValuesProviders.orderedStream().toList(),
-        properties.commandScopeCompletionTimeout
+        properties.commandScopeCompletionTimeout,
+        responsePreflights?.orderedStream()?.toList().orEmpty()
     )
 
     /** Java-friendly asynchronous facade over the command pipeline. */

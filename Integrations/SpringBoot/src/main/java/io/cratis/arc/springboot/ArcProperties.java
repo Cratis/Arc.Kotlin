@@ -275,6 +275,7 @@ public final class ArcProperties {
         private int maximumInboundMessageSize = 65536;
         private int overloadRetryAfterSeconds = 5;
         private boolean webSocketEnabled = true;
+        private boolean singleRequestSubscribe;
         private List<String> allowedOrigins = List.of();
 
         /** Gets the default maximum wait for an observable HTTP snapshot. */
@@ -375,7 +376,17 @@ public final class ArcProperties {
             webSocketEnabled = value;
         }
 
-        /** Gets the browser origins allowed to open an observable-query WebSocket; empty means same-origin only. */
+        /** Gets whether an SSE hub GET may start a subscription. Off by default. */
+        public boolean isSingleRequestSubscribe() {
+            return singleRequestSubscribe;
+        }
+
+        /** Sets whether a trusted SSE hub GET may start a subscription without a separate POST. */
+        public void setSingleRequestSubscribe(boolean value) {
+            singleRequestSubscribe = value;
+        }
+
+        /** Gets the additional browser origins allowed for WebSockets and opt-in SSE GET subscriptions. */
         public List<String> getAllowedOrigins() {
             return allowedOrigins;
         }

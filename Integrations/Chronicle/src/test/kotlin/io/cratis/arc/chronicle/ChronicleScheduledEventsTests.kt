@@ -5,13 +5,18 @@ package io.cratis.arc.chronicle
 
 import io.cratis.arc.artifacts.Command
 import io.cratis.arc.authorization.ArcPrincipal
+import io.cratis.arc.chronicle.springboot.ChronicleArcAutoConfiguration
 import io.cratis.arc.commands.CommandContext
 import io.cratis.arc.commands.CommandExecutionOptions
 import io.cratis.arc.commands.CommandHandler
+import io.cratis.arc.commands.CommandHandlerRegistry
+import io.cratis.arc.commands.CommandPipeline
+import io.cratis.arc.commands.CommandResponseValues
 import io.cratis.arc.commands.ConcurrentCommandHandlerRegistry
 import io.cratis.arc.commands.DefaultCommandPipeline
 import io.cratis.arc.commands.ServiceResolver
 import io.cratis.arc.metadata.CommandDescriptor
+import io.cratis.arc.springboot.ArcAutoConfiguration
 import io.cratis.chronicle.IEventStore
 import io.cratis.chronicle.eventSequences.AppendError
 import io.cratis.chronicle.eventSequences.AppendManyWithSchedulesResult
@@ -24,6 +29,7 @@ import io.cratis.chronicle.eventSequences.ScheduleAppendStatus
 import io.cratis.chronicle.eventSequences.ScheduledEvent
 import io.cratis.chronicle.eventSequences.concurrency.ConcurrencyScope
 import io.cratis.chronicle.events.EventType
+import io.mockk.Called
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -36,6 +42,10 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
+import org.springframework.boot.autoconfigure.AutoConfigurations
+import org.springframework.boot.test.context.runner.ApplicationContextRunner
 
 internal class ChronicleScheduledEventsTests {
     private val due = Instant.parse("2026-12-15T10:00:00Z")
@@ -132,18 +142,80 @@ internal class ChronicleScheduledEventsTests {
         coVerify(exactly = 0) { fixture.eventLog.appendManyWithSchedules(any<List<EventForEventSourceId>>(), any<List<ScheduledEvent>>(), any<Map<String, ConcurrencyScope>>(), any<UUID>()) }
     }
 
-    private fun fixture(command: TestCommand): Fixture {
+    @ParameterizedTest
+    @EnumSource(KeyedReturn::class)
+    fun `a keyed event fails the command without writing events or schedules`(shape: KeyedReturn) = runBlocking {
+        val keyed = granted().copy(idempotencyKey = "request-1")
+        val unkeyedSchedule = EventsWithSchedules.of(listOf(granted()), listOf(expiry()))
+        val response = when (shape) {
+            KeyedReturn.Single -> keyed
+            KeyedReturn.MixedList -> listOf(TrialGranted(14), keyed)
+            KeyedReturn.ScopedBatch -> EventsWithConcurrencyScopes.builder()
+                .event(keyed).expectedSequenceNumber(keyed.eventSourceId, 0).build()
+            KeyedReturn.SchedulingBatch -> EventsWithSchedules.of(listOf(keyed), listOf(expiry()))
+            KeyedReturn.ScheduledEvent -> EventsWithSchedules.of(listOf(granted()), listOf(expiry().copy(event = keyed)))
+            KeyedReturn.Aggregate -> CommandResponseValues.of(unkeyedSchedule, keyed)
+            KeyedReturn.Pair -> unkeyedSchedule to keyed
+            KeyedReturn.Triple -> Triple(unkeyedSchedule, "client response", keyed)
+        }
+        val command = TestCommand("vessel-1", response)
+        val fixture = fixture(command, transactional = false)
+
+        val result = fixture.pipeline.execute(command, fixture.options())
+
+        assertFalse(result.isSuccess)
+        assertTrue(result.hasExceptions)
+        coVerify { fixture.eventLog wasNot Called }
+    }
+
+    @Test
+    fun `Spring rejects a keyed return before resolving a store to stage an earlier schedule`() {
+        val resolver = mockk<TenantEventStoreResolver>()
+        val response = CommandResponseValues.of(
+            EventsWithSchedules.of(listOf(granted()), listOf(expiry())),
+            granted().copy(idempotencyKey = "request-1")
+        )
+        val command = TestCommand("vessel-1", response)
+        val registry = ConcurrentCommandHandlerRegistry().also { it.register(TestCommandHandler(command)) }
+        ApplicationContextRunner()
+            .withConfiguration(AutoConfigurations.of(ArcAutoConfiguration::class.java, ChronicleArcAutoConfiguration::class.java))
+            .withBean(CommandHandlerRegistry::class.java, { registry })
+            .withBean(TenantEventStoreResolver::class.java, { resolver })
+            .run { context ->
+                val pipeline = context.getBean(CommandPipeline::class.java)
+                val principal = ArcPrincipal(name = "caller", isAuthenticated = true)
+                val options = CommandExecutionOptions(UUID.randomUUID(), principal, EmptyServiceResolver)
+
+                val result = runBlocking { pipeline.execute(command, options) }
+
+                assertTrue(result.isAuthorized)
+                assertFalse(result.isSuccess)
+                assertTrue(result.hasExceptions)
+                io.mockk.verify(exactly = 0) { resolver.resolve(any()) }
+            }
+    }
+
+    enum class KeyedReturn {
+        Single, MixedList, ScopedBatch, SchedulingBatch, ScheduledEvent, Aggregate, Pair, Triple
+    }
+
+    private fun fixture(command: TestCommand, transactional: Boolean = true): Fixture {
         val eventLog = emptyEventLog()
         val eventStore = mockk<IEventStore>()
         every { eventStore.namespace } returns "default"
         every { eventStore.eventLog } returns eventLog
         val registry = ConcurrentCommandHandlerRegistry().also { it.register(TestCommandHandler(command)) }
-        val transactions = ChronicleCommandTransaction()
-        val handler = EventsWithSchedulesCommandResponseValueHandler(tenantEventStoreResolver(eventStore), transactions)
+        val transactions = if (transactional) ChronicleCommandTransaction() else null
+        val resolver = tenantEventStoreResolver(eventStore)
         val pipeline = DefaultCommandPipeline(
             registry,
-            executionScopes = listOf(ChronicleCommandExecutionScope(transactions)),
-            responseValueHandlers = listOf(handler)
+            executionScopes = listOfNotNull(transactions?.let(::ChronicleCommandExecutionScope)),
+            responseValueHandlers = listOf(
+                EventsWithSchedulesCommandResponseValueHandler(resolver, transactions),
+                EventsWithConcurrencyScopesCommandResponseValueHandler(resolver, transactions),
+                ChronicleCommandResponseValueHandler(resolver, registry, transactions)
+            ),
+            responsePreflights = listOf(ChronicleCommandResponsePreflight())
         )
         return Fixture(eventLog, pipeline)
     }

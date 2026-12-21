@@ -100,8 +100,9 @@ All properties use the `cratis.arc` prefix.
 | `observable-queries.outbound-buffer-capacity` | `64` | Pending outbound frames per connection before fail-closed cleanup. |
 | `observable-queries.maximum-inbound-message-size` | `65536` | Maximum WebSocket text message size in bytes. |
 | `observable-queries.overload-retry-after-seconds` | `5` | `Retry-After` value on 503/429 overload responses. |
+| `observable-queries.single-request-subscribe` | `false` | Allows a trusted GET to open the SSE hub and start a query in one request. |
 | `observable-queries.web-socket-enabled` | `true` | Registers WebSocket routes when Spring WebSocket is on the classpath. |
-| `observable-queries.allowed-origins` | _(empty)_ | Browser origins allowed to open an observable-query WebSocket. Empty means same-origin only. |
+| `observable-queries.allowed-origins` | _(empty)_ | Additional browser origins allowed for observable-query WebSockets and opt-in SSE GET subscriptions. Empty adds no cross-origin access. |
 
 :::caution[A dev server needs its origin named]
 Spring answers a cross-origin WebSocket handshake with `403`, and a browser reports that as a socket
@@ -150,7 +151,7 @@ Correlation identifiers are observation context, baggage, and logging values, no
 
 The [TypeScript proxy options reference](typescript-proxy-options.md) compares each option with the Arc .NET generator.
 
-The plugin applies Kotlin/JVM `2.4.20` and KSP `2.3.14` (KSP2), targets JDK 17, and treats Kotlin and Java warnings as errors. Use Gradle 8.14.4, the repository's wrapper baseline. See the [compiler compatibility notes](../get-started/index.md#compiler-compatibility) before retaining older consumer compiler or runtime pins. `generateArcProxies` depends on main classes, KSP, and resources, and `build` depends on it. Use the standard active JDK selection through `JAVA_HOME` and `PATH`; the repository requires no machine-specific absolute JDK path.
+The plugin applies Kotlin/JVM `2.4.20` and KSP `2.3.15` (KSP2), targets JDK 17, and treats Kotlin and Java warnings as errors. Use Gradle 8.14.6, the repository's wrapper baseline. See the [compiler compatibility notes](../get-started/index.md#compiler-compatibility) before retaining older consumer compiler or runtime pins. `generateArcProxies` depends on main classes, KSP, and resources, and `build` depends on it. Use the standard active JDK selection through `JAVA_HOME` and `PATH`; the repository requires no machine-specific absolute JDK path.
 
 ### Build and verification evidence
 

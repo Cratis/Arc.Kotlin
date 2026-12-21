@@ -35,6 +35,7 @@ import org.springframework.web.servlet.HandlerExecutionChain
 import org.springframework.web.servlet.handler.SimpleUrlHandlerMapping
 import org.springframework.web.util.ServletRequestPathUtils
 import org.springframework.web.util.UrlPathHelper
+import tools.jackson.databind.ObjectMapper
 
 /** The direct lookup key used by Spring MVC's parsed-path handler mappings. */
 internal fun PathContainer.springLookupPath(): String = UrlPathHelper.defaultInstance.removeSemicolonContent(value())
@@ -59,9 +60,10 @@ internal class ArcAuthenticationFilter(
     private val commandHandlers: CommandHandlerRegistry,
     private val queryPerformers: QueryPerformerRegistry,
     private val coroutineScope: ArcApplicationCoroutineScope,
-    private val properties: ArcProperties
+    private val properties: ArcProperties,
+    objectMapper: ObjectMapper
 ) : Filter {
-    private val endpointMatcher = ArcAuthenticationEndpointMatcher(commandHandlers, queryPerformers, properties)
+    private val endpointMatcher = ArcAuthenticationEndpointMatcher(commandHandlers, queryPerformers, properties, objectMapper)
 
     override fun doFilter(request: ServletRequest, response: ServletResponse, chain: FilterChain) {
         val httpRequest = request as? HttpServletRequest ?: return chain.doFilter(request, response)
@@ -201,12 +203,27 @@ internal class ArcAuthenticationFilter(
 private class ArcAuthenticationEndpointMatcher(
     private val commandHandlers: CommandHandlerRegistry,
     private val queryPerformers: QueryPerformerRegistry,
-    private val properties: ArcProperties
+    private val properties: ArcProperties,
+    private val objectMapper: ObjectMapper
 ) {
     @Volatile
     private var cache: RouteCache? = null
 
-    fun endpoint(request: HttpServletRequest): AuthenticationEndpoint? = routes().endpoint(request)
+    fun endpoint(request: HttpServletRequest): AuthenticationEndpoint? {
+        val endpoint = routes().endpoint(request) ?: return null
+        if (!endpoint.initialSseSubscription) return endpoint
+        val query = initialSseCallerIdentityQuery(request) ?: return endpoint
+        return endpoint.copy(allowAnonymous = false, callerIdentityQuery = query)
+    }
+
+    private fun initialSseCallerIdentityQuery(request: HttpServletRequest): QueryDescriptor? {
+        val settings = properties.observableQueries
+        if (!settings.isSingleRequestSubscribe) return null
+        val values = request.getParameterValues(INITIAL_SSE_SUBSCRIPTION_PARAMETER) ?: return null
+        if (!request.trustsInitialSubscription(settings.allowedOrigins) || values.exceedsInitialSubscriptionLimit()) return null
+        return objectMapper.readInitialSseSubscriptionTree(values.joinToString(","))
+            ?.initialSseCallerIdentityPerformer(queryPerformers)?.descriptor
+    }
 
     private fun routes(): AuthenticationRouteMapping {
         val commandVersion = commandHandlers.version
@@ -235,7 +252,7 @@ private class ArcAuthenticationEndpointMatcher(
             RouteKey("GET", SELECTABLE_REHEARSALS_ROUTE) to authenticated,
             RouteKey("GET", AVAILABILITY_MODEL_ROUTE) to connectionAnonymous,
             RouteKey("GET", OBSERVABLE_QUERY_WS_ROUTE) to connectionAnonymous,
-            RouteKey("GET", OBSERVABLE_QUERY_SSE_ROUTE) to connectionAnonymous,
+            RouteKey("GET", OBSERVABLE_QUERY_SSE_ROUTE) to connectionAnonymous.copy(initialSseSubscription = true),
             RouteKey("POST", OBSERVABLE_QUERY_SSE_SUBSCRIBE_ROUTE) to connectionAnonymous,
             RouteKey("POST", OBSERVABLE_QUERY_SSE_UNSUBSCRIBE_ROUTE) to connectionAnonymous
         )
@@ -324,7 +341,8 @@ private class ArcAuthenticationEndpointMatcher(
 private data class AuthenticationEndpoint(
     val allowAnonymous: Boolean,
     val literalAnonymous: Boolean,
-    val callerIdentityQuery: QueryDescriptor? = null
+    val callerIdentityQuery: QueryDescriptor? = null,
+    val initialSseSubscription: Boolean = false
 )
 
 private const val AUTHENTICATION_DISPATCHED_ATTRIBUTE = "io.cratis.arc.springboot.authentication.dispatched"

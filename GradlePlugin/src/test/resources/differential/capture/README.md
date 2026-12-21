@@ -141,6 +141,38 @@ the seven-file fixture in one change. Never recompute the receipt from a snapsho
 hashes just to clear the gate. The receipt/checker/tests themselves are not generator inputs, avoiding
 a self-referential hash while keeping every source actually used to produce proxies bound.
 
+## CI reproducibility check
+
+The opt-in `capture` job in `.github/workflows/proxy-contract-ci.yml` (manual dispatch only) runs on
+`ubuntu-latest` and `macos-latest`. Per platform it runs the harness tests and the offline baseline
+check, then captures twice. Each capture runs in a freshly created workspace with its own
+`AI_WORK_OUTPUT`, its own output path and its own `HOME`, so it also gets its own NuGet package cache.
+The two captures are then compared:
+
+```bash
+python3 -B verify_baseline.py --compare /absolute/.ai-work/run-1/capture /absolute/.ai-work/run-2/capture
+```
+
+The comparison verifies each capture in full, as for a candidate receipt. It then requires both
+captures' normalized bytes to equal the reviewed `baseline-receipt.json`, and every pin, input and
+provenance field (SDK, runtimes, tool archive, platform, `dotnet` executable hash, input hashes) to
+be equal between the runs. Raw bytes are reported but not required to match, because they carry
+wall-clock timestamps. CI never regenerates or promotes the reviewed fixtures: a mismatch fails the
+job, and both capture trees are uploaded as 7-day artifacts either way.
+
+Evidence: the jobs first succeeded on CI, as a single Linux capture, in
+[run 35985380637](https://github.com/Cratis/Arc.Kotlin/actions/runs/35985380637). The artifacts of a run
+expire. A green run shows that the capture executed on a hosted runner at that time. It is not an
+attestation: the hashes in a receipt or manifest cannot prove where or whether an execution happened.
+
+Platform limits:
+
+- macOS publishes with `renamex_np` and `RENAME_EXCL`.
+- Linux publishes with `renameat2` and `RENAME_NOREPLACE`, which needs glibc 2.28 or later. On CI,
+  `ARC_CAPTURE_REQUIRE_LINUX=1` makes the Linux-only test fail instead of skip when that is missing.
+- Every other host, including Linux without `renameat2`, is refused before anything is published.
+- Staging and destination must be on the same filesystem.
+
 ## Harness tests
 
 ```bash
@@ -150,7 +182,9 @@ ai-work-lifecycle --repo "$PWD" run-task capture-tests -- \
 
 Tests cover checksum corruption (including extracted cache bytes), exact normalization and index
 syntax, malformed headers, unsafe destinations, runtime resolution, tool archive traversal,
-subprocess/IO failures, publication races, and rehashed normalized-file tampering. They use only
+subprocess/IO failures and deadlines, publication refusal of existing, empty, manually placed and
+symlinked destinations (including ones raced in after validation, refused by the kernel's no-replace
+rename), unsupported hosts, the two-capture comparison, and rehashed normalized-file tampering. They use only
 Python's standard library and lifecycle-owned temporary directories; no .NET installation is needed
 for these unit tests. The additional `test_baseline.py` cases run automatically before
 `:GradlePlugin:test`; the standalone capture-harness tests still run through the explicit command above.

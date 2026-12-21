@@ -68,6 +68,33 @@ Choose snapshots or delta updates for a subscription; see [transfer modes](obser
 
 Authorization, caller arguments, principal, and tenant are captured independently for every accepted subscription. An unauthorized result is terminal.
 
+## Open an SSE stream and subscribe in one request
+
+Set `cratis.arc.observable-queries.single-request-subscribe=true` to enable
+`GET /.cratis/queries/sse?subscribe=<base64url>`. Encode the UTF-8 JSON POST subscribe payload without
+`connectionId`: include `queryId`, `request`, and the optional `revision`. The query uses the GET's
+caller, tenant and rehearsal context and the normal subscription authorization. The server sends
+`Connected` with `supportsSingleRequestSubscribe: true` before any result or `Unauthorized` frame.
+Closing the stream cancels its subscriptions.
+
+The Arc TypeScript client uses `POST /.cratis/queries/sse/subscribe` when the `Connected` frame omits
+the capability. If a GET with `subscribe` fails before `Connected`, the client retries the stream
+without `subscribe`. The one-request form removes the need for instance affinity at startup, but
+legacy POST subscribe and other control requests still have to reach the stream's owning instance.
+
+Without an `Origin` header, a GET with `Sec-Fetch-Site: same-site` (for example, from a sibling
+subdomain) is accepted, as in .NET Arc. A `cross-site` token in any `Sec-Fetch-Site` value rejects
+an Origin-less GET.
+
+With Spring's `ForwardedHeaderFilter` or native forwarding, the servlet's `isSecure` reflects the
+forwarded scheme, but Arc still compares `Origin` with the raw `Host` header. If your proxy rewrites
+`Host`, list the public origin in `cratis.arc.observable-queries.allowed-origins` so requests with
+that `Origin` do not fail with 403.
+
+Do not include secrets in subscription arguments sent this way. Base64url only encodes the payload;
+request URLs may be logged by browsers, proxies and servers. See the
+[SSE HTTP contract](../reference/http-contract.md#single-request-sse-subscribe) for the origin gate and limits.
+
 ## Extend result processing
 
 The following extension points customize result processing; they are not another step in declaring the query.

@@ -1,3 +1,5 @@
+First, read the shared rules at `.cratis/ai/rules/general.md` from the repository root.
+
 # Arc.Kotlin — project context
 
 The JVM implementation of Arc for Kotlin and Java applications hosted by
