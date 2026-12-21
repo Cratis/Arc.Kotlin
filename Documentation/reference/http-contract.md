@@ -78,7 +78,7 @@ Java arrays and .NET plain enumerables do not count rows like Kotlin's iterable 
 Framework-generated 404 bodies differ; only their status is compared. The WebSocket transport and
 database behavior remain outside this fixture, as do validation rules and authorization policies
 beyond the paired cases.
-All 29 cases passed on each host in [CI run 50590170765](https://github.com/Cratis/Arc.Kotlin/actions/runs/50590170765).
+All 29 cases passed on each host in CI run 50590170765.
 See the [parity reference](parity.md).
 
 ## Correlation filter registration and ordering

@@ -313,6 +313,7 @@ public final class io/cratis/arc/springboot/ArcRehearsalAttributes {
 public class io/cratis/arc/springboot/ArcRehearsalConfiguration {
 	public fun <init> ()V
 	public fun arcAudit (Lorg/springframework/beans/factory/ObjectProvider;)Lio/cratis/arc/auditing/Audit;
+	public fun arcDeprecatedSwitchingSettingsReport (Lio/cratis/arc/springboot/ArcProperties;)Lorg/springframework/beans/factory/SmartInitializingSingleton;
 	public fun arcRehearsalAuditing (Lio/cratis/arc/auditing/Audit;Lorg/springframework/beans/factory/ObjectProvider;)Lio/cratis/arc/auditing/RehearsalAuditing;
 	public fun arcRehearsalConfiguration (Lorg/springframework/core/env/Environment;Lio/cratis/arc/rehearsals/Rehearsals;)Lio/cratis/arc/springboot/rehearsals/RehearsalConfiguration;
 	public fun arcRehearsalConfigurationReport (Lio/cratis/arc/springboot/rehearsals/RehearsalConfiguration;)Lorg/springframework/context/ApplicationListener;
@@ -328,10 +329,16 @@ public abstract interface class io/cratis/arc/springboot/ArcRehearsalProofVerifi
 
 public final class io/cratis/arc/springboot/ArcSwitchingProperties {
 	public fun <init> ()V
+	public fun getOverridePermission ()Ljava/lang/String;
+	public fun getOverrideRoles ()Ljava/util/List;
+	public fun getRehearsalRoles ()Ljava/util/List;
 	public fun isAllowRehearsalSwitching ()Z
 	public fun isAllowTenantSwitching ()Z
 	public fun setAllowRehearsalSwitching (Z)V
 	public fun setAllowTenantSwitching (Z)V
+	public fun setOverridePermission (Ljava/lang/String;)V
+	public fun setOverrideRoles (Ljava/util/List;)V
+	public fun setRehearsalRoles (Ljava/util/List;)V
 	public fun toOptions ()Lio/cratis/arc/switching/SwitchingOptions;
 }
 

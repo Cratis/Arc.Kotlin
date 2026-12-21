@@ -20,6 +20,7 @@ import io.cratis.arc.rehearsals.RehearsalDefinition;
 import io.cratis.arc.rehearsals.RehearsalHeaders;
 import io.cratis.arc.rehearsals.RehearsalRequest;
 import io.cratis.arc.rehearsals.RehearsalResolver;
+import io.cratis.arc.rehearsals.RehearsalRoleEvidence;
 import io.cratis.arc.rehearsals.RehearsalTrust;
 import io.cratis.arc.rehearsals.Rehearsals;
 import io.cratis.arc.switching.AvailabilityOverridePermission;
@@ -33,8 +34,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import kotlin.coroutines.CoroutineContext;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class RehearsalsJavaConformanceTest {
@@ -77,6 +80,15 @@ final class RehearsalsJavaConformanceTest {
         assertEquals(AvailabilityOverridePermission.Narrow, staging.getOverrides().getPermission());
         assertEquals("RehearsalUsers", staging.getOverrides().getGates().getPolicy());
         assertEquals("not-available", RehearsalAccess.NotAvailable.getWireName());
+    }
+
+    @Test
+    @SuppressWarnings("deprecation")
+    void principalBoundEvidenceCanReplaceLegacyEvidenceInAJavaCoroutineContext() {
+        CoroutineContext legacy = new RehearsalRoleEvidence(List.of("Tester"));
+        var bound = new RehearsalRoleEvidence(new ArcPrincipal("ada", true), List.of("Tester"));
+
+        assertSame(bound, legacy.plus(bound).get(RehearsalRoleEvidence.Key));
     }
 
     @Test
