@@ -25,6 +25,7 @@ import io.cratis.arc.queries.QueryPerformer
 import io.cratis.arc.queries.QueryTransportType
 import io.cratis.arc.results.QueryResult
 import java.io.BufferedReader
+import java.io.ByteArrayInputStream
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -48,6 +49,8 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
+import org.springframework.mock.web.MockHttpServletRequest
+import org.springframework.mock.web.MockHttpServletResponse
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.SpringBootConfiguration
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration
@@ -67,6 +70,7 @@ import tools.jackson.databind.ObjectMapper
     classes = [ArcCallerIdentityHostingTests.Application::class],
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = [
+        "cratis.arc.endpoints.include-query-name-in-route=false",
         "cratis.arc.observable-queries.keep-alive-interval=200ms",
         "cratis.arc.observable-queries.single-request-subscribe=true",
         "cratis.arc.tenancy.resolvers=development",
@@ -79,6 +83,9 @@ internal class ArcCallerIdentityHostingTests {
 
     @Autowired
     lateinit var objectMapper: ObjectMapper
+
+    @Autowired
+    lateinit var transport: ArcObservableQueryTransport
 
     private val http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(5)).build()
     private val sockets = mutableListOf<WebSocket>()
@@ -268,6 +275,14 @@ internal class ArcCallerIdentityHostingTests {
         assertEquals(setOf("count"), CallerFixture.argumentKeys.single())
     }
 
+    @Test
+    fun `direct WebSocket authenticates on a mixed namespace route when query names are omitted`() {
+        val socket = openSocket("/api/mixed/observe-mixed?count=1", FULL)
+
+        val data = socket.await { it.path("type").stringValue() == "Data" }
+        assertEquals("authenticated-id|pref", data.path("data").path("data").path(0).path("value").stringValue())
+    }
+
     // Observable: WebSocket hub and SSE subscribe
 
     @Test
@@ -319,6 +334,48 @@ internal class ArcCallerIdentityHostingTests {
 
         assertEquals("Unauthorized", answer.path("type").stringValue(), answer.toString())
         assertEquals(0, CallerFixture.invocations.get())
+    }
+
+    @Test
+    fun `SSE subscribe refuses an anonymous caller with 403 before a rehearsal mismatch`() {
+        val stream = openSse(null)
+        val connection = readSseMessage(stream.body().bufferedReader()).path("payload").stringValue()
+        val body = subscribeBody(connection, "q", """{"count":1}""")
+        val response = http.send(
+            HttpRequest.newBuilder(httpUri(SSE_SUBSCRIBE_ROUTE)).header("Content-Type", "application/json")
+                .header("X-Cratis-Expected-Rehearsal", "another-rehearsal")
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build(),
+            HttpResponse.BodyHandlers.ofString()
+        )
+
+        assertEquals(403, response.statusCode(), response.body())
+    }
+
+    @Test
+    fun `SSE subscribe refuses an anonymous caller with 403 before checking for an unknown connection`() {
+        val request = MockHttpServletRequest("POST", SSE_SUBSCRIBE_ROUTE).apply {
+            contentType = "application/json"
+            setContent(subscribeBody("missing", "q", """{"count":1}""").toByteArray())
+        }
+        val response = MockHttpServletResponse()
+
+        transport.sseSubscribeHandler().handleRequest(request, response)
+
+        assertEquals(403, response.status)
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `SSE subscribe limits the body whether or not it has a content length`(chunked: Boolean) {
+        val content = (subscribeBody("missing", "q", """{"count":1}""") + " ".repeat(1024 * 1024)).toByteArray()
+        val body = if (chunked) HttpRequest.BodyPublishers.ofInputStream { ByteArrayInputStream(content) }
+        else HttpRequest.BodyPublishers.ofByteArray(content)
+        val response = http.send(
+            HttpRequest.newBuilder(httpUri(SSE_SUBSCRIBE_ROUTE)).header("Content-Type", "application/json").POST(body).build(),
+            HttpResponse.BodyHandlers.ofString()
+        )
+
+        assertEquals(413, response.statusCode(), response.body())
     }
 
     @Test
@@ -543,7 +600,9 @@ private class CallerFixture : ArcArtifactModule(
     listOf(
         CallerPerformer("http", "/api/fixtures/caller-http", observable = false),
         CallerPerformer("observe", "/api/fixtures/caller-observable", observable = true),
-        CallerPerformer("protectedHttp", "/api/fixtures/caller-protected", observable = false, anonymous = false)
+        CallerPerformer("protectedHttp", "/api/fixtures/caller-protected", observable = false, anonymous = false),
+        CallerPerformer("observeMixed", null, observable = true, namespace = "mixed"),
+        CallerPerformer("get", null, observable = false, namespace = "mixed")
     )
 ) {
     companion object {
@@ -554,7 +613,13 @@ private class CallerFixture : ArcArtifactModule(
     }
 }
 
-private class CallerPerformer(name: String, path: String, private val observable: Boolean, anonymous: Boolean = true) : QueryPerformer {
+private class CallerPerformer(
+    name: String,
+    path: String?,
+    private val observable: Boolean,
+    anonymous: Boolean = true,
+    namespace: String = "fixtures"
+) : QueryPerformer {
     override val fullyQualifiedName = FullyQualifiedQueryName("io.cratis.arc.springboot.CallerFixture.$name")
     override val descriptor = QueryDescriptor(
         name,
@@ -567,7 +632,7 @@ private class CallerPerformer(name: String, path: String, private val observable
         ),
         routeOptions = RouteOptions(path),
         fullyQualifiedName = fullyQualifiedName.value,
-        location = listOf("fixtures"),
+        location = listOf(namespace),
         authorization = AuthorizationMetadata(anonymous, null, emptyList(), emptyList()),
         explicitPath = path,
         queryHttpMethod = if (observable) QueryHttpMethodType.GET else QueryHttpMethodType.AUTO,
