@@ -3,6 +3,8 @@
 
 package io.cratis.arc.springboot
 
+import io.cratis.arc.authorization.InternalArcAuthorizationApi
+import io.cratis.arc.authorization.ReservedRoleNames
 import jakarta.servlet.http.HttpServletRequest
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
@@ -79,12 +81,16 @@ public class ArcPlatformAuthenticationConverter(private val trust: ArcPlatformId
             claims[ROLE].orEmpty().forEach { roles.add(text(it)) }
             require(roles.size <= MAX_ROLES)
             if (platformRoles.isNotEmpty()) claims.getOrPut(ROLE, ::arrayListOf).addAll(platformRoles)
-            return PlatformAuthentication(name, claims, roles)
+            // Reserved names grant nothing in Arc, so they must not reach Spring authorities either.
+            return PlatformAuthentication(name, claims, grantableRoles(roles))
         } catch (_: Exception) {
             // Deliberately discard parser causes, offsets, headers and trust-policy exception messages.
             throw BadCredentialsException("Invalid platform identity.")
         }
     }
+
+    @OptIn(InternalArcAuthorizationApi::class)
+    private fun grantableRoles(roles: Set<String>): Set<String> = roles.filterNotTo(linkedSetOf(), ReservedRoleNames::isReserved)
 
     private fun requiredString(node: JsonNode, field: String): String = string(requireNotNull(node.get(field)))
 
