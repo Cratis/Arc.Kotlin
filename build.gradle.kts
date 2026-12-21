@@ -148,10 +148,11 @@ subprojects {
 apply(from = "gradle/verification/spring-boundary.gradle.kts")
 
 apiValidation {
-    // The host bridge crosses the Source/Spring Boot module boundary but is not a consumer API.
+    // Host bridges cross the Source/Spring Boot module boundary but are not consumer APIs.
     val localizationMarker = "io.cratis.arc.localization.InternalArcLocalizationApi"
-    nonPublicMarkers.add(localizationMarker)
-    ignoredClasses.add(localizationMarker)
+    val authorizationMarker = "io.cratis.arc.authorization.InternalArcAuthorizationApi"
+    nonPublicMarkers.addAll(listOf(localizationMarker, authorizationMarker))
+    ignoredClasses.addAll(listOf(localizationMarker, authorizationMarker))
     ignoredProjects.addAll(listOf("ContractTests", "Samples", "Kotlin", "Java"))
 }
 

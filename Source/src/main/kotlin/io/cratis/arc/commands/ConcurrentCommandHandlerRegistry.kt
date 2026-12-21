@@ -15,8 +15,10 @@ public class ConcurrentCommandHandlerRegistry : CommandHandlerRegistry {
         get() = registryVersion.get()
 
     override fun register(handler: CommandHandler) {
-        val existing = handlers.putIfAbsent(handler.commandType, handler)
-        if (existing != null) throw DuplicateCommandHandlerException(handler.commandType)
+        val commandType = handler.commandType
+        handler.metadata.authorization.validateRoleRequirements(commandType.name)
+        val existing = handlers.putIfAbsent(commandType, handler)
+        if (existing != null) throw DuplicateCommandHandlerException(commandType)
         registryVersion.incrementAndGet()
     }
 

@@ -23,9 +23,12 @@ public class ConcurrentQueryPerformerRegistry @JvmOverloads constructor(
         get() = registryVersion.get()
 
     override fun register(performer: QueryPerformer) {
-        QueryCallerIdentity.validate(performer.descriptor, reservedRequestKeys)
-        val existing = performers.putIfAbsent(performer.fullyQualifiedName, performer)
-        if (existing != null) throw DuplicateQueryPerformerException(performer.fullyQualifiedName)
+        val descriptor = performer.descriptor
+        QueryCallerIdentity.validate(descriptor, reservedRequestKeys)
+        val queryName = performer.fullyQualifiedName
+        descriptor.authorization.validateRoleRequirements(queryName.value)
+        val existing = performers.putIfAbsent(queryName, performer)
+        if (existing != null) throw DuplicateQueryPerformerException(queryName)
         registryVersion.incrementAndGet()
     }
 
