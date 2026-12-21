@@ -18,6 +18,7 @@ import io.cratis.arc.metadata.QueryDescriptor
 import io.cratis.arc.metadata.RouteOptions
 import io.cratis.arc.metadata.TypeDescriptor
 import io.cratis.arc.metadata.ValidationRuleDescriptor
+import io.cratis.arc.queries.QueryCallerIdentity
 import io.cratis.arc.queries.QueryHttpMethodType
 import io.cratis.arc.queries.QueryTransportType
 
@@ -102,7 +103,8 @@ internal object ArcManifestBuilder {
         name = query.methodName,
         declaringTypeName = query.declaringTypeName,
         returnTypeName = query.returnTypeName,
-        parameters = query.parameters.map(::toParameterDescriptor),
+        // Caller-identity slots are filled by the host from the principal and are never part of the published surface.
+        parameters = query.parameters.filter { QueryCallerIdentity.partOf(it.source) == null }.map(::toParameterDescriptor),
         routeOptions = RouteOptions(query.explicitPath, QueryTransportType.valueOf(query.transport)),
         fullyQualifiedName = query.fullyQualifiedName,
         location = locationOf(query.declaringTypeName),

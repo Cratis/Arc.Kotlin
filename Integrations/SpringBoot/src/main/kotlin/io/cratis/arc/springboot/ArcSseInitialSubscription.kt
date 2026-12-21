@@ -3,8 +3,13 @@
 
 package io.cratis.arc.springboot
 
+import io.cratis.arc.queries.FullyQualifiedQueryName
 import io.cratis.arc.queries.ObservableQuerySSESubscribeRequest
 import io.cratis.arc.queries.ObservableQuerySubscriptionRequest
+import io.cratis.arc.queries.ObservableQuerySubscriptionRevision
+import io.cratis.arc.queries.QueryCallerIdentity
+import io.cratis.arc.queries.QueryPerformer
+import io.cratis.arc.queries.QueryPerformerRegistry
 import jakarta.servlet.http.HttpServletRequest
 import java.net.IDN
 import java.net.InetAddress
@@ -16,9 +21,14 @@ import java.text.Normalizer
 import java.util.Base64
 import tools.jackson.core.JacksonException
 import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ObjectMapper
 
+internal const val INITIAL_SSE_SUBSCRIPTION_PARAMETER = "subscribe"
 internal const val MAXIMUM_INITIAL_SUBSCRIPTION_LENGTH = 4 * 1024
+
+internal fun Array<String>.exceedsInitialSubscriptionLimit(): Boolean =
+    sumOf { it.length.toLong() } + size - 1 > MAXIMUM_INITIAL_SUBSCRIPTION_LENGTH
 
 internal fun HttpServletRequest.trustsInitialSubscription(allowedOrigins: List<String>): Boolean {
     val origin = combinedHeader("Origin")
@@ -87,27 +97,51 @@ private fun normalizeOriginHost(host: String): String? {
 
 private val ORIGIN_HOST = Regex("[a-z0-9_-]+(?:\\.[a-z0-9_-]+)*\\.?")
 
-internal fun ObjectMapper.readInitialSseSubscription(encoded: String, connectionId: String): ObservableQuerySSESubscribeRequest? {
+internal fun ObjectMapper.readInitialSseSubscriptionTree(encoded: String): JsonNode? {
     // The body can include sensitive arguments: do not log decoding or deserialization exceptions.
-    try {
+    return try {
         val json = decodeBase64Url(encoded) ?: return null
-        val body = reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(json)
-        val queryId = body.path("queryId").stringValue()?.takeUnless(String::isBlank) ?: return null
-        val request = body.path("request")
-        if (request.path("queryName").stringValue().isNullOrBlank()) return null
-        val revision = body.path("revision").takeUnless { it.isMissingNode || it.isNull }
-        val revisionValue = revision?.takeIf { it.isIntegralNumber && it.canConvertToLong() }?.longValue()
-        if (revision != null && revisionValue == null) return null
-        return ObservableQuerySSESubscribeRequest(
-            connectionId, queryId, treeToValue(request, ObservableQuerySubscriptionRequest::class.java), revisionValue
-        )
+        reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(json)
     } catch (_: IllegalArgumentException) {
-        return null
+        null
     } catch (_: CharacterCodingException) {
-        return null
+        null
     } catch (_: JacksonException) {
-        return null
+        null
     }
+}
+
+internal fun JsonNode.initialSseCallerIdentityPerformer(performers: QueryPerformerRegistry): QueryPerformer? =
+    initialSseSubscriptionQueryName()?.let { performers.find(FullyQualifiedQueryName(it)) }
+        ?.takeIf { QueryCallerIdentity.isDeclaredBy(it.descriptor) }
+
+private fun JsonNode.initialSseSubscriptionQueryName(): String? =
+    path("request").path("queryName").nonBlankString()
+
+// Non-string nodes and out-of-range revisions are malformed input (400), never an exception (500).
+private fun JsonNode.nonBlankString(): String? = takeIf(JsonNode::isString)?.stringValue()?.takeUnless(String::isBlank)
+
+internal fun ObjectMapper.decodeInitialSseSubscription(body: JsonNode, connectionId: String): ObservableQuerySSESubscribeRequest? {
+    val queryId = body.path("queryId").nonBlankString() ?: return null
+    val queryName = body.initialSseSubscriptionQueryName() ?: return null
+    val revision = body.path("revision").takeUnless { it.isMissingNode || it.isNull }
+    val revisionValue = revision?.readRevision()
+    if (revision != null && revisionValue == null) return null
+    val request = readSubscriptionRequest(body.path("request")) ?: return null
+    // Do not execute a different query from the one identified before binding.
+    if (request.queryName != queryName) return null
+    return ObservableQuerySSESubscribeRequest(connectionId, queryId, request, revisionValue)
+}
+
+private fun JsonNode.readRevision(): Long? =
+    takeIf { it.isIntegralNumber && it.canConvertToLong() }?.longValue()?.takeIf(ObservableQuerySubscriptionRevision::isValid)
+
+private fun ObjectMapper.readSubscriptionRequest(request: JsonNode): ObservableQuerySubscriptionRequest? = try {
+    treeToValue(request, ObservableQuerySubscriptionRequest::class.java)
+} catch (_: IllegalArgumentException) {
+    null
+} catch (_: JacksonException) {
+    null
 }
 
 private fun decodeBase64Url(encoded: String): String? {

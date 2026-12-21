@@ -5,7 +5,6 @@ package io.cratis.arc.springboot
 
 import io.cratis.arc.springboot.localization.filterLocalizationParameters
 import kotlin.coroutines.EmptyCoroutineContext
-import io.cratis.arc.metadata.EndpointRouteHelper
 import io.cratis.arc.queries.ObservableQueryHubMessage
 import io.cratis.arc.queries.ObservableQueryHubMessageType
 import io.cratis.arc.queries.ObservableQueryOpenResult
@@ -71,18 +70,8 @@ internal class ArcObservableQueryWebSocketConfiguration(
             .addInterceptors(interceptor)
             .apply { if (allowedOrigins.isNotEmpty()) setAllowedOrigins(*allowedOrigins) }
 
-        val observablePerformers = performers.snapshot().filter { it.descriptor.transport == QueryTransportType.OBSERVABLE }
-        val endpointOptions = properties.endpoints.toOptions()
-        val namespaceCounts = observablePerformers.groupingBy { performer ->
-            performer.descriptor.location.drop(endpointOptions.segmentsToSkipForRoute).joinToString(".")
-        }.eachCount()
-        observablePerformers.forEach { performer ->
-            val namespace = performer.descriptor.location.drop(endpointOptions.segmentsToSkipForRoute).joinToString(".")
-            val route = EndpointRouteHelper.queryRoute(
-                performer.descriptor,
-                endpointOptions,
-                (namespaceCounts[namespace] ?: 0) > 1
-            )
+        queryRoutes(performers.snapshot(), properties.endpoints.toOptions()).forEach { (performer, route) ->
+            if (performer.descriptor.transport != QueryTransportType.OBSERVABLE) return@forEach
             registry.addHandler(ArcDirectObservableWebSocketHandler(performer, transport, scope, properties), route)
                 .addInterceptors(ArcObservableHandshakeInterceptor(transport, properties, performer))
                 .apply { if (allowedOrigins.isNotEmpty()) setAllowedOrigins(*allowedOrigins) }
@@ -121,6 +110,10 @@ private class ArcObservableHandshakeInterceptor(
             servletRequest.getHeader(properties.correlationHeader)
         )
         response.headers.set(properties.correlationHeader, correlationId.toString())
+        if (performer != null && transport.refusesCallerIdentity(servletRequest, performer)) {
+            response.setStatusCode(HttpStatus.FORBIDDEN)
+            return false
+        }
         val lease = transport.tryReserveConnection() ?: run {
             response.setStatusCode(HttpStatus.SERVICE_UNAVAILABLE)
             response.headers.set("Retry-After", properties.observableQueries.overloadRetryAfterSeconds.toString())
@@ -136,6 +129,10 @@ private class ArcObservableHandshakeInterceptor(
             response.setStatusCode(HttpStatus.BAD_REQUEST)
             false
         } catch (_: TenantAccessDeniedException) {
+            lease.close()
+            response.setStatusCode(HttpStatus.FORBIDDEN)
+            false
+        } catch (_: CallerIdentityRefusedException) {
             lease.close()
             response.setStatusCode(HttpStatus.FORBIDDEN)
             false
@@ -197,6 +194,9 @@ internal class ArcDirectObservableWebSocketHandler(
                 handshake.withSocketParameters(session),
                 performer
             )
+        } catch (_: CallerIdentityRefusedException) {
+            writer.close(CloseStatus.POLICY_VIOLATION)
+            return
         } catch (_: MalformedQueryRequestException) {
             writer.close(CloseStatus.BAD_DATA)
             return
@@ -325,14 +325,24 @@ private class ArcObservableHubWebSocketHandler(
         when (frame.type) {
             ObservableQueryHubMessageType.Subscribe -> {
                 val queryId = frame.queryId ?: return
-                val request = transport.parseSubscription(frame.payload) ?: run {
-                    connection.writer.send(error(queryId, frame.revision, "Malformed observable query subscription."))
-                    return
+                val request = when (val read = transport.readSubscription(frame.payload, connection.hub.handshake.principal)) {
+                    is SubscriptionRead.Ready -> read.request
+                    SubscriptionRead.Unauthorized -> {
+                        connection.writer.send(transport.unauthorized(queryId, frame.revision))
+                        return
+                    }
+                    SubscriptionRead.Malformed -> {
+                        connection.writer.send(error(queryId, frame.revision, "Malformed observable query subscription."))
+                        return
+                    }
                 }
                 when (transport.subscribe(connection.hub, queryId, frame.revision, request)) {
                     HubSubscribeResult.ACCEPTED -> Unit
                     HubSubscribeResult.MALFORMED -> connection.writer.send(
                         error(queryId, frame.revision, "Malformed observable query subscription.")
+                    )
+                    HubSubscribeResult.UNAUTHORIZED -> connection.writer.send(
+                        transport.unauthorized(queryId, frame.revision)
                     )
                     HubSubscribeResult.OVERLOADED -> connection.writer.send(
                         error(queryId, frame.revision, "Observable query subscription limit exceeded.")

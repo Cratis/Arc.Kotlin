@@ -76,6 +76,19 @@ public class DefaultObservableQueryPipeline @JvmOverloads constructor(
                 QueryResult.error<Any?>(options.correlationId, "Query ${request.queryName.value} is not observable.")
             )
         }
+        if (!QueryCallerIdentity.canResolve(performer.descriptor, options.principal)) {
+            return ObservableQueryOpenResult.Failure(QueryResult.unauthorized<Any?>(options.correlationId))
+        }
+        return open(performer, QueryCallerIdentity.strip(performer.descriptor, request), options, transferMode, keyExtractor)
+    }
+
+    private suspend fun open(
+        performer: QueryPerformer,
+        request: QueryRequest,
+        options: QueryExecutionOptions,
+        transferMode: ObservableQueryTransferMode?,
+        keyExtractor: ((Any) -> Any?)?
+    ): ObservableQueryOpenResult {
         val context = QueryContext(
             options.correlationId,
             request,
@@ -94,6 +107,8 @@ public class DefaultObservableQueryPipeline @JvmOverloads constructor(
             performer.perform(context)
         } catch (exception: CancellationException) {
             throw exception
+        } catch (exception: CallerIdentityUnavailableException) {
+            return ObservableQueryOpenResult.Failure(QueryResult.unauthorized<Any?>(options.correlationId))
         } catch (exception: QueryArgumentException) {
             return ObservableQueryOpenResult.Failure(argumentFailure(options, exception))
         } catch (exception: Exception) {

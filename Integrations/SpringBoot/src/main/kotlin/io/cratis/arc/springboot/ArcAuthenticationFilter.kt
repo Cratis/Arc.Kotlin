@@ -10,6 +10,8 @@ import io.cratis.arc.authorization.ArcPrincipal
 import io.cratis.arc.commands.CommandHandlerRegistry
 import io.cratis.arc.identity.IdentityConstants
 import io.cratis.arc.metadata.EndpointRouteHelper
+import io.cratis.arc.metadata.QueryDescriptor
+import io.cratis.arc.queries.QueryCallerIdentity
 import io.cratis.arc.queries.QueryPerformerRegistry
 import io.cratis.arc.tenancy.TenantId
 import jakarta.servlet.AsyncEvent
@@ -28,6 +30,18 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import org.springframework.http.server.PathContainer
+import org.springframework.web.servlet.HandlerExecutionChain
+import org.springframework.web.servlet.handler.SimpleUrlHandlerMapping
+import org.springframework.web.util.ServletRequestPathUtils
+import org.springframework.web.util.UrlPathHelper
+import tools.jackson.databind.ObjectMapper
+
+/** The direct lookup key used by Spring MVC's parsed-path handler mappings. */
+internal fun PathContainer.springLookupPath(): String = UrlPathHelper.defaultInstance.removeSemicolonContent(value())
+
+/** The [io.cratis.arc.metadata.QueryDescriptor] of a request to a caller-identity query, recorded for the filters after authentication. */
+internal const val CALLER_IDENTITY_QUERY_ATTRIBUTE = "io.cratis.arc.springboot.authentication.callerIdentityQuery"
 
 /** Stable servlet request attributes populated by Arc authentication. */
 public object ArcAuthenticationAttributes {
@@ -46,18 +60,33 @@ internal class ArcAuthenticationFilter(
     private val commandHandlers: CommandHandlerRegistry,
     private val queryPerformers: QueryPerformerRegistry,
     private val coroutineScope: ArcApplicationCoroutineScope,
-    private val properties: ArcProperties
+    private val properties: ArcProperties,
+    objectMapper: ObjectMapper
 ) : Filter {
-    private val endpointMatcher = ArcAuthenticationEndpointMatcher(commandHandlers, queryPerformers, properties)
+    private val endpointMatcher = ArcAuthenticationEndpointMatcher(commandHandlers, queryPerformers, properties, objectMapper)
 
     override fun doFilter(request: ServletRequest, response: ServletResponse, chain: FilterChain) {
         val httpRequest = request as? HttpServletRequest ?: return chain.doFilter(request, response)
         val httpResponse = response as? HttpServletResponse ?: return chain.doFilter(request, response)
-        val endpoint = endpointMatcher.endpoint(httpRequest) ?: return chain.doFilter(request, response)
+        val endpoint = try {
+            endpointMatcher.endpoint(httpRequest)
+        } catch (_: ArcRequestBodyTooLargeException) {
+            httpResponse.status = HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE
+            return
+        } catch (_: SseSubscribeQueryNameMismatchException) {
+            httpResponse.status = HttpServletResponse.SC_BAD_REQUEST
+            return
+        } catch (_: IllegalArgumentException) {
+            // Never dispatch a path that could not be resolved for authentication.
+            httpResponse.sendError(HttpServletResponse.SC_BAD_REQUEST)
+            return
+        } ?: return chain.doFilter(request, response)
         val correlationId = CorrelationIdResolver.resolveOrCreate(
             httpRequest.getHeader(properties.correlationHeader)
         )
         httpResponse.setHeader(properties.correlationHeader, correlationId.toString())
+        // An anonymous caller of a caller-identity query is not challenged: it is refused with 403 right after authentication.
+        endpoint.callerIdentityQuery?.let { httpRequest.setAttribute(CALLER_IDENTITY_QUERY_ATTRIBUTE, it) }
         if (!authentication.hasHandlers || endpoint.literalAnonymous) {
             chain.doFilter(request, response)
             return
@@ -70,6 +99,11 @@ internal class ArcAuthenticationFilter(
             return
         }
         if (!httpRequest.isAsyncSupported) {
+            // Arc cannot authenticate here, so a caller-identity query has no identity to read: refused with 403, fail closed.
+            if (endpoint.callerIdentityQuery != null) {
+                writeForbidden(httpResponse, correlationId.toString())
+                return
+            }
             writeUnauthorized(httpResponse, correlationId.toString())
             return
         }
@@ -82,7 +116,9 @@ internal class ArcAuthenticationFilter(
                 val result = authentication.handleAuthentication(context)
                 httpRequest.setAttribute(ArcAuthenticationAttributes.RESULT, result)
                 result.principal?.let { httpRequest.setAttribute(ArcAuthenticationAttributes.PRINCIPAL, it) }
-                if (result.isAuthenticated || endpoint.allowAnonymous) {
+                // An anonymous caller of a caller-identity query is dispatched to be refused with 403; rejected credentials stay terminal.
+                val anonymousCallerIdentityQuery = endpoint.callerIdentityQuery != null && result.failure == null
+                if (result.isAuthenticated || endpoint.allowAnonymous || anonymousCallerIdentityQuery) {
                     httpRequest.setAttribute(AUTHENTICATION_DISPATCHED_ATTRIBUTE, true)
                     asyncContext.dispatch()
                 } else {
@@ -139,6 +175,13 @@ internal class ArcAuthenticationFilter(
         response.writer.flush()
     }
 
+    private fun writeForbidden(response: HttpServletResponse, correlationId: String) {
+        if (response.isCommitted) return
+        response.reset()
+        response.setHeader(properties.correlationHeader, correlationId)
+        response.status = HttpServletResponse.SC_FORBIDDEN
+    }
+
     private fun writeUnauthorized(response: HttpServletResponse, correlationId: String) {
         if (response.isCommitted) return
         response.reset()
@@ -166,18 +209,33 @@ internal class ArcAuthenticationFilter(
 private class ArcAuthenticationEndpointMatcher(
     private val commandHandlers: CommandHandlerRegistry,
     private val queryPerformers: QueryPerformerRegistry,
-    private val properties: ArcProperties
+    private val properties: ArcProperties,
+    private val objectMapper: ObjectMapper
 ) {
     @Volatile
     private var cache: RouteCache? = null
 
     fun endpoint(request: HttpServletRequest): AuthenticationEndpoint? {
-        val contextPath = request.contextPath.orEmpty()
-        val path = request.requestURI.removePrefix(contextPath)
-        return routes()[RouteKey(request.method.uppercase(Locale.ROOT), path)]
+        val endpoint = routes().endpoint(request) ?: return null
+        val query = when (endpoint.sseSubscription) {
+            SseSubscription.INITIAL -> initialSseCallerIdentityQuery(request)
+            SseSubscription.TWO_STEP -> request.sseSubscribeBody(objectMapper, properties.maximumRequestBodyBytes)
+                ?.sseSubscribeCallerIdentityPerformer(queryPerformers)?.descriptor
+            null -> null
+        } ?: return endpoint
+        return endpoint.copy(allowAnonymous = false, callerIdentityQuery = query)
     }
 
-    private fun routes(): Map<RouteKey, AuthenticationEndpoint> {
+    private fun initialSseCallerIdentityQuery(request: HttpServletRequest): QueryDescriptor? {
+        val settings = properties.observableQueries
+        if (!settings.isSingleRequestSubscribe) return null
+        val values = request.getParameterValues(INITIAL_SSE_SUBSCRIPTION_PARAMETER) ?: return null
+        if (!request.trustsInitialSubscription(settings.allowedOrigins) || values.exceedsInitialSubscriptionLimit()) return null
+        return objectMapper.readInitialSseSubscriptionTree(values.joinToString(","))
+            ?.initialSseCallerIdentityPerformer(queryPerformers)?.descriptor
+    }
+
+    private fun routes(): AuthenticationRouteMapping {
         val commandVersion = commandHandlers.version
         val queryVersion = queryPerformers.version
         cache?.takeIf { it.commandVersion == commandVersion && it.queryVersion == queryVersion }?.let { return it.routes }
@@ -204,8 +262,8 @@ private class ArcAuthenticationEndpointMatcher(
             RouteKey("GET", SELECTABLE_REHEARSALS_ROUTE) to authenticated,
             RouteKey("GET", AVAILABILITY_MODEL_ROUTE) to connectionAnonymous,
             RouteKey("GET", OBSERVABLE_QUERY_WS_ROUTE) to connectionAnonymous,
-            RouteKey("GET", OBSERVABLE_QUERY_SSE_ROUTE) to connectionAnonymous,
-            RouteKey("POST", OBSERVABLE_QUERY_SSE_SUBSCRIBE_ROUTE) to connectionAnonymous,
+            RouteKey("GET", OBSERVABLE_QUERY_SSE_ROUTE) to connectionAnonymous.copy(sseSubscription = SseSubscription.INITIAL),
+            RouteKey("POST", OBSERVABLE_QUERY_SSE_SUBSCRIBE_ROUTE) to connectionAnonymous.copy(sseSubscription = SseSubscription.TWO_STEP),
             RouteKey("POST", OBSERVABLE_QUERY_SSE_UNSUBSCRIBE_ROUTE) to connectionAnonymous
         )
         routes.putAll(introspectionRoutes(literalAnonymous, connectionAnonymous))
@@ -220,26 +278,24 @@ private class ArcAuthenticationEndpointMatcher(
             routes[RouteKey("POST", route)] = endpoint
             routes[RouteKey("POST", if (route == "/") "/validate" else "$route/validate")] = endpoint
         }
-        val performers = queryPerformers.snapshot()
-        val queryCounts = performers.groupingBy { performer ->
-            performer.descriptor.location.drop(options.segmentsToSkipForRoute).joinToString(".")
-        }.eachCount()
-        performers.forEach { performer ->
-            val namespace = performer.descriptor.location.drop(options.segmentsToSkipForRoute).joinToString(".")
-            val route = EndpointRouteHelper.queryRoute(performer.descriptor, options, (queryCounts[namespace] ?: 0) > 1)
-            val endpoint = AuthenticationEndpoint(performer.allowsAnonymous, false)
+        queryRoutes(queryPerformers.snapshot(), options).forEach { (performer, route) ->
+            val endpoint = AuthenticationEndpoint(
+                performer.allowsAnonymous,
+                false,
+                performer.descriptor.takeIf(QueryCallerIdentity::isDeclaredBy)
+            )
             routes[RouteKey("GET", route)] = endpoint
             if (properties.endpoints.isEnableQueryHttpMethod) {
                 routes[RouteKey("QUERY", route)] = endpoint
             }
         }
-        return RouteCache(commandVersion, queryVersion, java.util.Collections.unmodifiableMap(routes))
+        return RouteCache(commandVersion, queryVersion, AuthenticationRouteMapping(routes))
     }
 
     private data class RouteCache(
         val commandVersion: Long,
         val queryVersion: Long,
-        val routes: Map<RouteKey, AuthenticationEndpoint>
+        val routes: AuthenticationRouteMapping
     )
 
     private fun introspectionRoutes(
@@ -257,9 +313,43 @@ private class ArcAuthenticationEndpointMatcher(
     }
 
     private data class RouteKey(val method: String, val path: String)
+
+    /** Uses the same path selection as Arc MVC, then looks up security for the selected path's verb. */
+    private class AuthenticationRouteMapping(routes: Map<RouteKey, AuthenticationEndpoint>) : SimpleUrlHandlerMapping() {
+        init {
+            val handlers = routes.entries.groupBy { it.key.path }.mapValues { (_, entries) ->
+                EndpointsByMethod(entries.associate { (key, endpoint) -> key.method to endpoint })
+            }
+            registerHandlers(handlers)
+        }
+
+        override fun initLookupPath(request: HttpServletRequest): String =
+            ServletRequestPathUtils.parseAndCache(request).pathWithinApplication().springLookupPath()
+
+        fun endpoint(request: HttpServletRequest): AuthenticationEndpoint? {
+            val previousPath = if (ServletRequestPathUtils.hasParsedRequestPath(request)) {
+                ServletRequestPathUtils.getParsedRequestPath(request)
+            } else null
+            val match = try {
+                getHandlerInternal(request) as HandlerExecutionChain?
+            } finally {
+                ServletRequestPathUtils.setParsedRequestPath(previousPath, request)
+            }
+            return (match?.handler as EndpointsByMethod?)?.endpoints?.get(request.method.uppercase(Locale.ROOT))
+        }
+
+        private class EndpointsByMethod(val endpoints: Map<String, AuthenticationEndpoint>)
+    }
 }
 
-private data class AuthenticationEndpoint(val allowAnonymous: Boolean, val literalAnonymous: Boolean)
+private data class AuthenticationEndpoint(
+    val allowAnonymous: Boolean,
+    val literalAnonymous: Boolean,
+    val callerIdentityQuery: QueryDescriptor? = null,
+    val sseSubscription: SseSubscription? = null
+)
+
+private enum class SseSubscription { INITIAL, TWO_STEP }
 
 private const val AUTHENTICATION_DISPATCHED_ATTRIBUTE = "io.cratis.arc.springboot.authentication.dispatched"
 

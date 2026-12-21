@@ -207,11 +207,19 @@ $performerBindings
             "context.serviceResolver.require(${parameter.erasedTypeName}::class.java)"
         QueryParameterSource.QUERY_REQUEST -> "context.request"
         QueryParameterSource.QUERY_CONTEXT -> "context"
+        QueryParameterSource.CALLER_IDENTITY_ID ->
+            callerIdentityExpression(parameter, "ID")
+        QueryParameterSource.CALLER_IDENTITY_USER_NAME ->
+            callerIdentityExpression(parameter, "USER_NAME")
         QueryParameterSource.HOST_ADAPTER -> {
             requireNotNull(parameter.hostAdapterKind)
             "_hostAdapter$index"
         }
     }
+
+    private fun callerIdentityExpression(parameter: QueryParameterModel, part: String): String =
+        "io.cratis.arc.queries.QueryCallerIdentity.resolveOrThrow(context, ${quote(parameter.name)}, " +
+            "io.cratis.arc.queries.CallerIdentityPart.$part)"
 
     private fun adaptInvocation(invocation: String): String {
         val adaptedInvocation = when (query.invocationKind) {

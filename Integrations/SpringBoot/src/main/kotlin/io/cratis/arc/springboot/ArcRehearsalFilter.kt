@@ -5,6 +5,11 @@ package io.cratis.arc.springboot
 
 import io.cratis.arc.auditing.RehearsalAuditing
 import io.cratis.arc.authorization.ArcPrincipal
+import io.cratis.arc.correlation.CorrelationIdResolver
+import io.cratis.arc.http.ArcHttpStatusMapper
+import io.cratis.arc.metadata.QueryDescriptor
+import io.cratis.arc.queries.QueryCallerIdentity
+import io.cratis.arc.results.QueryResult
 import io.cratis.arc.rehearsals.ForwardedRehearsalProof
 import io.cratis.arc.rehearsals.RehearsalContext
 import io.cratis.arc.rehearsals.RehearsalCoroutineContext
@@ -22,6 +27,7 @@ import jakarta.servlet.ServletResponse
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
 import java.nio.charset.StandardCharsets
+import java.util.UUID
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CancellationException
@@ -64,6 +70,7 @@ internal class ArcRehearsalFilter(
     override fun doFilter(request: ServletRequest, response: ServletResponse, chain: FilterChain) {
         val httpRequest = request as? HttpServletRequest ?: return chain.doFilter(request, response)
         val httpResponse = response as? HttpServletResponse ?: return chain.doFilter(request, response)
+        if (refusedCallerIdentity(httpRequest, httpResponse)) return
         val cached = httpRequest.getAttribute(ArcRehearsalAttributes.RESOLUTION) as? RehearsalResolution
         if (cached != null) {
             if (admittedContext(httpRequest, httpResponse, cached) != null) chain.doFilter(request, response)
@@ -85,6 +92,22 @@ internal class ArcRehearsalFilter(
             return
         }
         resolveAsynchronously(httpRequest, httpResponse, rehearsalRequest, roleEvidence)
+    }
+
+    // A caller without a usable identity is refused with 403 after authentication, before rehearsal can answer 403/409.
+    private fun refusedCallerIdentity(request: HttpServletRequest, response: HttpServletResponse): Boolean {
+        val query = request.getAttribute(CALLER_IDENTITY_QUERY_ATTRIBUTE) as? QueryDescriptor ?: return false
+        if (QueryCallerIdentity.canResolve(query, principalFactory.create(request, emptyList()))) return false
+        if (response.isCommitted) return true
+        val correlationId = response.getHeader(properties.correlationHeader)?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+            ?: CorrelationIdResolver.resolveOrCreate(request.getHeader(properties.correlationHeader))
+        val result = QueryResult.unauthorized<Any?>(correlationId)
+        response.status = ArcHttpStatusMapper.map(result).code
+        response.contentType = "application/json"
+        response.characterEncoding = StandardCharsets.UTF_8.name()
+        response.setHeader(properties.correlationHeader, correlationId.toString())
+        objectMapper.writeValue(response.outputStream, result)
+        return true
     }
 
     private fun resolveAsynchronously(

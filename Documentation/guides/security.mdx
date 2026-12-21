@@ -138,6 +138,10 @@ The fixed multiplexed SSE and WebSocket routes accept an anonymous physical conn
 
 `GET` and `QUERY /.cratis/queries/health` require authentication whenever handlers are registered because the snapshot includes connection identifiers, subscription identifiers, remote addresses, user agents, and user identities. This endpoint is diagnostics, not container health; use Spring Boot Actuator health groups for liveness and readiness.
 
+## Take the caller's identity from the principal
+
+Queries can receive the authenticated caller's `sub` or user name through `@CallerIdentity`, which a client can never supply or spoof. A caller without a usable identity gets 403 before any request value is parsed. See [Read the caller's identity in a query](queries.mdx#read-the-callers-identity-in-a-query).
+
 ## Distinguish authentication and authorization failures
 
 Authentication establishes who the caller is and fails with HTTP 401 when credentials are rejected or a protected endpoint receives no authenticated principal. Authorization decides whether that principal may execute a specific command or query and fails with HTTP 403.

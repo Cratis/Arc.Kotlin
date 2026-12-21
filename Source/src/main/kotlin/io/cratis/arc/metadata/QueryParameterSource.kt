@@ -21,5 +21,11 @@ public enum class QueryParameterSource {
     QUERY_CONTEXT,
 
     /** Supplied by a host adapter. */
-    HOST_ADAPTER
+    HOST_ADAPTER,
+
+    /** Filled from the authenticated caller's `sub` claim; never read from the request or exposed to clients. */
+    CALLER_IDENTITY_ID,
+
+    /** Filled from the caller's `preferred_username` claim or principal name; never read from the request or exposed to clients. */
+    CALLER_IDENTITY_USER_NAME
 }
