@@ -70,6 +70,7 @@ import tools.jackson.databind.ObjectMapper
     classes = [ArcCallerIdentityHostingTests.Application::class],
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = [
+        "spring.jackson.mapper.accept-case-insensitive-properties=true",
         "cratis.arc.endpoints.include-query-name-in-route=false",
         "cratis.arc.observable-queries.keep-alive-interval=200ms",
         "cratis.arc.observable-queries.single-request-subscribe=true",
@@ -366,6 +367,33 @@ internal class ArcCallerIdentityHostingTests {
 
     @ParameterizedTest
     @ValueSource(booleans = [false, true])
+    fun `SSE subscribe refuses a different decoded query name before rehearsal`(hasDecoy: Boolean) {
+        val response = http.send(
+            HttpRequest.newBuilder(httpUri(SSE_SUBSCRIBE_ROUTE)).header("Content-Type", "application/json")
+                .header("X-Cratis-Expected-Rehearsal", "another-rehearsal")
+                .POST(HttpRequest.BodyPublishers.ofString(caseVariantSubscribeBody(hasDecoy))).build(),
+            HttpResponse.BodyHandlers.ofString()
+        )
+
+        assertEquals(400, response.statusCode(), response.body())
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `SSE subscribe refuses a different decoded query name before connection lookup`(hasDecoy: Boolean) {
+        val request = MockHttpServletRequest("POST", SSE_SUBSCRIBE_ROUTE).apply {
+            contentType = "application/json"
+            setContent(caseVariantSubscribeBody(hasDecoy).toByteArray())
+        }
+        val response = MockHttpServletResponse()
+
+        transport.sseSubscribeHandler().handleRequest(request, response)
+
+        assertEquals(400, response.status)
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
     fun `SSE subscribe limits the body whether or not it has a content length`(chunked: Boolean) {
         val content = (subscribeBody("missing", "q", """{"count":1}""") + " ".repeat(1024 * 1024)).toByteArray()
         val body = if (chunked) HttpRequest.BodyPublishers.ofInputStream { ByteArrayInputStream(content) }
@@ -502,6 +530,11 @@ internal class ArcCallerIdentityHostingTests {
 
     private fun subscribeBody(connectionId: String, queryId: String, arguments: String) =
         """{"connectionId":"$connectionId","queryId":"$queryId","revision":1,"request":{"queryName":"$OBSERVABLE_NAME","transferMode":"full","arguments":$arguments}}"""
+
+    private fun caseVariantSubscribeBody(hasDecoy: Boolean): String {
+        val decoy = if (hasDecoy) """"queryName":"io.cratis.Nothing.missing",""" else ""
+        return """{"connectionId":"missing","queryId":"q","request":{$decoy"QueryName":"$OBSERVABLE_NAME"}}"""
+    }
 
     private fun readSseMessage(reader: BufferedReader): JsonNode {
         while (true) {
