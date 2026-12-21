@@ -308,32 +308,43 @@ internal class ArcCallerIdentityHostingTests {
         assertEquals(setOf("count"), CallerFixture.argumentKeys.single())
     }
 
-    @Test
-    fun `WebSocket hub answers Unauthorized before decoding paging and serves an object valued spoofed key after stripping it`() {
+    @ParameterizedTest
+    @ValueSource(strings = ["queryName", "QueryName"])
+    fun `WebSocket hub answers Unauthorized before decoding paging`(queryNameProperty: String) {
         val anonymous = openSocket(HUB_WS_ROUTE, null)
         anonymous.await { it.path("type").stringValue() == "Connected" }
         anonymous.send(
-            """{"type":"Subscribe","queryId":"q-paging","revision":1,"payload":{"queryName":"$OBSERVABLE_NAME","page":{"bad":true},"pageSize":"zzz"}}"""
+            """{"type":"Subscribe","queryId":"q-paging","revision":1,"payload":{"$queryNameProperty":"$OBSERVABLE_NAME","page":{"bad":true},"pageSize":"zzz"}}"""
         )
-        assertEquals("q-paging", anonymous.await { it.path("type").stringValue() == "Unauthorized" }.path("queryId").stringValue())
+        val answer = anonymous.await { it.path("queryId").stringValue() == "q-paging" }
 
+        assertEquals("Unauthorized", answer.path("type").stringValue(), answer.toString())
+        assertEquals(0, CallerFixture.invocations.get())
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["queryName", "QueryName"])
+    fun `WebSocket hub discards object valued caller identity arguments before decoding`(queryNameProperty: String) {
         val socket = openSocket(HUB_WS_ROUTE, FULL)
         socket.await { it.path("type").stringValue() == "Connected" }
-        socket.send(subscribeFrame("q-obj", """{"count":1,"callerId":{"nested":[1]}}""", OBSERVABLE_NAME))
-        val result = socket.await { it.path("type").stringValue() == "QueryResult" && it.path("queryId").stringValue() == "q-obj" }
+        socket.send(subscribeFrame("q-obj", """{"count":1,"callerId":{"nested":[1]}}""", OBSERVABLE_NAME, queryNameProperty))
+        val result = socket.await { it.path("queryId").stringValue() == "q-obj" }
+
+        assertEquals("QueryResult", result.path("type").stringValue(), result.toString())
         assertEquals("authenticated-id|pref", result.path("payload").path("data").path(0).path("value").stringValue())
+        assertEquals(setOf("count"), CallerFixture.argumentKeys.single())
     }
 
     @Test
-    fun `WebSocket hub checks identity for the query the decoder binds, not a differently cased decoy name`() {
+    fun `WebSocket hub rejects ambiguous query name properties before checking caller identity`() {
         val anonymous = openSocket(HUB_WS_ROUTE, null)
         anonymous.await { it.path("type").stringValue() == "Connected" }
         anonymous.send(
-            """{"type":"Subscribe","queryId":"q-decoy","revision":1,"payload":{"QueryName":"io.cratis.Nothing.missing","queryName":"$OBSERVABLE_NAME","transferMode":"full","arguments":{"callerId":{"nested":1}}}}"""
+            """{"type":"Subscribe","queryId":"q-decoy","revision":1,"payload":{"QueryName":"io.cratis.Nothing.missing","queryName":"$OBSERVABLE_NAME","transferMode":"full","arguments":{"count":1}}}"""
         )
         val answer = anonymous.await { it.path("queryId").stringValue() == "q-decoy" }
 
-        assertEquals("Unauthorized", answer.path("type").stringValue(), answer.toString())
+        assertEquals("Error", answer.path("type").stringValue(), answer.toString())
         assertEquals(0, CallerFixture.invocations.get())
     }
 
@@ -525,8 +536,8 @@ internal class ArcCallerIdentityHostingTests {
         return listener
     }
 
-    private fun subscribeFrame(queryId: String, arguments: String, queryName: String) =
-        """{"type":"Subscribe","queryId":"$queryId","revision":1,"payload":{"queryName":"$queryName","transferMode":"full","arguments":$arguments}}"""
+    private fun subscribeFrame(queryId: String, arguments: String, queryName: String, queryNameProperty: String = "queryName") =
+        """{"type":"Subscribe","queryId":"$queryId","revision":1,"payload":{"$queryNameProperty":"$queryName","transferMode":"full","arguments":$arguments}}"""
 
     private fun subscribeBody(connectionId: String, queryId: String, arguments: String) =
         """{"connectionId":"$connectionId","queryId":"$queryId","revision":1,"request":{"queryName":"$OBSERVABLE_NAME","transferMode":"full","arguments":$arguments}}"""
