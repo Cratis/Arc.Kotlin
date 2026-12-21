@@ -20,11 +20,8 @@ internal class ArcRoleSettingsTests {
     @CsvSource(delimiter = '|', value = [
         "$REHEARSAL_ROLES | * | *",
         "$REHEARSAL_ROLES | ** | **",
-        "$REHEARSAL_ROLES | '' | ''",
-        "$REHEARSAL_ROLES | Tester, | ''",
+        "$REHEARSAL_ROLES | Tester,,* | *",
         "$REHEARSAL_ROLES[0] | \u00a0**\u00a0 | \u00a0**\u00a0",
-        "$REHEARSAL_ROLES[0] | \u00a0 | \u00a0",
-        "$REHEARSAL_ROLES[0] | '' | ''",
         "$DISCOVERY_ROLES | * | *",
         "$DISCOVERY_ROLES | Auditor,** | **",
         "$DISCOVERY_ROLES | '' | ''",
@@ -36,6 +33,22 @@ internal class ArcRoleSettingsTests {
             assertThat(context.startupFailure).rootCause()
                 .isInstanceOf(IllegalArgumentException::class.java)
                 .hasMessageContaining("${property.substringBefore('[')}: '$invalidRole'")
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = [
+        "$REHEARSAL_ROLES | '' | ''",
+        "$REHEARSAL_ROLES | ' , , ' | ''",
+        "$REHEARSAL_ROLES | ' Tester ,, Developer, ' | Tester,Developer",
+        "$REHEARSAL_ROLES[0] | \u00a0 | ''",
+        "$REHEARSAL_ROLES[0] | '' | ''",
+    ])
+    fun `rehearsal role lists can be empty and ignore blank entries`(property: String, configured: String, effective: String) {
+        runner.withPropertyValues("$property=$configured").run { context ->
+            assertThat(context).hasNotFailed()
+            val roles = context.getBean(ArcProperties::class.java).switching.rehearsalRolesToResolve()
+            assertThat(roles).containsExactlyElementsOf(effective.split(',').filter(String::isNotEmpty))
         }
     }
 
