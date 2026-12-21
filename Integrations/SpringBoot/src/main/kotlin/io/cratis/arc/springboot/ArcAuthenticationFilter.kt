@@ -70,6 +70,9 @@ internal class ArcAuthenticationFilter(
         val httpResponse = response as? HttpServletResponse ?: return chain.doFilter(request, response)
         val endpoint = try {
             endpointMatcher.endpoint(httpRequest)
+        } catch (_: ArcRequestBodyTooLargeException) {
+            httpResponse.status = HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE
+            return
         } catch (_: IllegalArgumentException) {
             // Never dispatch a path that could not be resolved for authentication.
             httpResponse.sendError(HttpServletResponse.SC_BAD_REQUEST)
@@ -211,8 +214,12 @@ private class ArcAuthenticationEndpointMatcher(
 
     fun endpoint(request: HttpServletRequest): AuthenticationEndpoint? {
         val endpoint = routes().endpoint(request) ?: return null
-        if (!endpoint.initialSseSubscription) return endpoint
-        val query = initialSseCallerIdentityQuery(request) ?: return endpoint
+        val query = when (endpoint.sseSubscription) {
+            SseSubscription.INITIAL -> initialSseCallerIdentityQuery(request)
+            SseSubscription.TWO_STEP -> request.sseSubscribeBody(objectMapper, properties.maximumRequestBodyBytes)
+                ?.sseSubscribeCallerIdentityPerformer(queryPerformers)?.descriptor
+            null -> null
+        } ?: return endpoint
         return endpoint.copy(allowAnonymous = false, callerIdentityQuery = query)
     }
 
@@ -252,8 +259,8 @@ private class ArcAuthenticationEndpointMatcher(
             RouteKey("GET", SELECTABLE_REHEARSALS_ROUTE) to authenticated,
             RouteKey("GET", AVAILABILITY_MODEL_ROUTE) to connectionAnonymous,
             RouteKey("GET", OBSERVABLE_QUERY_WS_ROUTE) to connectionAnonymous,
-            RouteKey("GET", OBSERVABLE_QUERY_SSE_ROUTE) to connectionAnonymous.copy(initialSseSubscription = true),
-            RouteKey("POST", OBSERVABLE_QUERY_SSE_SUBSCRIBE_ROUTE) to connectionAnonymous,
+            RouteKey("GET", OBSERVABLE_QUERY_SSE_ROUTE) to connectionAnonymous.copy(sseSubscription = SseSubscription.INITIAL),
+            RouteKey("POST", OBSERVABLE_QUERY_SSE_SUBSCRIBE_ROUTE) to connectionAnonymous.copy(sseSubscription = SseSubscription.TWO_STEP),
             RouteKey("POST", OBSERVABLE_QUERY_SSE_UNSUBSCRIBE_ROUTE) to connectionAnonymous
         )
         routes.putAll(introspectionRoutes(literalAnonymous, connectionAnonymous))
@@ -268,13 +275,7 @@ private class ArcAuthenticationEndpointMatcher(
             routes[RouteKey("POST", route)] = endpoint
             routes[RouteKey("POST", if (route == "/") "/validate" else "$route/validate")] = endpoint
         }
-        val performers = queryPerformers.snapshot()
-        val queryCounts = performers.groupingBy { performer ->
-            performer.descriptor.location.drop(options.segmentsToSkipForRoute).joinToString(".")
-        }.eachCount()
-        performers.forEach { performer ->
-            val namespace = performer.descriptor.location.drop(options.segmentsToSkipForRoute).joinToString(".")
-            val route = EndpointRouteHelper.queryRoute(performer.descriptor, options, (queryCounts[namespace] ?: 0) > 1)
+        queryRoutes(queryPerformers.snapshot(), options).forEach { (performer, route) ->
             val endpoint = AuthenticationEndpoint(
                 performer.allowsAnonymous,
                 false,
@@ -342,8 +343,10 @@ private data class AuthenticationEndpoint(
     val allowAnonymous: Boolean,
     val literalAnonymous: Boolean,
     val callerIdentityQuery: QueryDescriptor? = null,
-    val initialSseSubscription: Boolean = false
+    val sseSubscription: SseSubscription? = null
 )
+
+private enum class SseSubscription { INITIAL, TWO_STEP }
 
 private const val AUTHENTICATION_DISPATCHED_ATTRIBUTE = "io.cratis.arc.springboot.authentication.dispatched"
 

@@ -5,7 +5,6 @@ package io.cratis.arc.springboot
 
 import io.cratis.arc.springboot.localization.filterLocalizationParameters
 import kotlin.coroutines.EmptyCoroutineContext
-import io.cratis.arc.metadata.EndpointRouteHelper
 import io.cratis.arc.queries.ObservableQueryHubMessage
 import io.cratis.arc.queries.ObservableQueryHubMessageType
 import io.cratis.arc.queries.ObservableQueryOpenResult
@@ -71,18 +70,8 @@ internal class ArcObservableQueryWebSocketConfiguration(
             .addInterceptors(interceptor)
             .apply { if (allowedOrigins.isNotEmpty()) setAllowedOrigins(*allowedOrigins) }
 
-        val observablePerformers = performers.snapshot().filter { it.descriptor.transport == QueryTransportType.OBSERVABLE }
-        val endpointOptions = properties.endpoints.toOptions()
-        val namespaceCounts = observablePerformers.groupingBy { performer ->
-            performer.descriptor.location.drop(endpointOptions.segmentsToSkipForRoute).joinToString(".")
-        }.eachCount()
-        observablePerformers.forEach { performer ->
-            val namespace = performer.descriptor.location.drop(endpointOptions.segmentsToSkipForRoute).joinToString(".")
-            val route = EndpointRouteHelper.queryRoute(
-                performer.descriptor,
-                endpointOptions,
-                (namespaceCounts[namespace] ?: 0) > 1
-            )
+        queryRoutes(performers.snapshot(), properties.endpoints.toOptions()).forEach { (performer, route) ->
+            if (performer.descriptor.transport != QueryTransportType.OBSERVABLE) return@forEach
             registry.addHandler(ArcDirectObservableWebSocketHandler(performer, transport, scope, properties), route)
                 .addInterceptors(ArcObservableHandshakeInterceptor(transport, properties, performer))
                 .apply { if (allowedOrigins.isNotEmpty()) setAllowedOrigins(*allowedOrigins) }

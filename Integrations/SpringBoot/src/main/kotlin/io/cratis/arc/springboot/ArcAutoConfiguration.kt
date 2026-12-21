@@ -185,6 +185,13 @@ public class ArcAutoConfiguration {
     @ConditionalOnMissingBean
     public fun arcCommandHandlerRegistry(): CommandHandlerRegistry = ConcurrentCommandHandlerRegistry()
 
+    /** Creates a query performer registry with default Arc properties. */
+    @Deprecated(
+        "Use the properties-aware factory.",
+        ReplaceWith("arcQueryPerformerRegistry(ArcProperties())", "io.cratis.arc.springboot.ArcProperties")
+    )
+    public fun arcQueryPerformerRegistry(): QueryPerformerRegistry = arcQueryPerformerRegistry(ArcProperties())
+
     /** Registry populated from generated query performers. */
     @Bean
     @ConditionalOnMissingBean

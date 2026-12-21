@@ -153,6 +153,10 @@ public class ArcObservableQueryTransport internal constructor(
     ): ArcObservableHandshake {
         val principal = principalFactory.create(request, requiredRoles(performer))
         if (performer != null) requireCallerIdentity(performer, principal)
+        return captureHandshake(request, correlationId, principal)
+    }
+
+    private fun captureHandshake(request: HttpServletRequest, correlationId: UUID, principal: ArcPrincipal): ArcObservableHandshake {
         val tenantId = tenantResolution.resolve(request, principal).value
         return ArcObservableHandshake(
             principal,
@@ -684,15 +688,18 @@ public class ArcObservableQueryTransport internal constructor(
             methodNotAllowed(response)
             return
         }
-        val tree = readBody(request, JsonNode::class.java)?.takeIf(JsonNode::isObject) ?: run {
-            response.status = HttpServletResponse.SC_BAD_REQUEST
-            return
+        val tree = readSseSubscribeBody(request, response) ?: return
+        val callerIdentityPerformer = tree.sseSubscribeCallerIdentityPerformer(performers)
+        val callerIdentityPrincipal = callerIdentityPerformer?.let { performer ->
+            val principal = principalFactory.create(request, requiredRoles(performer))
+            if (!QueryCallerIdentity.canResolve(performer.descriptor, principal)) {
+                response.status = HttpServletResponse.SC_FORBIDDEN
+                return
+            }
+            principal
         }
-        val rawPerformer = tree.path("request").path("queryName").asString("").takeIf { it.isNotBlank() }
-            ?.let { performers.find(FullyQualifiedQueryName(it)) }
-        val marked = rawPerformer != null && QueryCallerIdentity.isDeclaredBy(rawPerformer.descriptor)
         // A caller-identity query is judged before its typed values are decoded; any other query keeps its order.
-        var body = if (marked) null else decodeSubscribeBody(tree) ?: run {
+        var body = if (callerIdentityPerformer != null) null else decodeSubscribeBody(tree) ?: run {
             response.status = HttpServletResponse.SC_BAD_REQUEST
             return
         }
@@ -700,9 +707,9 @@ public class ArcObservableQueryTransport internal constructor(
             response.status = HttpServletResponse.SC_NOT_FOUND
             return
         }
-        val performer = body?.request?.let(::subscriptionPerformer) ?: rawPerformer
         val subscriptionHandshake = try {
-            captureHandshake(request, correlationId, performer)
+            if (callerIdentityPrincipal != null) captureHandshake(request, correlationId, callerIdentityPrincipal)
+            else captureHandshake(request, correlationId, body?.request?.let(::subscriptionPerformer))
         } catch (_: TenantAccessDeniedException) {
             response.status = HttpServletResponse.SC_FORBIDDEN
             return
@@ -714,7 +721,7 @@ public class ArcObservableQueryTransport internal constructor(
             return
         }
         if (body == null) {
-            stripCallerIdentityArguments(tree, rawPerformer!!)
+            stripCallerIdentityArguments(tree, callerIdentityPerformer!!)
             body = decodeSubscribeBody(tree) ?: run {
                 response.status = HttpServletResponse.SC_BAD_REQUEST
                 return
@@ -737,6 +744,14 @@ public class ArcObservableQueryTransport internal constructor(
         if (response.status == 429 || response.status == HttpServletResponse.SC_SERVICE_UNAVAILABLE) {
             response.setHeader("Retry-After", properties.overloadRetryAfterSeconds.toString())
         }
+    }
+
+    private fun readSseSubscribeBody(request: HttpServletRequest, response: HttpServletResponse): JsonNode? = try {
+        request.sseSubscribeBody(objectMapper, properties.maximumRequestBodyBytes)
+            .also { if (it == null) response.status = HttpServletResponse.SC_BAD_REQUEST }
+    } catch (_: ArcRequestBodyTooLargeException) {
+        response.status = HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE
+        null
     }
 
     private fun decodeSubscribeBody(tree: JsonNode): ObservableQuerySSESubscribeRequest? = try {

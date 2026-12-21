@@ -368,10 +368,6 @@ public class ArcWebAutoConfiguration {
             )
         }
 
-        val performers = queryPerformers.snapshot()
-        val queryNamespaceCounts = performers.groupingBy { performer ->
-            performer.descriptor.location.drop(endpointOptions.segmentsToSkipForRoute).joinToString(".")
-        }.eachCount()
         val conversionService = conversionServices.orderedStream().findFirst().orElseGet {
             org.springframework.boot.convert.ApplicationConversionService.getSharedInstance()
         }
@@ -383,13 +379,7 @@ public class ArcWebAutoConfiguration {
             classLoader,
             setOf(properties.tenancy.queryParameterName)
         )
-        performers.forEach { performer ->
-            val namespace = performer.descriptor.location.drop(endpointOptions.segmentsToSkipForRoute).joinToString(".")
-            val route = EndpointRouteHelper.queryRoute(
-                performer.descriptor,
-                endpointOptions,
-                (queryNamespaceCounts[namespace] ?: 0) > 1
-            )
+        queryRoutes(queryPerformers.snapshot(), endpointOptions).forEach { (performer, route) ->
             val requestHandler = if (performer.descriptor.transport == QueryTransportType.OBSERVABLE) {
                 observableTransport.directHttpHandler(performer)
             } else {
