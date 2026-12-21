@@ -27,6 +27,7 @@ import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
 import org.slf4j.LoggerFactory
 import tools.jackson.databind.ObjectMapper
 
@@ -70,6 +71,7 @@ internal class ArcRehearsalFilter(
         }
 
         val principal = principalFactory.create(httpRequest, emptyList())
+        val roleEvidence = principalFactory.rehearsalRoleEvidence(httpRequest, principal, properties.switching.rehearsalRolesToResolve())
         val tenant = tenantOf(httpRequest, principal)
         val rehearsalRequest = RehearsalRequest(principal, headersOf(httpRequest), proofOf(httpRequest), tenant)
         val immediate = resolver.resolveWithoutPolicy(rehearsalRequest)
@@ -82,19 +84,20 @@ internal class ArcRehearsalFilter(
             refuse(httpResponse, RehearsalRefusal.NotPermitted)
             return
         }
-        resolveAsynchronously(httpRequest, httpResponse, rehearsalRequest)
+        resolveAsynchronously(httpRequest, httpResponse, rehearsalRequest, roleEvidence)
     }
 
     private fun resolveAsynchronously(
         request: HttpServletRequest,
         response: HttpServletResponse,
-        rehearsalRequest: RehearsalRequest
+        rehearsalRequest: RehearsalRequest,
+        roleEvidence: CoroutineContext
     ) {
         val asyncContext = request.startAsync()
         asyncContext.timeout = properties.requestTimeout.toMillis()
         val job = coroutineScope.tryLaunch(start = CoroutineStart.LAZY) {
             try {
-                val resolution = resolver.resolve(rehearsalRequest)
+                val resolution = withContext(roleEvidence) { resolver.resolve(rehearsalRequest) }
                 if (conclude(request, response, rehearsalRequest, resolution)) {
                     asyncContext.dispatch()
                 } else {

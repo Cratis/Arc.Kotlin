@@ -6,6 +6,7 @@ package io.cratis.arc.rehearsals
 import io.cratis.arc.switching.AvailabilityOverridePermission
 import io.cratis.arc.switching.SwitchingOptions
 import io.cratis.arc.switching.SwitchingPolicy
+import io.cratis.arc.switching.requiredRehearsalRoles
 
 /**
  * Resolves the rehearsal a request runs in, and how far it may override availability, under the trust rules:
@@ -14,7 +15,8 @@ import io.cratis.arc.switching.SwitchingPolicy
  * - A Development host accepts the headers as sent, with the `widen` permission ([RehearsalTrust.Development]).
  * - Behind AuthProxy ([forwardedIdentityEnabled]) nothing else is trusted: a rehearsal header without the proof is refused.
  * - Otherwise the application lock [SwitchingOptions.allowRehearsalSwitching] and the [SwitchingPolicy] decide
- *   ([RehearsalTrust.Policy]): the rehearsal must be available to the caller and the caller must satisfy its policy.
+ *   ([RehearsalTrust.Policy]): the rehearsal must be available to the caller and the caller must satisfy its policy. The
+ *   deprecated [SwitchingOptions.rehearsalRoles], when set, then also require one of their roles.
  *   Overrides are applied only inside a rehearsal that allows them; production always runs as declared.
  *
  * A rehearsal that is not allowed is refused, never silently ignored. The [RehearsalHeaders.BRANCH] header is never read.
@@ -26,6 +28,8 @@ public class RehearsalResolver @JvmOverloads constructor(
     private val isDevelopment: Boolean,
     private val forwardedIdentityEnabled: Boolean = false
 ) {
+    private val requiredRoles = options.requiredRehearsalRoles
+
     /** Resolves [request]. */
     public suspend fun resolve(request: RehearsalRequest): RehearsalResolution {
         resolveWithoutPolicy(request)?.let { return it }
@@ -34,6 +38,7 @@ public class RehearsalResolver @JvmOverloads constructor(
         policy.accessTo(request.principal, request.tenantId, rehearsal).refusal?.let {
             return RehearsalResolution.refused(it, read.requested)
         }
+        if (!holdsAnyRole(request.principal, requiredRoles)) return RehearsalResolution.refused(RehearsalRefusal.NotPermitted, read.requested)
         val permission = policy.overridePermissionFor(request.principal, request.tenantId, rehearsal)
         return accept(rehearsal.name.value(), read.overrides, permission, RehearsalTrust.Policy, read.overridesMalformed)
     }

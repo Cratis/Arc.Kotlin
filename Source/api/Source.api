@@ -3651,6 +3651,16 @@ public final class io/cratis/arc/rehearsals/RehearsalResolver {
 	public final fun resolveWithoutPolicy (Lio/cratis/arc/rehearsals/RehearsalRequest;)Lio/cratis/arc/rehearsals/RehearsalResolution;
 }
 
+public final class io/cratis/arc/rehearsals/RehearsalRoleEvidence : kotlin/coroutines/AbstractCoroutineContextElement {
+	public static final field Key Lio/cratis/arc/rehearsals/RehearsalRoleEvidence$Key;
+	public fun <init> (Lio/cratis/arc/authorization/ArcPrincipal;Ljava/util/Collection;)V
+	public fun <init> (Ljava/util/Collection;)V
+	public final fun getHeldRoles ()Ljava/util/Set;
+}
+
+public final class io/cratis/arc/rehearsals/RehearsalRoleEvidence$Key : kotlin/coroutines/CoroutineContext$Key {
+}
+
 public final class io/cratis/arc/rehearsals/RehearsalSelection {
 	public fun <init> (Lio/cratis/arc/rehearsals/Rehearsals;Lio/cratis/arc/switching/SwitchingPolicy;Lio/cratis/arc/switching/SwitchingOptions;)V
 	public fun <init> (Lio/cratis/arc/rehearsals/Rehearsals;Lio/cratis/arc/switching/SwitchingPolicy;Lio/cratis/arc/switching/SwitchingOptions;Z)V
@@ -4049,13 +4059,25 @@ public final class io/cratis/arc/switching/SwitchingOptions {
 	public fun <init> (Z)V
 	public fun <init> (ZZ)V
 	public synthetic fun <init> (ZZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (ZZLjava/util/List;)V
+	public fun <init> (ZZLjava/util/List;Lio/cratis/arc/switching/AvailabilityOverridePermission;)V
+	public fun <init> (ZZLjava/util/List;Lio/cratis/arc/switching/AvailabilityOverridePermission;Ljava/util/List;)V
+	public synthetic fun <init> (ZZLjava/util/List;Lio/cratis/arc/switching/AvailabilityOverridePermission;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Z
 	public final fun component2 ()Z
-	public final fun copy (ZZ)Lio/cratis/arc/switching/SwitchingOptions;
+	public final fun component3 ()Ljava/util/List;
+	public final fun component4 ()Lio/cratis/arc/switching/AvailabilityOverridePermission;
+	public final fun component5 ()Ljava/util/List;
+	public final synthetic fun copy (ZZ)Lio/cratis/arc/switching/SwitchingOptions;
+	public final fun copy (ZZLjava/util/List;Lio/cratis/arc/switching/AvailabilityOverridePermission;Ljava/util/List;)Lio/cratis/arc/switching/SwitchingOptions;
 	public static synthetic fun copy$default (Lio/cratis/arc/switching/SwitchingOptions;ZZILjava/lang/Object;)Lio/cratis/arc/switching/SwitchingOptions;
+	public static synthetic fun copy$default (Lio/cratis/arc/switching/SwitchingOptions;ZZLjava/util/List;Lio/cratis/arc/switching/AvailabilityOverridePermission;Ljava/util/List;ILjava/lang/Object;)Lio/cratis/arc/switching/SwitchingOptions;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAllowRehearsalSwitching ()Z
 	public final fun getAllowTenantSwitching ()Z
+	public final fun getOverridePermission ()Lio/cratis/arc/switching/AvailabilityOverridePermission;
+	public final fun getOverrideRoles ()Ljava/util/List;
+	public final fun getRehearsalRoles ()Ljava/util/List;
 	public fun hashCode ()I
 	public final fun isSelectionOffered ()Z
 	public fun toString ()Ljava/lang/String;

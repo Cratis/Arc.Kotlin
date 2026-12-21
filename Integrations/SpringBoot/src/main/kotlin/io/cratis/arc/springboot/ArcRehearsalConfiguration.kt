@@ -18,6 +18,7 @@ import io.cratis.arc.switching.SwitchingDiscovery
 import io.cratis.arc.switching.SwitchingPolicy
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.ObjectProvider
+import org.springframework.beans.factory.SmartInitializingSingleton
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.context.event.ApplicationReadyEvent
 import org.springframework.context.ApplicationListener
@@ -96,6 +97,11 @@ public class ArcRehearsalConfiguration {
     public fun arcRehearsalConfiguration(environment: Environment, rehearsals: Rehearsals): RehearsalConfiguration =
         RehearsalConfiguration(environment, rehearsals)
 
+    /** Warns, once the beans are created, about the deprecated override settings, which grant nothing. Never fatal. */
+    @Bean
+    public fun arcDeprecatedSwitchingSettingsReport(properties: ArcProperties): SmartInitializingSingleton =
+        SmartInitializingSingleton { deprecatedSwitchingSettingsReports(properties.switching).forEach { switchingLogger.warn(it) } }
+
     /** Logs, once started, the integrations that use production's configuration in a rehearsal. Information only. */
     @Bean
     public fun arcRehearsalConfigurationReport(configuration: RehearsalConfiguration): ApplicationListener<ApplicationReadyEvent> =
@@ -115,5 +121,6 @@ public class ArcRehearsalConfiguration {
 
     private companion object {
         val logger = LoggerFactory.getLogger(RehearsalConfiguration::class.java)
+        val switchingLogger = LoggerFactory.getLogger(ArcRehearsalConfiguration::class.java)
     }
 }

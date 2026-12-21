@@ -7,11 +7,13 @@ import io.cratis.arc.authorization.ArcPrincipal
 import io.cratis.arc.switching.AvailabilityOverridePermission
 import io.cratis.arc.switching.SwitchingOptions
 import io.cratis.arc.switching.SwitchingPolicy
+import io.cratis.arc.switching.requiredRehearsalRoles
 
 /**
  * What a caller may select: the rehearsals it may run in, and how far it may override availability inside the one it asks
  * for. Outside Development the application lock [SwitchingOptions.allowRehearsalSwitching] must be open; then the
- * [SwitchingPolicy] decides each rehearsal.
+ * [SwitchingPolicy] decides each rehearsal. The deprecated [SwitchingOptions.rehearsalRoles], when set, then also require one
+ * of their roles; they only narrow what the policy allows.
  *
  * AuthProxy confirms a selection against this through `GET /.cratis/rehearsals/selectable` before it writes the headers.
  */
@@ -21,10 +23,13 @@ public class RehearsalSelection @JvmOverloads constructor(
     private val options: SwitchingOptions,
     private val isDevelopment: Boolean = false
 ) {
+    private val requiredRoles = options.requiredRehearsalRoles
+
     /** Why [principal], in the tenant [tenantId], may not select [rehearsal], or `null` when it may. */
     public suspend fun refusalFor(principal: ArcPrincipal, tenantId: String?, rehearsal: RehearsalDefinition): RehearsalRefusal? {
         if (!isDevelopment && !options.allowRehearsalSwitching) return RehearsalRefusal.SwitchingNotAllowed
-        return policy.accessTo(principal, tenantId, rehearsal).refusal
+        policy.accessTo(principal, tenantId, rehearsal).refusal?.let { return it }
+        return if (isDevelopment || holdsAnyRole(principal, requiredRoles)) null else RehearsalRefusal.NotPermitted
     }
 
     /** Whether [principal] may select [rehearsal]; a closed application lock reads as `forbidden`. */
