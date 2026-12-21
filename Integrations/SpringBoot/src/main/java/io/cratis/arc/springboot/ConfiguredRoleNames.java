@@ -3,6 +3,7 @@
 
 package io.cratis.arc.springboot;
 
+import io.cratis.arc.authorization.ReservedRoleNames;
 import java.util.List;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
@@ -11,7 +12,6 @@ final class ConfiguredRoleNames {
     // Match the whitespace trimmed during role resolution.
     private static final String WHITESPACE = "[\\p{javaWhitespace}\\p{javaSpaceChar}]";
     private static final Pattern BLANK_NAME = Pattern.compile(WHITESPACE + "*");
-    private static final Pattern RESERVED_NAME = Pattern.compile(WHITESPACE + "*+\\*{1,2}" + WHITESPACE + "*");
 
     private ConfiguredRoleNames() {}
 
@@ -35,7 +35,7 @@ final class ConfiguredRoleNames {
     }
 
     static boolean isReserved(String name) {
-        return name != null && RESERVED_NAME.matcher(name).matches();
+        return ReservedRoleNames.isReserved(name);
     }
 
     private static boolean isBlank(String name) {

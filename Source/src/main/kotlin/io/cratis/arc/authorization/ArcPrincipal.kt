@@ -48,8 +48,9 @@ public class ArcPrincipal @JvmOverloads constructor(
     @get:JvmName("isActedOnBehalfOf")
     public val isActedOnBehalfOf: Boolean get() = actor != null
 
-    /** Roles assigned to this identity, preserving the host's order. */
-    public val roles: Set<String> = Collections.unmodifiableSet(LinkedHashSet(roles))
+    /** Non-reserved roles assigned to this identity, preserving the host's order. */
+    @OptIn(InternalArcAuthorizationApi::class)
+    public val roles: Set<String> = Collections.unmodifiableSet(roles.filterNotTo(LinkedHashSet(), ReservedRoleNames::isReserved))
 
     /** Claims supplied by the host identity system, preserving their order. */
     public val claims: List<IdentityClaim> = Collections.unmodifiableList(ArrayList(claims))

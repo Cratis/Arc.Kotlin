@@ -5,7 +5,7 @@ applyTo: "**/*"
 ## How a release is cut
 
 - `publish.yml` runs on a push to `main` whose changes touch `Source/**`, `CodeGeneration/KSP/**`,
-  `GradlePlugin/**`, the six `Integrations/**` modules, `Testing/**`, `build.gradle.kts`,
+  `GradlePlugin/**`, every published `Integrations/**` module (the `paths` list in `publish.yml` is authoritative), `Testing/**`, `build.gradle.kts`,
   `settings.gradle.kts`, or `gradle/**`. A merge that touches only `Documentation/**` or `.github/**`
   does not trigger it at all.
 - It first re-verifies (`./gradlew clean build --no-configuration-cache` and

@@ -9,6 +9,7 @@ import io.cratis.arc.authentication.AuthenticationHandler
 import io.cratis.arc.authentication.AuthenticationResult
 import io.cratis.arc.authorization.ArcPrincipal
 import io.cratis.arc.identity.IdentityClaim
+import io.cratis.arc.json.ArcObjectMapper
 import io.cratis.arc.metadata.AuthorizationMetadata
 import io.cratis.arc.metadata.ParameterDescriptor
 import io.cratis.arc.metadata.QueryDescriptor
@@ -61,6 +62,8 @@ import org.springframework.boot.test.web.server.LocalServerPort
 import org.springframework.context.annotation.Bean
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.PropertyNamingStrategies
+import tools.jackson.databind.json.JsonMapper
 
 /**
  * Every transport takes the caller's identity only from the authenticated principal, refuses a caller without one
@@ -557,7 +560,7 @@ internal class ArcCallerIdentityHostingTests {
 
     private fun httpUri(path: String) = URI.create("http://127.0.0.1:$port$path")
 
-    private class Socket(private val objectMapper: ObjectMapper) : WebSocket.Listener {
+    internal class Socket(private val objectMapper: ObjectMapper) : WebSocket.Listener {
         lateinit var socket: WebSocket
         private val messages = LinkedBlockingQueue<JsonNode>()
         private val text = StringBuilder()
@@ -662,7 +665,11 @@ private class CallerPerformer(
     path: String?,
     private val observable: Boolean,
     anonymous: Boolean = true,
-    namespace: String = "fixtures"
+    namespace: String = "fixtures",
+    private val onPerform: (QueryContext) -> Unit = { context ->
+        CallerFixture.invocations.incrementAndGet()
+        CallerFixture.argumentKeys.add(context.request.arguments.keys.toSet())
+    }
 ) : QueryPerformer {
     override val fullyQualifiedName = FullyQualifiedQueryName("io.cratis.arc.springboot.CallerFixture.$name")
     override val descriptor = QueryDescriptor(
@@ -687,12 +694,83 @@ private class CallerPerformer(
     override val supportsPaging = false
 
     override suspend fun perform(context: QueryContext): Any {
-        CallerFixture.invocations.incrementAndGet()
-        CallerFixture.argumentKeys.add(context.request.arguments.keys.toSet())
+        onPerform(context)
         val id = QueryCallerIdentity.resolveOrThrow(context, "callerId", CallerIdentityPart.ID)
         val userName = QueryCallerIdentity.resolveOrThrow(context, "callerName", CallerIdentityPart.USER_NAME)
         val value = "$id|$userName"
         return if (observable) flowOf(listOf(Item(1, value))) else value
+    }
+}
+
+@SpringBootTest(
+    classes = [ArcObservableQueryNamingHostingTests.Application::class],
+    webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+    properties = ["cratis.arc.tenancy.resolvers=development", "cratis.arc.tenancy.fixed-tenant-id=caller-tenant"]
+)
+internal class ArcObservableQueryNamingHostingTests {
+    @LocalServerPort
+    var port: Int = 0
+
+    @Autowired
+    lateinit var objectMapper: ObjectMapper
+
+    @Test
+    fun `WebSocket hub returns query data with the application naming strategy`() {
+        val answer = subscribe(authorization = "Bearer full", fields = """"arguments":{"count":1}""")
+
+        assertEquals("QueryResult", answer.path("type").stringValue(), answer.toString())
+        assertEquals("authenticated-id|pref", answer.path("payload").path("data").path(0).path("value").stringValue())
+    }
+
+    @Test
+    fun `WebSocket hub refuses an anonymous caller before decoding paging with the application naming strategy`() {
+        val answer = subscribe(authorization = null, fields = """"page":{"bad":true},"page_size":"zzz"""")
+
+        assertEquals("Unauthorized", answer.path("type").stringValue(), answer.toString())
+    }
+
+    private fun subscribe(authorization: String?, fields: String): JsonNode {
+        val listener = ArcCallerIdentityHostingTests.Socket(objectMapper)
+        val builder = HttpClient.newHttpClient().newWebSocketBuilder().connectTimeout(Duration.ofSeconds(5))
+        if (authorization != null) builder.header("Authorization", authorization)
+        listener.socket = builder.buildAsync(URI.create("ws://127.0.0.1:$port/.cratis/queries/ws"), listener).get(5, TimeUnit.SECONDS)
+        try {
+            listener.await { it.path("type").stringValue() == "Connected" }
+            listener.send(
+                """{"type":"Subscribe","query_id":"q","revision":1,"payload":{"query_name":"$NAMED_QUERY","transfer_mode":"full",$fields}}"""
+            )
+            return listener.await { it.path("query_id").stringValue() == "q" }
+        } finally {
+            runCatching { listener.socket.sendClose(WebSocket.NORMAL_CLOSURE, "done").get(2, TimeUnit.SECONDS) }
+        }
+    }
+
+    @SpringBootConfiguration
+    @EnableAutoConfiguration(exclude = [ServletWebSecurityAutoConfiguration::class, UserDetailsServiceAutoConfiguration::class])
+    class Application {
+        @Bean
+        fun snakeCaseMapper(): JsonMapper = (ArcObjectMapper.create() as JsonMapper).rebuild()
+            .propertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
+            .build()
+
+        @Bean
+        fun namedQueryModule(): ArcArtifactModule = object : ArcArtifactModule(
+            emptyList(), listOf(CallerPerformer("observeNamed", "/api/fixtures/caller-named", observable = true, onPerform = {}))
+        ) {}
+
+        @Bean
+        fun authenticationHandler(): AuthenticationHandler = AuthenticationHandler { context ->
+            if (context.header("Authorization") == "Bearer full") {
+                val claims = listOf(IdentityClaim("sub", "authenticated-id"), IdentityClaim("preferred_username", "pref"))
+                AuthenticationResult.succeeded(ArcPrincipal("alice", true, emptySet(), "alice-id", claims))
+            } else {
+                AuthenticationResult.ANONYMOUS
+            }
+        }
+    }
+
+    private companion object {
+        const val NAMED_QUERY = "io.cratis.arc.springboot.CallerFixture.observeNamed"
     }
 }
 

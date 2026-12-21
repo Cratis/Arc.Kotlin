@@ -106,6 +106,7 @@ public class ArcObservableQueryTransport internal constructor(
                 .withContentInclusion(JsonInclude.Include.ALWAYS)
         }
         .build()
+    private val subscriptionQueryNameFields by lazy(::findSubscriptionQueryNameFields)
     private val connections = AtomicInteger()
     private val closed = AtomicBoolean()
     private val sseConnections = ConcurrentHashMap<String, HubSseConnection>()
@@ -222,10 +223,22 @@ public class ArcObservableQueryTransport internal constructor(
         return parsed(stripped, queryName)
     }
 
+    private fun findSubscriptionQueryNameFields(): List<String> {
+        val type = subscriptionMapper.constructType(ObservableQuerySubscriptionRequest::class.java)
+        val config = subscriptionMapper.deserializationConfig()
+        val introspector = config.classIntrospectorInstance().forOperation(config)
+        val annotated = introspector.introspectClassAnnotations(type)
+        val property = introspector.introspectForDeserialization(type, annotated).findProperties().singleOrNull {
+            it.internalName == ObservableQuerySubscriptionRequest::queryName.name && it.couldDeserialize()
+        } ?: return emptyList()
+        return listOf(property.name) + property.findAliases().map { it.simpleName }
+    }
+
     private fun subscriptionQueryName(raw: Map<*, *>): String? {
         val ignoreCase = subscriptionMapper.isEnabled(MapperFeature.ACCEPT_CASE_INSENSITIVE_PROPERTIES)
+        val fields = subscriptionQueryNameFields
         return raw.entries.singleOrNull { (key) ->
-            key is String && key.equals("queryName", ignoreCase = ignoreCase)
+            key is String && fields.any { key.equals(it, ignoreCase = ignoreCase) }
         }?.value as? String
     }
 
