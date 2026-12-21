@@ -49,7 +49,7 @@ whenever a Java observable query should also answer a plain `GET`.
 
 ## RxJava 3 option
 
-If your application already uses RxJava 3, you may return `io.reactivex.rxjava3.core.Observable<T>`, `ObservableSource<T>`, or `subjects.Subject<T>` from the same static-method shape. Add the optional runtime artifact:
+If your application already uses RxJava 3, you may return `io.reactivex.rxjava3.core.Observable<T>`, `ObservableSource<T>`, or `subjects.Subject<T>` from the same static-method shape. Add the optional runtime artifact, which is published to Maven Central from the first Arc release after 7.27.0:
 
 ```kotlin
 implementation("io.cratis:arc-rxjava3:<version>")
