@@ -290,6 +290,18 @@ internal class ArcCallerIdentityHostingTests {
     // Observable: WebSocket hub and SSE subscribe
 
     @Test
+    fun `WebSocket hub serves the Arc client's initial subscribe frame`() {
+        val socket = openSocket(HUB_WS_ROUTE, FULL)
+        socket.send(
+            """{"type":"Subscribe","queryId":"q-client","payload":{"queryName":"$OBSERVABLE_NAME","arguments":{"count":"1"}}}"""
+        )
+        val result = socket.await { it.path("queryId").stringValue() == "q-client" }
+
+        assertEquals("QueryResult", result.path("type").stringValue(), result.toString())
+        assertEquals("authenticated-id|pref", result.path("payload").path("data").path(0).path("value").stringValue())
+    }
+
+    @Test
     fun `WebSocket hub answers an anonymous subscription Unauthorized before binding and strips spoofed keys otherwise`() {
         val anonymous = openSocket(HUB_WS_ROUTE, null)
         anonymous.await { it.path("type").stringValue() == "Connected" }
@@ -715,10 +727,11 @@ internal class ArcObservableQueryNamingHostingTests {
     lateinit var objectMapper: ObjectMapper
 
     @Test
-    fun `WebSocket hub returns query data with the application naming strategy`() {
-        val answer = subscribe(authorization = "Bearer full", fields = """"arguments":{"count":1}""")
+    fun `WebSocket hub accepts a snake-case subscribe frame with the application naming strategy`() {
+        val answer = subscribe(authorization = "Bearer full", fields = """"arguments":{"count":"1"}""")
 
         assertEquals("QueryResult", answer.path("type").stringValue(), answer.toString())
+        assertEquals(1L, answer.path("revision").longValue())
         assertEquals("authenticated-id|pref", answer.path("payload").path("data").path(0).path("value").stringValue())
     }
 

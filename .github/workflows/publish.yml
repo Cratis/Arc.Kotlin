@@ -173,6 +173,24 @@ jobs:
             --no-configuration-cache \
             -Pversion="$RELEASE_VERSION"
 
+      - name: Verify arc-rxjava3 resolves from Maven Central
+        if: steps.release.outputs.should-publish == 'true'
+        timeout-minutes: 10
+        env:
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          artifact="arc-rxjava3-$RELEASE_VERSION"
+          base_url="https://repo.maven.apache.org/maven2/io/cratis/arc-rxjava3/$RELEASE_VERSION"
+          # Maven Central can return 404 while the release propagates.
+          for extension in pom jar; do
+            if ! curl --fail --silent --show-error --output /dev/null \
+              --retry 20 --retry-all-errors --retry-delay 10 --max-time 15 \
+              "$base_url/$artifact.$extension"; then
+              echo "::error::Maven Central could not serve $extension for io.cratis:arc-rxjava3:$RELEASE_VERSION"
+              exit 1
+            fi
+          done
+
   verify-published:
     # A missing release-intent label must not turn a merge into a silently green no-op.
     if: always() && needs.release_and_publish.result == 'success' && contains(fromJSON('["no-label", "error"]'), needs.release_and_publish.outputs.reason)

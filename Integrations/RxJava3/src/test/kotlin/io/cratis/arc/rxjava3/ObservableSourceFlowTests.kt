@@ -4,6 +4,8 @@
 package io.cratis.arc.rxjava3
 
 import io.reactivex.rxjava3.core.Observable
+import io.reactivex.rxjava3.core.ObservableSource
+import io.reactivex.rxjava3.disposables.Disposable
 import io.reactivex.rxjava3.subjects.PublishSubject
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancelAndJoin
@@ -13,6 +15,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertIterableEquals
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -36,6 +39,27 @@ internal class ObservableSourceFlowTests {
             runBlocking { Observable.error<String>(failure).asKotlinFlow().toList() }
         }
         assertEquals("source failed", thrown.message)
+    }
+
+    @Test
+    fun `a source that throws during subscribe fails collection and disposes its subscription once`(): Unit = runBlocking {
+        val failure = IllegalArgumentException("subscribe failed")
+        var disposalCount = 0
+        val source = ObservableSource<String> { observer ->
+            observer.onSubscribe(object : Disposable {
+                override fun dispose() {
+                    disposalCount++
+                }
+
+                override fun isDisposed(): Boolean = disposalCount > 0
+            })
+            throw failure
+        }
+
+        val result = runCatching { source.asKotlinFlow().toList() }
+
+        assertSame(failure, result.exceptionOrNull())
+        assertEquals(1, disposalCount)
     }
 
     @Test
