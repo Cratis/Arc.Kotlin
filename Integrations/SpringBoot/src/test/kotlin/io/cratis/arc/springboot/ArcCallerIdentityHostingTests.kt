@@ -292,10 +292,11 @@ internal class ArcCallerIdentityHostingTests {
     @Test
     fun `WebSocket hub serves the Arc client's initial subscribe frame`() {
         val socket = openSocket(HUB_WS_ROUTE, FULL)
+        socket.await { it.path("type").stringValue() == "Connected" }
         socket.send(
             """{"type":"Subscribe","queryId":"q-client","payload":{"queryName":"$OBSERVABLE_NAME","arguments":{"count":"1"}}}"""
         )
-        val result = socket.await { it.path("queryId").stringValue() == "q-client" }
+        val result = socket.await { it.path("queryId").isString && it.path("queryId").stringValue() == "q-client" }
 
         assertEquals("QueryResult", result.path("type").stringValue(), result.toString())
         assertEquals("authenticated-id|pref", result.path("payload").path("data").path(0).path("value").stringValue())
