@@ -173,22 +173,34 @@ jobs:
             --no-configuration-cache \
             -Pversion="$RELEASE_VERSION"
 
+  verify-rxjava3-published:
+    # Runs after the release job so a slow Maven Central sync cannot fail the
+    # publish job and leave published artifacts without a GitHub release.
+    if: needs.release_and_publish.result == 'success' && needs.release_and_publish.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    needs: [release_and_publish]
+    permissions:
+      contents: read
+
+    steps:
       - name: Verify arc-rxjava3 resolves from Maven Central
-        if: steps.release.outputs.should-publish == 'true'
-        timeout-minutes: 10
         env:
-          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+          RELEASE_VERSION: ${{ needs.release_and_publish.outputs.version }}
         run: |
           artifact="arc-rxjava3-$RELEASE_VERSION"
           base_url="https://repo.maven.apache.org/maven2/io/cratis/arc-rxjava3/$RELEASE_VERSION"
-          # Maven Central can return 404 while the release propagates.
+          # Maven Central can return 404 for a while after the deployment is released.
+          deadline=$((SECONDS + 55 * 60))
           for extension in pom jar; do
-            if ! curl --fail --silent --show-error --output /dev/null \
-              --retry 20 --retry-all-errors --retry-delay 10 --max-time 15 \
-              "$base_url/$artifact.$extension"; then
-              echo "::error::Maven Central could not serve $extension for io.cratis:arc-rxjava3:$RELEASE_VERSION"
-              exit 1
-            fi
+            until curl --fail --silent --show-error --output /dev/null --max-time 15 \
+              "$base_url/$artifact.$extension"; do
+              if [ "$SECONDS" -ge "$deadline" ]; then
+                echo "::error::Maven Central could not serve $extension for io.cratis:arc-rxjava3:$RELEASE_VERSION"
+                exit 1
+              fi
+              sleep 30
+            done
           done
 
   verify-published:
