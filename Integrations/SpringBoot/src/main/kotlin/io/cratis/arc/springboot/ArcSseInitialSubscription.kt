@@ -6,6 +6,7 @@ package io.cratis.arc.springboot
 import io.cratis.arc.queries.FullyQualifiedQueryName
 import io.cratis.arc.queries.ObservableQuerySSESubscribeRequest
 import io.cratis.arc.queries.ObservableQuerySubscriptionRequest
+import io.cratis.arc.queries.ObservableQuerySubscriptionRevision
 import io.cratis.arc.queries.QueryCallerIdentity
 import io.cratis.arc.queries.QueryPerformer
 import io.cratis.arc.queries.QueryPerformerRegistry
@@ -115,10 +116,13 @@ internal fun JsonNode.initialSseCallerIdentityPerformer(performers: QueryPerform
         ?.takeIf { QueryCallerIdentity.isDeclaredBy(it.descriptor) }
 
 private fun JsonNode.initialSseSubscriptionQueryName(): String? =
-    path("request").path("queryName").stringValue()?.takeUnless(String::isBlank)
+    path("request").path("queryName").nonBlankString()
+
+// Non-string nodes and out-of-range revisions are malformed input (400), never an exception (500).
+private fun JsonNode.nonBlankString(): String? = takeIf(JsonNode::isString)?.stringValue()?.takeUnless(String::isBlank)
 
 internal fun ObjectMapper.decodeInitialSseSubscription(body: JsonNode, connectionId: String): ObservableQuerySSESubscribeRequest? {
-    val queryId = body.path("queryId").stringValue()?.takeUnless(String::isBlank) ?: return null
+    val queryId = body.path("queryId").nonBlankString() ?: return null
     val queryName = body.initialSseSubscriptionQueryName() ?: return null
     val revision = body.path("revision").takeUnless { it.isMissingNode || it.isNull }
     val revisionValue = revision?.readRevision()
@@ -129,7 +133,8 @@ internal fun ObjectMapper.decodeInitialSseSubscription(body: JsonNode, connectio
     return ObservableQuerySSESubscribeRequest(connectionId, queryId, request, revisionValue)
 }
 
-private fun JsonNode.readRevision(): Long? = takeIf { it.isIntegralNumber && it.canConvertToLong() }?.longValue()
+private fun JsonNode.readRevision(): Long? =
+    takeIf { it.isIntegralNumber && it.canConvertToLong() }?.longValue()?.takeIf(ObservableQuerySubscriptionRevision::isValid)
 
 private fun ObjectMapper.readSubscriptionRequest(request: JsonNode): ObservableQuerySubscriptionRequest? = try {
     treeToValue(request, ObservableQuerySubscriptionRequest::class.java)
