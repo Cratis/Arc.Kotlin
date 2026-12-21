@@ -38,7 +38,7 @@ internal class ArcRehearsalsHttpRequestHandler(
 ) : HttpRequestHandler {
     override fun handleRequest(request: HttpServletRequest, response: HttpServletResponse) {
         val principal = principalFactory.create(request, emptyList())
-        val roleEvidence = principalFactory.rehearsalRoleEvidence(request, rehearsalRoles)
+        val roleEvidence = principalFactory.rehearsalRoleEvidence(request, principal, rehearsalRoles)
         val tenant = tenantOf(tenantResolution, request, principal)
         responses.respond(request, response) {
             withContext(roleEvidence) {
@@ -76,7 +76,7 @@ internal class ArcSelectableRehearsalsHttpRequestHandler(
         val purpose = SelectionPurpose.fromWire(request.getParameter("purpose"))
         val requested = request.getParameter("rehearsal")
         val principal = principalFactory.create(request, emptyList())
-        val roleEvidence = principalFactory.rehearsalRoleEvidence(request, rehearsalRoles)
+        val roleEvidence = principalFactory.rehearsalRoleEvidence(request, principal, rehearsalRoles)
         val tenant = tenantOf(tenantResolution, request, principal)
         responses.respond(request, response) {
             withContext(roleEvidence) {

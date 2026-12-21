@@ -3645,6 +3645,7 @@ public final class io/cratis/arc/rehearsals/RehearsalResolver {
 
 public final class io/cratis/arc/rehearsals/RehearsalRoleEvidence : kotlin/coroutines/AbstractCoroutineContextElement {
 	public static final field Key Lio/cratis/arc/rehearsals/RehearsalRoleEvidence$Key;
+	public fun <init> (Lio/cratis/arc/authorization/ArcPrincipal;Ljava/util/Collection;)V
 	public fun <init> (Ljava/util/Collection;)V
 	public final fun getHeldRoles ()Ljava/util/Set;
 }

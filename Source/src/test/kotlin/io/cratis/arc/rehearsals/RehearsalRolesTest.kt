@@ -78,15 +78,41 @@ class RehearsalRolesTest {
     @Suppress("DEPRECATION")
     fun `the roles a host resolved apart from the principal decide in place of the principal's roles`(held: String, accepted: Boolean) =
         runBlocking {
-            val evidence = RehearsalRoleEvidence(listOf(held).filter(String::isNotEmpty))
+            // The principal's own roles would give the opposite decision from the host's evidence.
+            val principal = if (accepted) ArcPrincipal("ada", true) else tester
+            val evidence = RehearsalRoleEvidence(principal, listOf(held).filter(String::isNotEmpty))
             withContext(evidence) {
                 val roles = options("Tester")
                 val resolved = RehearsalResolver(rehearsals, policy(false), roles, false)
-                    .resolve(RehearsalRequest(ArcPrincipal("ada", true), mapOf(RehearsalHeaders.REHEARSAL to listOf("Staging"))))
-                assertEquals(if (accepted) null else RehearsalRefusal.NotPermitted, resolved.refusal)
-                assertEquals(if (accepted) null else RehearsalRefusal.NotPermitted, selection(roles).refusalFor(tester, null, rehearsals.find("Staging")!!))
+                    .resolve(RehearsalRequest(principal, mapOf(RehearsalHeaders.REHEARSAL to listOf("Staging"))))
+                val refusal = if (accepted) null else RehearsalRefusal.NotPermitted
+                assertEquals(refusal, resolved.refusal)
+                assertEquals(refusal, selection(roles).refusalFor(principal, null, rehearsals.find("Staging")!!))
             }
         }
+
+    @Test
+    fun `rehearsal role evidence applies only to the principal it was captured for`() = runBlocking {
+        // Both instances pass the rehearsal's gates and share an identity identifier, but neither carries the role.
+        val caller = ArcPrincipal("ada", true)
+        val other = ArcPrincipal("ada", true)
+        val developerOnly = selection(options("Developer"))
+        val staging = rehearsals.find("Staging")!!
+        withContext(RehearsalRoleEvidence(caller, listOf("Developer"))) {
+            assertNull(developerOnly.refusalFor(caller, null, staging))
+            assertEquals(RehearsalRefusal.NotPermitted, developerOnly.refusalFor(other, null, staging))
+            assertNull(selection(options("Tester")).refusalFor(tester, null, staging))
+        }
+    }
+
+    @Test
+    fun `unbound rehearsal role evidence cannot grant selection`() = runBlocking {
+        val staging = rehearsals.find("Staging")!!
+        val selection = selection(options("Tester"))
+        withContext(RehearsalRoleEvidence(listOf("Tester"))) {
+            assertEquals(RehearsalRefusal.NotPermitted, selection.refusalFor(ArcPrincipal("ada", true), null, staging))
+        }
+    }
 
     @Test
     fun `a list entry holding a comma is one role`() {

@@ -71,7 +71,7 @@ internal class ArcIdentityHttpRequestHandler(
 
         val principal = principalFactory.create(request, emptyList())
         // `switching` reports what the deprecated rehearsal roles allow, so they are asked about, apart from the principal.
-        val roleEvidence = principalFactory.rehearsalRoleEvidence(request, properties.switching.rehearsalRolesToResolve())
+        val roleEvidence = principalFactory.rehearsalRoleEvidence(request, principal, properties.switching.rehearsalRolesToResolve())
         val tenantId = try {
             tenantResolution.resolve(request, principal).value
         } catch (_: TenantResolutionRequiredException) {

@@ -71,7 +71,7 @@ internal class ArcRehearsalFilter(
         }
 
         val principal = principalFactory.create(httpRequest, emptyList())
-        val roleEvidence = principalFactory.rehearsalRoleEvidence(httpRequest, properties.switching.rehearsalRolesToResolve())
+        val roleEvidence = principalFactory.rehearsalRoleEvidence(httpRequest, principal, properties.switching.rehearsalRolesToResolve())
         val tenant = tenantOf(httpRequest, principal)
         val rehearsalRequest = RehearsalRequest(principal, headersOf(httpRequest), proofOf(httpRequest), tenant)
         val immediate = resolver.resolveWithoutPolicy(rehearsalRequest)

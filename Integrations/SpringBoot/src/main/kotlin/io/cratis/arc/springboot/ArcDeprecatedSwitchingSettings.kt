@@ -1,8 +1,10 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
+@file:Suppress("DEPRECATION")
 
 package io.cratis.arc.springboot
 
+import io.cratis.arc.authorization.ArcPrincipal
 import io.cratis.arc.rehearsals.RehearsalRoleEvidence
 import io.cratis.arc.switching.AvailabilityOverridePermission
 import jakarta.servlet.http.HttpServletRequest
@@ -20,7 +22,6 @@ internal const val UNREADABLE_OVERRIDE_PERMISSION: String = "The deprecated rehe
  * What to report at startup about the deprecated override settings: one warning when `override-permission` is not `none`
  * (or cannot be read) or `override-roles` holds a role, and that a permission cannot be read. Neither changes a decision.
  */
-@Suppress("DEPRECATION")
 internal fun deprecatedSwitchingSettingsReports(switching: ArcSwitchingProperties): List<String> {
     val unreadable = switching.isOverridePermissionUnreadable()
     val options = switching.toOptions()
@@ -35,17 +36,19 @@ internal fun deprecatedSwitchingSettingsReports(switching: ArcSwitchingPropertie
 }
 
 /** The configured rehearsal roles, trimmed, blank entries dropped: the roles a principal is asked about. */
-@Suppress("DEPRECATION")
 internal fun ArcSwitchingProperties.rehearsalRolesToResolve(): List<String> = rehearsalRoles.map(String::trim).filter(String::isNotEmpty)
 
 /**
- * The deprecated rehearsal [roles] the caller of [request] holds, asked of the host on a principal of their own: the
- * rehearsal principal is created without them, so no rehearsal gate, tenant or override decision sees them. Only the
- * narrowing check reads the evidence. No roles set adds nothing.
+ * The deprecated rehearsal [roles] the caller of [request] holds, asked of the host separately from [principal]. No
+ * rehearsal gate, tenant or override decision sees them; only the narrowing check for [principal] reads the evidence.
+ * No roles set adds nothing.
  */
-@Suppress("DEPRECATION")
-internal fun ArcPrincipalFactory.rehearsalRoleEvidence(request: HttpServletRequest, roles: List<String>): CoroutineContext {
+internal fun ArcPrincipalFactory.rehearsalRoleEvidence(
+    request: HttpServletRequest,
+    principal: ArcPrincipal,
+    roles: List<String>
+): CoroutineContext {
     if (roles.isEmpty()) return EmptyCoroutineContext
     val asked = create(request, roles)
-    return RehearsalRoleEvidence(roles.filter(asked::isInRole))
+    return RehearsalRoleEvidence(principal, roles.filter(asked::isInRole))
 }
