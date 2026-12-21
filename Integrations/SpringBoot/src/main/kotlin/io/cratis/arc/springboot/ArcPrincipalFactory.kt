@@ -25,7 +25,7 @@ internal class ServletArcPrincipalFactory : ArcPrincipalFactory {
         return ArcPrincipal(
             name,
             principal != null,
-            requiredRoles.filter(request::isUserInRole).toCollection(linkedSetOf()),
+            request.heldServletRoles(requiredRoles).toCollection(linkedSetOf()),
             identityId(claims, name),
             claims
         )
@@ -43,7 +43,7 @@ internal class SpringSecurityArcPrincipalFactory : ArcPrincipalFactory {
         authentication?.authorities.orEmpty().forEach { authority ->
             authority.authority?.removePrefix(SPRING_ROLE_PREFIX)?.let(roles::add)
         }
-        requiredRoles.filter(request::isUserInRole).forEach(roles::add)
+        request.heldServletRoles(requiredRoles).forEach(roles::add)
         return ArcPrincipal(
             name,
             authentication?.isAuthenticated ?: (principal != null),
@@ -55,6 +55,9 @@ internal class SpringSecurityArcPrincipalFactory : ArcPrincipalFactory {
     }
 }
 
+private fun HttpServletRequest.heldServletRoles(requiredRoles: Collection<String>): List<String> =
+    requiredRoles.filter { it.isNotBlank() && !ConfiguredRoleNames.isReserved(it) && isUserInRole(it) }
+
 private fun authenticatedArcPrincipal(request: HttpServletRequest): ArcPrincipal? =
     request.getAttribute(ArcAuthenticationAttributes.PRINCIPAL) as? ArcPrincipal
 
@@ -63,7 +66,7 @@ private fun ArcPrincipal.withRequiredServletRoles(
     requiredRoles: Collection<String>
 ): ArcPrincipal {
     val capturedRoles = LinkedHashSet(roles)
-    requiredRoles.filter(request::isUserInRole).forEach(capturedRoles::add)
+    request.heldServletRoles(requiredRoles).forEach(capturedRoles::add)
     return if (capturedRoles == roles) this else ArcPrincipal(
         name,
         isAuthenticated,

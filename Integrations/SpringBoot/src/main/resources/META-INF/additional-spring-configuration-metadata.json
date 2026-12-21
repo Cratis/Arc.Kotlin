@@ -74,7 +74,7 @@
     {
       "name": "cratis.arc.switching.rehearsal-roles",
       "type": "java.util.List<java.lang.String>",
-      "description": "Roles of which, outside Development, a caller must also hold one to select a rehearsal its gates allow. Blank entries and the reserved names * and ** are invalid. Omit to add no role requirement.",
+      "description": "Roles of which, outside Development, a caller must also hold one to select a rehearsal its gates allow. Entries are trimmed and blanks dropped; the reserved names * and ** are invalid. Omit or leave empty to add no role requirement.",
       "deprecation": {
         "level": "warning",
         "reason": "Declare who may select a rehearsal on the rehearsal (availability/authorize)."

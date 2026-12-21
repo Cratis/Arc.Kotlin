@@ -51,13 +51,13 @@ public final class ArcSwitchingProperties {
 
     /**
      * Sets the rehearsal roles; a comma-separated value is split by the binding. {@code null} means not set.
-     * When set, at least one role name is required, and blank and reserved names are not allowed.
+     * Entries are trimmed and blanks dropped when resolving roles. The reserved names {@code *} and {@code **} are not allowed.
      * @deprecated Declare who may select a rehearsal on the rehearsal (availability/authorize).
      */
     @Deprecated
     public void setRehearsalRoles(List<String> value) {
         if (value != null) {
-            ConfiguredRoleNames.validate("cratis.arc.switching.rehearsal-roles", value);
+            ConfiguredRoleNames.rejectReserved("cratis.arc.switching.rehearsal-roles", value);
         }
         rehearsalRoles = value == null ? new ArrayList<>() : new ArrayList<>(value);
     }

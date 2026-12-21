@@ -32,7 +32,7 @@ public final class ArcIntrospectionProperties {
             return;
         }
         var names = Arrays.asList(value.split(",", -1));
-        ConfiguredRoleNames.validate("cratis.arc.introspection.roles", names);
+        ConfiguredRoleNames.validateNonblank("cratis.arc.introspection.roles", names);
         roles = String.join(",", names.stream().map(String::strip).toList());
     }
 }
