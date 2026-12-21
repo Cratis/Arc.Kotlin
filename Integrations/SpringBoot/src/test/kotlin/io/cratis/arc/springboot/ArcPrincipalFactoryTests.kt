@@ -37,7 +37,9 @@ internal class ArcPrincipalFactoryTests {
         } else {
             Principal { "alice" }
         }
-        if (captured) request.setAttribute(ArcAuthenticationAttributes.PRINCIPAL, ArcPrincipal("alice", true))
+        if (captured) {
+            request.setAttribute(ArcAuthenticationAttributes.PRINCIPAL, ArcPrincipal("alice", true, setOf("*", "**")))
+        }
         val factory = if (spring) SpringSecurityArcPrincipalFactory() else ServletArcPrincipalFactory()
         val descriptor = CommandDescriptor("ReadNote", "notes.ReadNote", authorization = AuthorizationMetadata(roles = listOf("**")))
 
@@ -49,6 +51,20 @@ internal class ArcPrincipalFactoryTests {
         assertFalse(decision.isAuthorized)
         assertEquals(setOf("Reader"), principal.roles)
         assertEquals(listOf("Reader"), lookups)
+    }
+
+    @Test
+    fun `spring authorities contribute ordinary roles but not reserved roles`() {
+        val request = MockHttpServletRequest()
+        request.userPrincipal = UsernamePasswordAuthenticationToken.authenticated(
+            "alice",
+            "credentials",
+            listOf("*", "**", "ROLE_*", "ROLE_**", "ROLE_\u00a0**\u00a0", "ROLE_Reader").map(::SimpleGrantedAuthority)
+        )
+
+        val principal = SpringSecurityArcPrincipalFactory().create(request, emptyList())
+
+        assertEquals(setOf("Reader"), principal.roles)
     }
 
     @Test
