@@ -52,7 +52,7 @@ whenever a Java observable query should also answer a plain `GET`.
 If your application already uses RxJava 3, you may return `io.reactivex.rxjava3.core.Observable<T>`, `ObservableSource<T>`, or `subjects.Subject<T>` from the same static-method shape. Add the optional runtime artifact:
 
 ```kotlin
-implementation("io.cratis:arc-rxjava3:0.0.0-SNAPSHOT")
+implementation("io.cratis:arc-rxjava3:<version>")
 ```
 
 Then declare the query exactly as you would for `Flow`:

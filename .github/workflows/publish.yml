@@ -55,6 +55,7 @@ on:
       - "Integrations/Observability/**"
       - "Integrations/SpringDataJpa/**"
       - "Integrations/SpringDataMongo/**"
+      - "Integrations/RxJava3/**"
       - "Testing/**"
       - "build.gradle.kts"
       - "settings.gradle.kts"
@@ -166,6 +167,7 @@ jobs:
             :Integrations:Observability:publishAndReleaseToMavenCentral \
             :Integrations:SpringDataJpa:publishAndReleaseToMavenCentral \
             :Integrations:SpringDataMongo:publishAndReleaseToMavenCentral \
+            :Integrations:RxJava3:publishAndReleaseToMavenCentral \
             :Testing:publishAndReleaseToMavenCentral \
             :GradlePlugin:publishAndReleaseToMavenCentral \
             --no-configuration-cache \
