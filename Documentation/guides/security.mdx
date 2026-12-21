@@ -194,8 +194,10 @@ The ID header replaces exact `sub` and the standard nameidentifier claim. Reserv
 `urn:cratis:arc:identity:provider` collisions are removed case-insensitively, then one nonblank
 `identityProvider` value is retained verbatim, including surrounding spaces. Other claims, including
 `urn:cratis:identity:provider-key`, survive. Standard name and role claims are added from `userDetails`
-and `userRoles`; standard role claims also become Spring `ROLE_` authorities. Arc captures these as
-unprefixed roles and scheme `MicrosoftIdentityPlatform`. This scheme describes the bridge, not an
+and `userRoles`; standard role claims also become Spring `ROLE_` authorities. Reserved role names
+(`*`, `**`) never become authorities or Arc roles. Raw claims are kept verbatim and are not role
+grants: authorize roles through authorities or Arc roles, never by reading role claims directly. Arc
+captures these as unprefixed roles and scheme `MicrosoftIdentityPlatform`. This scheme describes the bridge, not an
 independently verified signature or a claim that the application uses Microsoft token validation.
 
 These JVM security boundaries are intentionally stricter than the inspected Arc .NET handler,

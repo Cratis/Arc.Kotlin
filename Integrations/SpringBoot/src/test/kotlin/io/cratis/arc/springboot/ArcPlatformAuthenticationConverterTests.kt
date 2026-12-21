@@ -130,6 +130,15 @@ internal class ArcPlatformAuthenticationConverterTests {
     }
 
     @Test
+    fun `reserved role names never become authorities while ordinary roles survive`() {
+        val json = """{"userDetails":"Ada","userRoles":["member","*"," ** "],"claims":[
+            {"typ":"http://schemas.microsoft.com/ws/2008/06/identity/claims/role","val":"admin"},
+            {"typ":"http://schemas.microsoft.com/ws/2008/06/identity/claims/role","val":"**"}]}"""
+        val authentication = requireNotNull(converter.convert(platformRequest(json)))
+        assertEquals(listOf("ROLE_member", "ROLE_admin"), authentication.authorities.map { it.authority })
+    }
+
+    @Test
     fun `claim role byte and token counts are bounded`() {
         fun claims(count: Int) = (1..count).joinToString(",") { "{\"typ\":\"c$it\",\"val\":\"v\"}" }
         fun roles(count: Int) = (1..count).joinToString(",") { "\"r$it\"" }
