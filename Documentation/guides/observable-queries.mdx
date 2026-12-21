@@ -49,7 +49,9 @@ whenever a Java observable query should also answer a plain `GET`.
 
 ## RxJava 3 option
 
-If your application already uses RxJava 3, you may return `io.reactivex.rxjava3.core.Observable<T>`, `ObservableSource<T>`, or `subjects.Subject<T>` from the same static-method shape. Add the optional runtime artifact, which is published to Maven Central from the first Arc release after 7.27.0:
+If your application already uses RxJava 3, you may return `io.reactivex.rxjava3.core.Observable<T>`, `ObservableSource<T>`, or `subjects.Subject<T>` from the same static-method shape.
+
+The optional runtime artifact `io.cratis:arc-rxjava3` is published from Arc.Kotlin 7.28.0 (7.27.1 did not include it). Release verification requires its POM and JAR to resolve from Maven Central. Use 7.28.0 or later:
 
 ```kotlin
 implementation("io.cratis:arc-rxjava3:<version>")
@@ -107,6 +109,12 @@ With explicit `transferMode=delta`, Arc prefers a stable generated or convention
 ## Subscription lifetime
 
 Each SSE or WebSocket subscription is independently authorised and isolated. The subscription remains open until the source `Flow` completes, the connection drops, or an `Unauthorized` guard terminates it. Cancelling collection from the Arc side disposes any underlying RxJava subscription or JDK `Flow` subscription.
+
+### WebSocket subscribe frames
+
+The [published `@cratis/arc` 22.30.1 client](https://github.com/Cratis/Arc/blob/396977cc913c7d9948c99624ab49dc738176b880/Source/JavaScript/Arc/queries/WebSocketHubConnection.ts#L326-L345) sends a `Subscribe` envelope with `queryId` and a `payload` containing `queryName`. It omits `revision` until the server advertises revision support. If you configure a custom Jackson naming strategy, use its names instead (for example, `query_id` and `query_name` with snake case).
+
+There is no standalone upstream WebSocket conformance vector set at that revision. The [upstream client specs](https://github.com/Cratis/Arc/tree/396977cc913c7d9948c99624ab49dc738176b880/Source/JavaScript/Arc/queries/for_WebSocketHubConnection) and the client source pin the default frame.
 
 ## Deliberately rejected types
 

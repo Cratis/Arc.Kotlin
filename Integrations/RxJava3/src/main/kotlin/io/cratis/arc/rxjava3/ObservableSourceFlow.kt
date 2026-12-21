@@ -40,9 +40,9 @@ public fun <T : Any> ObservableSource<T>.asKotlinFlow(): Flow<T> = flow {
     val subscription = RxSubscription()
 
     currentCoroutineContext().ensureActive()
-    subscribe(ChannelObserver(values, subscription))
 
     try {
+        subscribe(ChannelObserver(values, subscription))
         for (item in values) {
             emit(item)
             currentCoroutineContext().ensureActive()

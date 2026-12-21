@@ -153,7 +153,7 @@ the documentation.
 | `:Integrations:SpringDataJpa` | `io.cratis:arc-spring-data-jpa` | Spring Data JPA paging, read-model, command transaction, and observable `Flow` adapters |
 | `:Integrations:SpringDataMongo` | `io.cratis:arc-spring-data-mongodb` | Spring Data MongoDB paging, read-model, command transaction, and change-stream-backed observable `Flow` adapters |
 | `:Integrations:OpenApi` | `io.cratis:arc-openapi-spring-boot-starter` | OpenAPI 3.1 generation and cached document routes |
-| `:Integrations:RxJava3` | `io.cratis:arc-rxjava3` | Optional RxJava 3 bridge for observable queries; published from the first release after 7.27.0 |
+| `:Integrations:RxJava3` | `io.cratis:arc-rxjava3` | Optional RxJava 3 bridge for observable queries; available from 7.28.0 |
 | `:Integrations:Observability` | `io.cratis:arc-observability-spring-boot-starter` | Micrometer observations and optional OpenTelemetry correlation for Arc execution |
 | `:Integrations:Chronicle` | `io.cratis:arc-chronicle-spring-boot-starter` | Optional tenant-aware Chronicle transactions, concurrency, read models, command side effects, and scenario support |
 | `:Integrations:Cratis` | `io.cratis:cratis` | The one dependency for an event-sourced Cratis application - a pure aggregator over Arc, its Spring Boot wiring, and the Chronicle integration |
