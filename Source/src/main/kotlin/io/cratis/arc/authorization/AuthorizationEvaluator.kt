@@ -9,6 +9,7 @@ import io.cratis.arc.metadata.AuthorizationMetadata
 public class AuthorizationEvaluator(public val policies: AuthorizationPolicyRegistry) {
     /** Evaluates [metadata] for [principal] in Arc's deterministic order. */
     public suspend fun evaluate(metadata: AuthorizationMetadata, principal: ArcPrincipal): AuthorizationResult {
+        if (metadata.reservedRole() != null) return AuthorizationResult.failure("A reserved role cannot be required.")
         if (metadata.allowAnonymous) return AuthorizationResult.success()
         if (!principal.isAuthenticated) return AuthorizationResult.failure("An authenticated caller is required.")
 
@@ -25,9 +26,7 @@ public class AuthorizationEvaluator(public val policies: AuthorizationPolicyRegi
             }
         }
 
-        val roles = metadata.roles.flatMap { declaration -> declaration.split(',') }
-            .map(String::trim)
-            .filter(String::isNotEmpty)
+        val roles = metadata.normalizedRoles()
         if (roles.isNotEmpty() && roles.none(principal::isInRole)) {
             return AuthorizationResult.failure("The caller must belong to at least one required role.")
         }

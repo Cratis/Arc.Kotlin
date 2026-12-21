@@ -24,6 +24,8 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 
 class AuthorizationTest {
     private val policies = ConcurrentAuthorizationPolicyRegistry()
@@ -65,6 +67,38 @@ class AuthorizationTest {
         val rejected = evaluator.evaluate(AuthorizationMetadata(roles = listOf("admin", "auditor")), authenticated)
         assertFalse(rejected.isAuthorized)
         assertEquals("The caller must belong to at least one required role.", rejected.failureReason)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["*", "**"])
+    fun `a reserved role requirement denies anonymous and authenticated callers`(role: String): Unit = runBlocking {
+        val requirement = AuthorizationMetadata(roles = listOf(role))
+        val assigned = ArcPrincipal("Ada", true, setOf(role))
+
+        assertFalse(evaluator.evaluate(requirement, ArcPrincipal.anonymous()).isAuthorized)
+        assertFalse(evaluator.evaluate(requirement, authenticated).isAuthorized)
+        assertFalse(evaluator.evaluate(requirement, assigned).isAuthorized)
+    }
+
+    @Test
+    fun `a reserved role invalidates the whole requirement`(): Unit = runBlocking {
+        val roles = listOf("operator, \u00a0*\u00a0")
+
+        assertFalse(evaluator.evaluate(AuthorizationMetadata(roles = roles), authenticated).isAuthorized)
+        assertFalse(evaluator.evaluate(AuthorizationMetadata(allowAnonymous = true, roles = roles), ArcPrincipal.anonymous()).isAuthorized)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["*", "**"])
+    fun `operations with reserved role requirements cannot be registered`(role: String) {
+        val requirement = AuthorizationMetadata(roles = listOf("operator, $role"))
+        val commands = ConcurrentCommandHandlerRegistry()
+        val queries = ConcurrentQueryPerformerRegistry()
+
+        assertThrows(IllegalArgumentException::class.java) { commands.register(TestHandler(requirement)) }
+        assertThrows(IllegalArgumentException::class.java) { queries.register(TestPerformer(requirement)) }
+        assertTrue(commands.snapshot().isEmpty())
+        assertTrue(queries.snapshot().isEmpty())
     }
 
     @Test
