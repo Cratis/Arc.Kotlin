@@ -73,6 +73,9 @@ internal class ArcAuthenticationFilter(
         } catch (_: ArcRequestBodyTooLargeException) {
             httpResponse.status = HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE
             return
+        } catch (_: SseSubscribeQueryNameMismatchException) {
+            httpResponse.status = HttpServletResponse.SC_BAD_REQUEST
+            return
         } catch (_: IllegalArgumentException) {
             // Never dispatch a path that could not be resolved for authentication.
             httpResponse.sendError(HttpServletResponse.SC_BAD_REQUEST)

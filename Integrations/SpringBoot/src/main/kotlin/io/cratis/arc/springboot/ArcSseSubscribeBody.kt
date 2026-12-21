@@ -8,6 +8,8 @@ import io.cratis.arc.queries.QueryCallerIdentity
 import io.cratis.arc.queries.QueryPerformer
 import io.cratis.arc.queries.QueryPerformerRegistry
 import jakarta.servlet.http.HttpServletRequest
+import tools.jackson.core.JacksonException
+import tools.jackson.databind.DeserializationFeature
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ObjectMapper
 
@@ -22,14 +24,33 @@ internal fun HttpServletRequest.sseSubscribeBody(objectMapper: ObjectMapper, max
     } catch (_: Exception) {
         null
     }
+    tree?.verifySseSubscribeQueryName(objectMapper)
     setAttribute(SSE_SUBSCRIBE_BODY_ATTRIBUTE, CachedSseSubscribeBody(tree))
     return tree
 }
 
-internal fun JsonNode.sseSubscribeCallerIdentityPerformer(performers: QueryPerformerRegistry): QueryPerformer? =
+internal fun JsonNode.sseSubscribeQueryName(): String? =
     path("request").path("queryName").asString("").takeUnless(String::isBlank)
-        ?.let { performers.find(FullyQualifiedQueryName(it)) }
+
+internal fun JsonNode.sseSubscribeCallerIdentityPerformer(performers: QueryPerformerRegistry): QueryPerformer? =
+    sseSubscribeQueryName()?.let { performers.find(FullyQualifiedQueryName(it)) }
         ?.takeIf { QueryCallerIdentity.isDeclaredBy(it.descriptor) }
 
+private fun JsonNode.verifySseSubscribeQueryName(objectMapper: ObjectMapper) {
+    // Apply the host's property mapping before rehearsal without binding subscription arguments.
+    val decodedName = try {
+        objectMapper.readerFor(SseSubscribeQuerySelection::class.java)
+            .without(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+            .readValue<SseSubscribeQuerySelection>(this)?.request?.queryName
+    } catch (_: JacksonException) {
+        null
+    }
+    if (decodedName != null && decodedName != sseSubscribeQueryName()) throw SseSubscribeQueryNameMismatchException()
+}
+
+internal class SseSubscribeQueryNameMismatchException : RuntimeException()
+
+private data class SseSubscribeQuerySelection(val request: SseSubscribeQueryName? = null)
+private data class SseSubscribeQueryName(val queryName: String? = null)
 private data class CachedSseSubscribeBody(val tree: JsonNode?)
 private const val SSE_SUBSCRIBE_BODY_ATTRIBUTE = "io.cratis.arc.springboot.sseSubscribeBody"

@@ -698,18 +698,20 @@ public class ArcObservableQueryTransport internal constructor(
             }
             principal
         }
-        // A caller-identity query is judged before its typed values are decoded; any other query keeps its order.
-        var body = if (callerIdentityPerformer != null) null else decodeSubscribeBody(tree) ?: run {
+        // Bind only after the raw query's caller identity has been checked.
+        if (callerIdentityPerformer != null) stripCallerIdentityArguments(tree, callerIdentityPerformer)
+        val body = decodeSubscribeBody(tree)?.takeIf { it.request.queryName == tree.sseSubscribeQueryName() } ?: run {
             response.status = HttpServletResponse.SC_BAD_REQUEST
             return
         }
-        val state = sseConnections[body?.connectionId ?: tree.path("connectionId").asString("")] ?: run {
+        val connectionId = if (callerIdentityPerformer != null) tree.path("connectionId").asString("") else body.connectionId
+        val state = sseConnections[connectionId] ?: run {
             response.status = HttpServletResponse.SC_NOT_FOUND
             return
         }
         val subscriptionHandshake = try {
             if (callerIdentityPrincipal != null) captureHandshake(request, correlationId, callerIdentityPrincipal)
-            else captureHandshake(request, correlationId, body?.request?.let(::subscriptionPerformer))
+            else captureHandshake(request, correlationId, subscriptionPerformer(body.request))
         } catch (_: TenantAccessDeniedException) {
             response.status = HttpServletResponse.SC_FORBIDDEN
             return
@@ -719,13 +721,6 @@ public class ArcObservableQueryTransport internal constructor(
         } catch (_: TenantResolutionRequiredException) {
             response.status = HttpServletResponse.SC_BAD_REQUEST
             return
-        }
-        if (body == null) {
-            stripCallerIdentityArguments(tree, callerIdentityPerformer!!)
-            body = decodeSubscribeBody(tree) ?: run {
-                response.status = HttpServletResponse.SC_BAD_REQUEST
-                return
-            }
         }
         if (!state.connection.handshake.sameCaller(subscriptionHandshake)) {
             response.status = HttpServletResponse.SC_NOT_FOUND
@@ -751,6 +746,9 @@ public class ArcObservableQueryTransport internal constructor(
             .also { if (it == null) response.status = HttpServletResponse.SC_BAD_REQUEST }
     } catch (_: ArcRequestBodyTooLargeException) {
         response.status = HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE
+        null
+    } catch (_: SseSubscribeQueryNameMismatchException) {
+        response.status = HttpServletResponse.SC_BAD_REQUEST
         null
     }
 
