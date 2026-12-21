@@ -223,6 +223,9 @@ public class ArcObservableQueryTransport internal constructor(
         return parsed(stripped, queryName)
     }
 
+    // @cratis/arc 22.30.1 (Arc commit 396977cc913c7d9948c99624ab49dc738176b880) sends `payload.queryName`
+    // from Source/JavaScript/Arc/queries/WebSocketHubConnection.ts (`sendSubscribeMessage`).
+    // Under a custom Jackson mapper, preflight must use the same field names as typed binding.
     private fun findSubscriptionQueryNameFields(): List<String> {
         val type = subscriptionMapper.constructType(ObservableQuerySubscriptionRequest::class.java)
         val config = subscriptionMapper.deserializationConfig()
