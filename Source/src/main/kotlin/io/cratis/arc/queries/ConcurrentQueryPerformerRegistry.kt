@@ -6,8 +6,16 @@ package io.cratis.arc.queries
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
-/** Thread-safe query performer registry with exact-name lookup. */
-public class ConcurrentQueryPerformerRegistry : QueryPerformerRegistry {
+/**
+ * Thread-safe query performer registry with exact-name lookup.
+ *
+ * Registration fails for a caller-identity query that is not declared in the single supported form.
+ *
+ * @property reservedRequestKeys Request keys the host is configured to read, beyond [QueryCallerIdentity.HOST_REQUEST_KEYS].
+ */
+public class ConcurrentQueryPerformerRegistry @JvmOverloads constructor(
+    private val reservedRequestKeys: Collection<String> = emptyList()
+) : QueryPerformerRegistry {
     private val performers = ConcurrentHashMap<FullyQualifiedQueryName, QueryPerformer>()
     private val registryVersion = AtomicLong()
 
@@ -15,6 +23,7 @@ public class ConcurrentQueryPerformerRegistry : QueryPerformerRegistry {
         get() = registryVersion.get()
 
     override fun register(performer: QueryPerformer) {
+        QueryCallerIdentity.validate(performer.descriptor, reservedRequestKeys)
         val existing = performers.putIfAbsent(performer.fullyQualifiedName, performer)
         if (existing != null) throw DuplicateQueryPerformerException(performer.fullyQualifiedName)
         registryVersion.incrementAndGet()

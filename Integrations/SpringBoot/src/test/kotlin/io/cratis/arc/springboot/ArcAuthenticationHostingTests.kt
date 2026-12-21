@@ -41,6 +41,9 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.SpringBootConfiguration
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration
@@ -171,6 +174,56 @@ internal class ArcAuthenticationHostingTests {
         assertEquals(200, protectedQuery.statusCode())
         assertEquals(true, objectMapper.readTree(protectedQuery.body()).path("isAuthorized").booleanValue())
         assertEquals("protected-query", objectMapper.readTree(protectedQuery.body()).path("data").stringValue())
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = [PROTECTED_COMMAND_ROUTE, "$PROTECTED_COMMAND_ROUTE;v=1"])
+    fun `protected command paths require and accept Arc credentials`(path: String) {
+        val body = """{"value":"one"}"""
+        val anonymous = send("POST", path, body = body)
+        val authenticated = send("POST", path, "Bearer good", body)
+
+        assertEquals(401, anonymous.statusCode(), anonymous.body())
+        assertEquals(200, authenticated.statusCode(), authenticated.body())
+        assertEquals("one", objectMapper.readTree(authenticated.body()).path("response").stringValue())
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = [
+        ANONYMOUS_COMMAND_ROUTE, "$ANONYMOUS_COMMAND_ROUTE;v=1",
+        "/api;v=1/mixed;v=2/%61nonymous-mixed-command;v=3", "/api/mixed/%61nonymous-mixed-command"
+    ])
+    fun `protected query variants authenticate valid Arc credentials`(path: String) {
+        val response = send("GET", path, "Bearer good")
+
+        assertEquals(200, response.statusCode(), response.body())
+        assertEquals("protected-query", objectMapper.readTree(response.body()).path("data").stringValue())
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = [
+        ANONYMOUS_COMMAND_ROUTE, "$ANONYMOUS_COMMAND_ROUTE;v=1",
+        "/api;v=1/mixed;v=2/%61nonymous-mixed-command;v=3", "/api/mixed/%61nonymous-mixed-command"
+    ])
+    fun `protected query variants challenge requests without Arc credentials`(path: String) {
+        val response = send("GET", path)
+
+        assertEquals(401, response.statusCode(), response.body())
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "$ANONYMOUS_COMMAND_ROUTE%3Bv=1, 404",
+        "$ANONYMOUS_COMMAND_ROUTE/, 404",
+        "/api//mixed/anonymous-mixed-command, 404",
+        "/api%2Fmixed/anonymous-mixed-command, 400"
+    )
+    fun `paths Spring does not route are not treated as Arc queries`(path: String, expectedStatus: Int) {
+        val authenticated = send("GET", path, "Bearer good")
+        val anonymous = send("GET", path)
+
+        assertEquals(expectedStatus, authenticated.statusCode(), authenticated.body())
+        assertEquals(expectedStatus, anonymous.statusCode(), anonymous.body())
     }
 
     @Test

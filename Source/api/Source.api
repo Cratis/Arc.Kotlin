@@ -2455,6 +2455,8 @@ public final class io/cratis/arc/metadata/QueryDescriptor {
 }
 
 public final class io/cratis/arc/metadata/QueryParameterSource : java/lang/Enum {
+	public static final field CALLER_IDENTITY_ID Lio/cratis/arc/metadata/QueryParameterSource;
+	public static final field CALLER_IDENTITY_USER_NAME Lio/cratis/arc/metadata/QueryParameterSource;
 	public static final field CLIENT Lio/cratis/arc/metadata/QueryParameterSource;
 	public static final field HOST_ADAPTER Lio/cratis/arc/metadata/QueryParameterSource;
 	public static final field QUERY_CONTEXT Lio/cratis/arc/metadata/QueryParameterSource;
@@ -2661,6 +2663,23 @@ public final class io/cratis/arc/queries/BlockingReadModelInterceptor$DefaultImp
 	public static fun order (Lio/cratis/arc/queries/BlockingReadModelInterceptor;)I
 }
 
+public abstract interface annotation class io/cratis/arc/queries/CallerIdentity : java/lang/annotation/Annotation {
+	public abstract fun part ()Lio/cratis/arc/queries/CallerIdentityPart;
+}
+
+public final class io/cratis/arc/queries/CallerIdentityPart : java/lang/Enum {
+	public static final field ID Lio/cratis/arc/queries/CallerIdentityPart;
+	public static final field USER_NAME Lio/cratis/arc/queries/CallerIdentityPart;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/cratis/arc/queries/CallerIdentityPart;
+	public static fun values ()[Lio/cratis/arc/queries/CallerIdentityPart;
+}
+
+public final class io/cratis/arc/queries/CallerIdentityUnavailableException : java/lang/RuntimeException {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun getParameterName ()Ljava/lang/String;
+}
+
 public abstract interface class io/cratis/arc/queries/CanResolveReadModelForCommand {
 	public abstract fun ownership ()Lio/cratis/arc/queries/ReadModelForCommandOwnership;
 	public abstract fun readModelTypes ()Ljava/util/Set;
@@ -2679,6 +2698,8 @@ public final class io/cratis/arc/queries/ChangeSetComputer {
 
 public final class io/cratis/arc/queries/ConcurrentQueryPerformerRegistry : io/cratis/arc/queries/QueryPerformerRegistry {
 	public fun <init> ()V
+	public fun <init> (Ljava/util/Collection;)V
+	public synthetic fun <init> (Ljava/util/Collection;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun find (Lio/cratis/arc/queries/FullyQualifiedQueryName;)Lio/cratis/arc/queries/QueryPerformer;
 	public fun getVersion ()J
 	public fun register (Lio/cratis/arc/queries/QueryPerformer;)V
@@ -2780,6 +2801,12 @@ public abstract interface class io/cratis/arc/queries/InterceptReadModel {
 
 public final class io/cratis/arc/queries/InterceptReadModel$DefaultImpls {
 	public static fun order (Lio/cratis/arc/queries/InterceptReadModel;)I
+}
+
+public final class io/cratis/arc/queries/InvalidCallerIdentityParameterException : java/lang/IllegalArgumentException {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public final fun getParameterName ()Ljava/lang/String;
+	public final fun getQueryName ()Ljava/lang/String;
 }
 
 public final class io/cratis/arc/queries/JdkPublisherFlowKt {
@@ -3012,6 +3039,28 @@ public final class io/cratis/arc/queries/QueryArgumentResolver {
 public final class io/cratis/arc/queries/QueryAuthorizationFilter : io/cratis/arc/queries/AuthorizationQueryFilter {
 	public fun <init> (Lio/cratis/arc/queries/QueryPerformerRegistry;Lio/cratis/arc/authorization/AuthorizationEvaluator;)V
 	public fun execute (Lio/cratis/arc/queries/QueryContext;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class io/cratis/arc/queries/QueryCallerIdentity {
+	public static final field HOST_REQUEST_KEYS Ljava/util/Set;
+	public static final field INSTANCE Lio/cratis/arc/queries/QueryCallerIdentity;
+	public static final fun canResolve (Lio/cratis/arc/metadata/QueryDescriptor;Lio/cratis/arc/authorization/ArcPrincipal;)Z
+	public static final fun collidesWithHostKey (Ljava/lang/String;)Z
+	public static final fun collidesWithHostKey (Ljava/lang/String;Ljava/util/Collection;)Z
+	public static synthetic fun collidesWithHostKey$default (Ljava/lang/String;Ljava/util/Collection;ILjava/lang/Object;)Z
+	public static final fun isCallerIdentityKey (Lio/cratis/arc/metadata/QueryDescriptor;Ljava/lang/String;)Z
+	public static final fun isDeclaredBy (Lio/cratis/arc/metadata/QueryDescriptor;)Z
+	public static final fun parameters (Lio/cratis/arc/metadata/QueryDescriptor;)Ljava/util/List;
+	public static final fun partOf (Lio/cratis/arc/metadata/QueryParameterSource;)Lio/cratis/arc/queries/CallerIdentityPart;
+	public static final fun resolve (Lio/cratis/arc/authorization/ArcPrincipal;Lio/cratis/arc/queries/CallerIdentityPart;)Ljava/lang/String;
+	public static final fun resolveOrThrow (Lio/cratis/arc/queries/QueryContext;Ljava/lang/String;Lio/cratis/arc/queries/CallerIdentityPart;)Ljava/lang/String;
+	public static final fun sourceOf (Lio/cratis/arc/queries/CallerIdentityPart;)Lio/cratis/arc/metadata/QueryParameterSource;
+	public static final fun spellingsOverlap (Ljava/lang/String;Ljava/lang/String;)Z
+	public static final fun strip (Lio/cratis/arc/metadata/QueryDescriptor;Lio/cratis/arc/queries/QueryRequest;)Lio/cratis/arc/queries/QueryRequest;
+	public static final fun strip (Lio/cratis/arc/metadata/QueryDescriptor;Ljava/util/Map;)Ljava/util/Map;
+	public static final fun validate (Lio/cratis/arc/metadata/QueryDescriptor;)V
+	public static final fun validate (Lio/cratis/arc/metadata/QueryDescriptor;Ljava/util/Collection;)V
+	public static synthetic fun validate$default (Lio/cratis/arc/metadata/QueryDescriptor;Ljava/util/Collection;ILjava/lang/Object;)V
 }
 
 public final class io/cratis/arc/queries/QueryConnectionHealth {

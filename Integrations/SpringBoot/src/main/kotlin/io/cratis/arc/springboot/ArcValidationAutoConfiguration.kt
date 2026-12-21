@@ -10,6 +10,7 @@ import io.cratis.arc.localization.InternalArcLocalizationApi
 import io.cratis.arc.localization.UiLanguage
 import io.cratis.arc.metadata.QueryDescriptor
 import io.cratis.arc.metadata.QueryParameterSource
+import io.cratis.arc.queries.QueryCallerIdentity
 import io.cratis.arc.queries.QueryContext
 import io.cratis.arc.queries.QueryFilter
 import io.cratis.arc.queries.QueryPerformer
@@ -205,6 +206,9 @@ private class JakartaModelGraphValidator(selected: Validator) {
                     QueryParameterSource.QUERY_REQUEST -> context.request
                     QueryParameterSource.QUERY_CONTEXT -> context
                     QueryParameterSource.HOST_ADAPTER -> null
+                    QueryParameterSource.CALLER_IDENTITY_ID,
+                    QueryParameterSource.CALLER_IDENTITY_USER_NAME ->
+                        QueryCallerIdentity.partOf(parameter.source)?.let { QueryCallerIdentity.resolve(context.principal, it) }
                 }
             }
         }.toTypedArray()

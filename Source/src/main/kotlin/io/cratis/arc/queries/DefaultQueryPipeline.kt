@@ -28,6 +28,19 @@ public class DefaultQueryPipeline @JvmOverloads constructor(
                 "Observable query ${request.queryName.value} cannot be performed as a one-shot query."
             )
         }
+        // A caller-identity query is refused before anything else sees the request, and the request never carries a
+        // value under a caller-identity name.
+        if (!QueryCallerIdentity.canResolve(performer.descriptor, options.principal)) {
+            return QueryResult.unauthorized<Any?>(options.correlationId)
+        }
+        return perform(performer, QueryCallerIdentity.strip(performer.descriptor, request), options)
+    }
+
+    private suspend fun perform(
+        performer: QueryPerformer,
+        request: QueryRequest,
+        options: QueryExecutionOptions
+    ): QueryResult<*> {
         val context = QueryContext(
             correlationId = options.correlationId,
             request = request,
@@ -69,6 +82,8 @@ public class DefaultQueryPipeline @JvmOverloads constructor(
             }.filterValidation(options.allowedValidationSeverity)
         } catch (exception: CancellationException) {
             throw exception
+        } catch (exception: CallerIdentityUnavailableException) {
+            result = result.merge(QueryResult.unauthorized<Any?>(options.correlationId))
         } catch (exception: QueryArgumentException) {
             result = result.merge(
                 QueryResult.invalid<Any?>(
