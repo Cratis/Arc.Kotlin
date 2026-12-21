@@ -36,6 +36,7 @@ public class EventsWithSchedulesCommandResponseValueHandler(
     override fun canHandle(context: CommandContext, value: Any): Boolean = value is EventsWithSchedules
 
     override suspend fun handle(context: CommandContext, value: Any): CommandResult<*> {
+        refuseKeyedEvent(context, value)?.let { return it }
         val response = value as EventsWithSchedules
         if (response.events.isEmpty()) return noEvents(context)
         val scheduled = response.schedules.map { it.event }

@@ -6,6 +6,7 @@ package io.cratis.arc.testing
 import io.cratis.arc.authorization.AuthorizationPolicy
 import io.cratis.arc.commands.CommandExecutionScope
 import io.cratis.arc.commands.CommandHandlerRegistry
+import io.cratis.arc.commands.CommandResponsePreflight
 import io.cratis.arc.commands.CommandResponseValueHandler
 import io.cratis.arc.queries.CanResolveReadModelForCommand
 
@@ -21,10 +22,16 @@ public class CommandScenarioExtensionContext internal constructor(
     public val commandHandlers: CommandHandlerRegistry,
     private val scopeAdder: (CommandExecutionScope) -> Unit,
     private val responseHandlerAdder: (CommandResponseValueHandler) -> Unit,
+    private val responsePreflightAdder: (CommandResponsePreflight) -> Unit,
     private val readModelResolverAdder: (CanResolveReadModelForCommand) -> Unit,
     private val serviceAdder: (Class<*>, Any) -> Unit,
     private val policyAdder: (String, AuthorizationPolicy) -> Unit
 ) {
+    /** Adds a preflight over the entire command response. */
+    public fun addResponsePreflight(preflight: CommandResponsePreflight) {
+        responsePreflightAdder.invoke(preflight)
+    }
+
     /** Adds an execution scope. */
     public fun addScope(scope: CommandExecutionScope) {
         scopeAdder.invoke(scope)

@@ -152,7 +152,7 @@ internal class ArcIdentityHttpRequestHandler(
             context.name,
             true,
             true,
-            request.principal.roles.toList(),
+            identityProjectionRoles(request.principal.roles, details.roles),
             details.details
         )
         val body = switchingDiscovery?.describe(request.principal, request.tenantId, request.rehearsal)?.let { switching ->
@@ -212,6 +212,16 @@ internal class ArcIdentityHttpRequestHandler(
         val logger = LoggerFactory.getLogger(ArcIdentityHttpRequestHandler::class.java)
     }
 }
+
+private fun identityProjectionRoles(principalRoles: Set<String>, displayRoles: List<String>): List<String> =
+    (principalRoles.asSequence() + displayRoles.asSequence())
+        .filterNot { role ->
+            // Match .NET Char.IsWhiteSpace: Unicode space separators, ASCII whitespace, and NEL.
+            role.all { it in '\t'..'\r' || it == '\u0085' || Character.isSpaceChar(it) }
+        }
+        .distinct()
+        .sorted()
+        .toList()
 
 internal class ArcIdentitySchemaHttpRequestHandler(
     provider: ResolvedIdentityDetailsProvider?,
