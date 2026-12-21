@@ -57,7 +57,7 @@
       "name": "cratis.arc.introspection.roles",
       "type": "java.lang.String",
       "defaultValue": null,
-      "description": "Comma-separated discovery roles. When set, callers must be authenticated and have at least one role to read the catalogs or manifest. When unset, catalogs remain anonymous and the manifest requires authentication outside Development."
+      "description": "Comma-separated discovery roles. Blank entries and the reserved names * and ** are invalid. When set, callers must be authenticated and have at least one role to read the catalogs or manifest. When unset, catalogs remain anonymous and the manifest requires authentication outside Development."
     },
     {
       "name": "cratis.arc.switching.allow-tenant-switching",
@@ -74,7 +74,7 @@
     {
       "name": "cratis.arc.switching.rehearsal-roles",
       "type": "java.util.List<java.lang.String>",
-      "description": "Roles of which, outside Development, a caller must also hold one to select a rehearsal its gates allow. Only narrows; none adds no requirement.",
+      "description": "Roles of which, outside Development, a caller must also hold one to select a rehearsal its gates allow. Entries are trimmed and blanks dropped; the reserved names * and ** are invalid. Omit or leave empty to add no role requirement.",
       "deprecation": {
         "level": "warning",
         "reason": "Declare who may select a rehearsal on the rehearsal (availability/authorize)."

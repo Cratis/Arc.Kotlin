@@ -11,6 +11,7 @@ import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import com.fasterxml.jackson.annotation.JsonInclude
 import tools.jackson.databind.JsonNode
+import tools.jackson.databind.MapperFeature
 import tools.jackson.databind.ObjectMapper
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.databind.node.ObjectNode
@@ -105,6 +106,7 @@ public class ArcObservableQueryTransport internal constructor(
                 .withContentInclusion(JsonInclude.Include.ALWAYS)
         }
         .build()
+    private val subscriptionQueryNameFields by lazy(::findSubscriptionQueryNameFields)
     private val connections = AtomicInteger()
     private val closed = AtomicBoolean()
     private val sseConnections = ConcurrentHashMap<String, HubSseConnection>()
@@ -204,12 +206,12 @@ public class ArcObservableQueryTransport internal constructor(
      * and spoofed argument keys (of any value shape) are removed before the payload is decoded into typed values.
      */
     internal fun readSubscription(payload: Any?, principal: ArcPrincipal): SubscriptionRead {
-        val raw = payload as? Map<*, *> ?: return parsed(payload)
-        // The exact key the decoder binds, so the identity check and the decoded request always name the same query.
-        val queryName = raw["queryName"] as? String
-        val performer = queryName?.takeIf { it.isNotBlank() }?.let { performers.find(FullyQualifiedQueryName(it)) }
-            ?: return parsed(payload)
-        if (!QueryCallerIdentity.isDeclaredBy(performer.descriptor)) return parsed(payload)
+        val raw = payload as? Map<*, *> ?: return SubscriptionRead.Malformed
+        val queryName = subscriptionQueryName(raw) ?: return SubscriptionRead.Malformed
+        val performer = queryName.takeUnless(String::isBlank)
+            ?.let { performers.find(FullyQualifiedQueryName(it)) }
+            ?.takeIf { QueryCallerIdentity.isDeclaredBy(it.descriptor) }
+            ?: return parsed(raw, queryName)
         if (!QueryCallerIdentity.canResolve(performer.descriptor, principal)) return SubscriptionRead.Unauthorized
         val stripped = raw.entries.associate { (key, value) ->
             if (!(key as? String).equals("arguments", ignoreCase = true) || value !is Map<*, *>) {
@@ -218,11 +220,30 @@ public class ArcObservableQueryTransport internal constructor(
                 key to value.filterKeys { name -> name !is String || !QueryCallerIdentity.isCallerIdentityKey(performer.descriptor, name) }
             }
         }
-        return parsed(stripped)
+        return parsed(stripped, queryName)
     }
 
-    private fun parsed(payload: Any?): SubscriptionRead =
-        parseSubscription(payload)?.let(SubscriptionRead::Ready) ?: SubscriptionRead.Malformed
+    private fun findSubscriptionQueryNameFields(): List<String> {
+        val type = subscriptionMapper.constructType(ObservableQuerySubscriptionRequest::class.java)
+        val config = subscriptionMapper.deserializationConfig()
+        val introspector = config.classIntrospectorInstance().forOperation(config)
+        val annotated = introspector.introspectClassAnnotations(type)
+        val property = introspector.introspectForDeserialization(type, annotated).findProperties().singleOrNull {
+            it.internalName == ObservableQuerySubscriptionRequest::queryName.name && it.couldDeserialize()
+        } ?: return emptyList()
+        return listOf(property.name) + property.findAliases().map { it.simpleName }
+    }
+
+    private fun subscriptionQueryName(raw: Map<*, *>): String? {
+        val ignoreCase = subscriptionMapper.isEnabled(MapperFeature.ACCEPT_CASE_INSENSITIVE_PROPERTIES)
+        val fields = subscriptionQueryNameFields
+        return raw.entries.singleOrNull { (key) ->
+            key is String && fields.any { key.equals(it, ignoreCase = ignoreCase) }
+        }?.value as? String
+    }
+
+    private fun parsed(payload: Any?, queryName: String): SubscriptionRead =
+        parseSubscription(payload)?.takeIf { it.queryName == queryName }?.let(SubscriptionRead::Ready) ?: SubscriptionRead.Malformed
 
     internal fun parseSubscription(payload: Any?): ObservableQuerySubscriptionRequest? = runCatching {
         subscriptionMapper.convertValue(payload, ObservableQuerySubscriptionRequest::class.java)
