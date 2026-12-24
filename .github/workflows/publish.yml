@@ -125,7 +125,7 @@ jobs:
       # Keeping Maven publication in this job means a failed upload prevents that post step from publishing a release.
       - name: Prepare release
         id: release
-        uses: cratis/release-action@f5fc6db6adbb4db6e6c4548cd7addfc924426e69 # v1
+        uses: cratis/release-action@38e46958d240fc02304ba33120fbddd3b520b13b # v1.10.3
         with:
           version: ${{ github.event.inputs.version }}
           release-notes: ${{ github.event.inputs.release-notes }}
