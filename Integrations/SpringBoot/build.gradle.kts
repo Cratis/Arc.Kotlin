@@ -8,7 +8,7 @@ plugins {
     id("com.vanniktech.maven.publish")
 }
 
-val springBootVersion = "4.2.0"
+val springBootVersion = "4.2.1"
 
 dependencies {
     api(project(":Source"))
