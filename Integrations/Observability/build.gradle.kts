@@ -8,9 +8,9 @@ plugins {
     id("com.vanniktech.maven.publish")
 }
 
-val springBootVersion = "4.2.0"
-val micrometerVersion = "1.18.0"
-val openTelemetryVersion = "1.69.0"
+val springBootVersion = "4.2.1"
+val micrometerVersion = "1.18.1"
+val openTelemetryVersion = "1.69.1"
 val slf4jVersion = "2.0.20"
 
 dependencies {

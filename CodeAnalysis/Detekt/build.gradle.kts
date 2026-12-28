@@ -18,8 +18,8 @@ dependencies {
     testImplementation("dev.detekt:detekt-test:$detektVersion")
     testImplementation("dev.detekt:detekt-test-junit:$detektVersion")
     // The storage types the rule recognizes are compiled against in the test snippets.
-    testRuntimeOnly("org.springframework.data:spring-data-mongodb:4.2.0")
-    testRuntimeOnly("org.mongodb:mongodb-driver-sync:5.7.0")
+    testRuntimeOnly("org.springframework.data:spring-data-mongodb:5.2.1")
+    testRuntimeOnly("org.mongodb:mongodb-driver-sync:5.17.0")
 }
 
 tasks.named("apiCheck") {

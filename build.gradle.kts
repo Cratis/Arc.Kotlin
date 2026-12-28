@@ -14,8 +14,8 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
 plugins {
     kotlin("jvm") version "2.4.20" apply false
     kotlin("plugin.spring") version "2.4.20" apply false
-    id("com.google.devtools.ksp") version "2.3.15" apply false
-    id("org.springframework.boot") version "4.2.0" apply false
+    id("com.google.devtools.ksp") version "2.3.16" apply false
+    id("org.springframework.boot") version "4.2.1" apply false
     id("io.spring.dependency-management") version "1.1.7" apply false
     id("com.vanniktech.maven.publish") version "0.37.0" apply false
     id("com.github.ben-manes.versions") version "0.67.0"
@@ -44,12 +44,19 @@ fun isNonStable(version: String): Boolean {
 fun isHeldCompilerBaseline(group: String) =
     group == "org.jetbrains.kotlin" || group.startsWith("org.jetbrains.kotlin.") || group == "dev.zacsweers.kctfork"
 
+// detekt 2.0 alpha.7 is built against Kotlin 2.4.x, the baseline Arc pins (see CodeAnalysis/Detekt/build.gradle.kts).
+// A newer alpha pulls a Kotlin Analysis API that needs a Kotlin bump; hold it here so the scheduled
+// update workflow cannot silently advance past alpha.7 and break the build the way it did once already.
+fun isHeldDetektBaseline(group: String) = group == "dev.detekt"
+
 allprojects {
     tasks.withType<com.github.benmanes.gradle.versions.updates.DependencyUpdatesTask>().configureEach {
         // Versions 0.66 reports prereleases in available.preRelease, which the older updater cannot safely consume.
         rejectPreReleases = true
         rejectVersionIf {
-            (isNonStable(candidate.version) && !isNonStable(currentVersion)) || isHeldCompilerBaseline(candidate.group)
+            (isNonStable(candidate.version) && !isNonStable(currentVersion)) ||
+                isHeldCompilerBaseline(candidate.group) ||
+                isHeldDetektBaseline(candidate.group)
         }
     }
 

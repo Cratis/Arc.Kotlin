@@ -12,7 +12,7 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
-val springDataVersion = "4.2.0"
+val springDataVersion = "4.2.1"
 val testcontainersVersion = "2.0.5"
 val defaultChronicleKernelImage =
     "cratis/chronicle:19.243.0-development@sha256:8064dd57c061e59155884fad146f40bcc951c7e06ccca5ae9557abc9e187e973"
@@ -83,9 +83,9 @@ dependencies {
     testImplementation(project(":Integrations:OpenApi"))
     testImplementation(project(":Integrations:Chronicle"))
     testImplementation("io.mockk:mockk:1.14.13")
-    testImplementation("org.springframework.boot:spring-boot-starter-test:4.2.0")
-    testImplementation("org.springframework.boot:spring-boot-starter-webmvc:4.2.0")
-    testImplementation("org.springframework.boot:spring-boot-starter-websocket:4.2.0")
+    testImplementation("org.springframework.boot:spring-boot-starter-test:4.2.1")
+    testImplementation("org.springframework.boot:spring-boot-starter-webmvc:4.2.1")
+    testImplementation("org.springframework.boot:spring-boot-starter-websocket:4.2.1")
 
     add(chronicleRealKernelTest.implementationConfigurationName, project(":Integrations:Chronicle"))
     add(chronicleRealKernelTest.implementationConfigurationName, project(":Integrations:SpringDataMongo"))
@@ -102,7 +102,7 @@ dependencies {
     add(documentationSnippet.implementationConfigurationName, project(":Integrations:SpringDataJpa"))
     // The security guide documents a SecurityFilterChain that installs Arc's platform
     // authentication filter, so the snippets need Spring Security's own types.
-    add(documentationSnippet.implementationConfigurationName, "org.springframework.boot:spring-boot-starter-security:4.2.0")
+    add(documentationSnippet.implementationConfigurationName, "org.springframework.boot:spring-boot-starter-security:4.2.1")
     // kotlin("test") rather than a pinned coordinate, so this tracks the Kotlin plugin
     // version applied above instead of becoming a second place to remember to bump.
     add(documentationSnippet.implementationConfigurationName, kotlin("test"))
