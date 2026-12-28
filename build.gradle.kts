@@ -44,12 +44,19 @@ fun isNonStable(version: String): Boolean {
 fun isHeldCompilerBaseline(group: String) =
     group == "org.jetbrains.kotlin" || group.startsWith("org.jetbrains.kotlin.") || group == "dev.zacsweers.kctfork"
 
+// detekt 2.0 alpha.7 is built against Kotlin 2.4.x, the baseline Arc pins (see CodeAnalysis/Detekt/build.gradle.kts).
+// A newer alpha pulls a Kotlin Analysis API that needs a Kotlin bump; hold it here so the scheduled
+// update workflow cannot silently advance past alpha.7 and break the build the way it did once already.
+fun isHeldDetektBaseline(group: String) = group == "dev.detekt"
+
 allprojects {
     tasks.withType<com.github.benmanes.gradle.versions.updates.DependencyUpdatesTask>().configureEach {
         // Versions 0.66 reports prereleases in available.preRelease, which the older updater cannot safely consume.
         rejectPreReleases = true
         rejectVersionIf {
-            (isNonStable(candidate.version) && !isNonStable(currentVersion)) || isHeldCompilerBaseline(candidate.group)
+            (isNonStable(candidate.version) && !isNonStable(currentVersion)) ||
+                isHeldCompilerBaseline(candidate.group) ||
+                isHeldDetektBaseline(candidate.group)
         }
     }
 
